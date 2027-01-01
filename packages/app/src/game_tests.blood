@@ -510,3 +510,20 @@ test "given a game that is being opened, when it is deleted, then it does not ap
     // Then
     assert s.table == .Empty
 }
+
+test "given play that goes on after KataGo passed last, when the game is opened again, then it is still going on" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Pass)
+    let _ = s.hear(.Analysed { id: s.waiting[0].id, analysis: says([.Pass]) })
+    let _ = s.act(.PlayOn)
+    let sgf = s.playing[0].record.sgf().write()
+    let id = s.playing[0].id
+
+    // When
+    let _ = s.act(.OpenGame { id })
+    let _ = s.hear(.GameOpened { id, sgf })
+
+    // Then
+    assert s.playing[0].phase == .Turns && s.my_turn()
+}

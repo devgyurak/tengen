@@ -127,3 +127,26 @@ test "given an answer that arrives in two pieces and a log that is long, when bo
         assert events.len() == 1 && events[0] is .Analysed { id: 1, .. }
     }
 }
+
+test "given two questions that are stopped, when only the first is confirmed, then the silence about the second counts" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let answer = "echo '{\"id\":\"1\",\"action\":\"terminate\",\"terminateId\":\"1\"}'; echo '{\"id\":\"9\",\"error\":\"x\"}'"
+        in_place_of_katago(folder.path(), "$SAYS_HELLO; read x; $answer; exec sleep 60")?
+        let e = Engine.new(folder.path())
+        defer e.close()
+        let _ = e.start(0)
+        let _ = wait_for(mut e)
+        e.stop(1, 1000)
+        e.stop(2, 1000)
+        let _ = wait_for(mut e)
+
+        // When
+        let events = e.poll(1000 + STOP_LIMIT_MS)
+
+        // Then
+        assert events.len() == 1 && events[0] is .EngineStopped(.Died)
+    }
+}

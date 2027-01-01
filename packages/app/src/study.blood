@@ -135,6 +135,8 @@ priv fn note(mut all: Vec<Technique>, t: Technique) { if !all.contains(t) { all.
 pub struct Claims {
     /// It has a number in words, which nobody calculated.
     pub number: bool = false
+    /// It says that stones live or die.
+    pub life: bool = false
     pub techniques: Vec<Technique> = []
 }
 
@@ -154,6 +156,7 @@ pub struct Entry {
     /// What KataGo said about the position, and about the move the question is about.
     priv base: Option<Analysis>
     priv after: Option<Analysis>
+    priv after_best: Option<Analysis>
     priv since_ms: u64
     pub answer: Answer
     pub variations: Vec<Variation>
@@ -196,8 +199,8 @@ pub struct Checked {
 
 /// Reads what the LLM wrote. It names moves as `{A2}`, the second move of variation A, a variation as `{A}`, and its
 /// estimate as `{A=}`; they are replaced from the evidence. A sentence is left out when it has any other number, which
-/// includes every other coordinate, or names a technique that the evidence does not show. `claims` finds numbers in
-/// words and techniques. While the answer is still coming the last sentence waits for its end.
+/// includes every other coordinate, names a technique that the evidence does not show, or settles life and death without
+/// the reviewed tree. `claims` finds such words. While the answer is still coming the last sentence waits for its end.
 pub fn checked_text(raw: str, variations: Vec<Variation>, shown: Vec<Technique>, done: bool, claims: fn(str) -> Claims) -> Checked {
     let out = Checked { sentences: [], left_out: 0 }
     let sentence = Sentence { text: "", mentions: [] }
@@ -226,21 +229,23 @@ pub fn checked_text(raw: str, variations: Vec<Variation>, shown: Vec<Technique>,
             words.push("{}")
             continue
         }
-        if is_digit(code) { good = false }
+        if !is_plain(code) { good = false }
         sentence.text.push_char(c)
         words.push_char(c)
         if ends_sentence(code) {
-            finish(mut out, move sentence, good && holds(claims(words), shown))
+            finish(mut out, move sentence, good && holds(claims(words), variations, shown))
             sentence = Sentence { text: "", mentions: [] }
             words = ""
             good = true
         }
     }
-    if done { finish(mut out, move sentence, good && !inside && holds(claims(words), shown)) }
+    if done { finish(mut out, move sentence, good && !inside && holds(claims(words), variations, shown)) }
     move out
 }
 
-priv fn holds(c: Claims, shown: Vec<Technique>) -> bool {
+priv fn holds(c: Claims, variations: Vec<Variation>, shown: Vec<Technique>) -> bool {
+    // Only the reviewed tree of a problem settles life and death. An estimate of KataGo does not.
+    if c.life && !variations.any({ v => v.origin is .Reviewed(_) }) { return false }
     for t in c.techniques { if !shown.contains(t) { return false } }
     !c.number
 }
@@ -253,9 +258,18 @@ priv fn finish(mut out: Checked, move s: Sentence, good: bool) {
     if std.text.trim(s.text).len > 0 { out.sentences.push(move s) }
 }
 
-/// Digits of any script that the four languages use.
-priv fn is_digit(code: u32) -> bool {
-    (code >= '0' && code <= '9') || (code >= 0xff10 && code <= 0xff19) || (code >= 0x2460 && code <= 0x249b)
+/// Letters and punctuation of the four languages. Numbers come in many shapes, such as raised, circled or Roman ones, so
+/// what is allowed is listed and not what is refused.
+priv fn is_plain(code: u32) -> bool {
+    if code < 0x80 { return code < '0' || code > '9' }
+    (code >= 0xc0 && code <= 0x24f)
+        || (code >= 0x2010 && code <= 0x2027)
+        || (code >= 0x3001 && code <= 0x301f)
+        || (code >= 0x3041 && code <= 0x30ff)
+        || (code >= 0x4e00 && code <= 0x9fff)
+        || (code >= 0xac00 && code <= 0xd7a3)
+        || (code >= 0xff01 && code <= 0xff0f)
+        || (code >= 0xff1a && code <= 0xff20)
 }
 
 priv fn ends_sentence(code: u32) -> bool {

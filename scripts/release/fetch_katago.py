@@ -32,7 +32,7 @@ BOTTLES = [
     ("zstd", "1.6.0", "7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730"),
 ]
 # Changing what this script does to the files makes an existing build/katago/ incomplete.
-STAMP = {"layout": 3, "bottles": BOTTLES, "network": NETWORK_SHA}
+STAMP = {"layout": 4, "bottles": BOTTLES, "network": NETWORK_SHA}
 
 
 def sha256(path):
@@ -138,11 +138,18 @@ def relocate(stage):
         run("codesign", "--force", "--sign", "-", path)
 
 
+def contents(folder):
+    """Every file with its checksum, except the stamp that lists them."""
+    return {str(p.relative_to(folder)): sha256(p) for p in sorted(folder.rglob("*")) if p.is_file() and p.name != "stamp.json"}
+
+
 def complete():
+    """Whether the folder was made by this script as it is now, and every file is as it was then."""
     stamp = TARGET / "stamp.json"
-    if not all((TARGET / part).exists() for part in ("katago", "network.bin.gz", "lib", "licenses/network-LICENSE.txt")):
+    if not stamp.exists():
         return False
-    return stamp.exists() and json.loads(stamp.read_text()) == json.loads(json.dumps(STAMP))
+    made = json.loads(stamp.read_text())
+    return made.get("recipe") == json.loads(json.dumps(STAMP)) and made.get("files") == contents(TARGET)
 
 
 def main():
@@ -161,7 +168,7 @@ def main():
     (stage / NETWORK).rename(stage / "network.bin.gz")
     shutil.copy(ROOT / "scripts/release/licenses/network-LICENSE.txt", stage / "licenses")
     relocate(stage)
-    (stage / "stamp.json").write_text(json.dumps(STAMP, indent=1))
+    (stage / "stamp.json").write_text(json.dumps({"recipe": STAMP, "files": contents(stage)}, indent=1))
     shutil.rmtree(TARGET, ignore_errors=True)
     stage.rename(TARGET)
     print(f"ok: {TARGET.relative_to(ROOT)}")

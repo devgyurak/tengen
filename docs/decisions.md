@@ -24,6 +24,12 @@ The user asked on 2027-01-02 to have the app built to the end and to hear about 
 | Explanations that name a technique | Only ko, ladder and snapback, and only when the core finds them in the variation. Net, false eye and seki are always left out | Nothing in the app can prove those three yet, and the spec says to show only the refutation then |
 | When a failed problem counts as solved | Only after a clean solution on a later day. Taking a move back counts as help, because the reviewed answer was visible | The number that shows learning must not grow by copying |
 
+| Packages: `ui.desktop` for the store, `curl` for the coach | `ui.desktop` of Blood has the keychain and the file dialogs, so no foreign code of our own is needed. `http` and the capability for the network are gone from the table | See "Way to the LLM API" |
+| `bsqlite` gets `Clock`, `Fs`, `Random` and `Stdio` through `sql.sqlite` (`grants` in `workspace.blood`) | It is the implementation of SQLite in Blood that `sql.sqlite` consists of | Without it there is no database file |
+
+| Problems that only a machine has checked | They can be solved and come back for practice, with a mark on the screen. Their results are stored as not reviewed and count in no statistics. Releases leave such problems out | The spec wants a person behind every grade. Without this the app could not be tried before the review |
+| A game that goes on after two passes | The record notes it (`TGPO`), so that it does not open in the count again. `TGDD` notes that the players counted other stones as dead than KataGo | SGF has nothing for either |
+
 ## Made
 
 | Decision | Reason |

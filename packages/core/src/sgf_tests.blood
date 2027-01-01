@@ -115,3 +115,16 @@ test "given names of properties with digits and small letters, when a record is 
     assert sgf.text(1, "B") == .Some("pd") && sgf.text(0, "K2") == .Some("x")
     assert sgf.write().to_str()? == text
 }
+
+test "given an encoding with spaces before its bracket, when a record is read, then its characters are read in pairs" {
+    // Given
+    let bytes = std.bytes.of_str("(;C[CA[x\\]]CA [Shift_JIS]GC[")
+    bytes.append_copy([0x83u8, 0x5du8])
+    bytes.append_copy(std.bytes.of_str("])"))
+
+    // When
+    let sgf = Sgf.read(bytes)?
+
+    // Then
+    assert sgf.has(0, "GC") && sgf.write() != []
+}

@@ -98,6 +98,8 @@ priv enum Why {
     /// For an entry of the conversation: its position, or the position after the move it is about.
     Base { entry: u64 }
     After { entry: u64 }
+    /// The same for the best move, when it is another one: only equal searches can be compared.
+    AfterBest { entry: u64 }
 }
 
 @derive(Copy, Eq)

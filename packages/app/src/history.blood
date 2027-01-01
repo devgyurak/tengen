@@ -12,6 +12,8 @@ pub struct Tried {
     pub solved: bool
     /// Hints, or a look at an answer before the end.
     pub helped: bool
+    /// A person had reviewed the problem. Results of others serve for practice and count in no statistics.
+    pub reviewed: bool
 }
 
 pub fn Tried.clean(r: Tried) -> bool { r.solved && !r.helped }
@@ -79,7 +81,7 @@ pub fn retention(results: Vec<Tried>, level: tengen.core.Level) -> Retention {
     let out = Retention {}
     let seen: Vec<str> = []
     for first in results {
-        if first.level != level { continue }
+        if first.level != level || !first.reviewed { continue }
         let name = "${first.problem}/${first.version}"
         if seen.contains(name) { continue }
         seen.push(name)

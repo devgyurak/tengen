@@ -1,0 +1,120 @@
+/// Games, results and settings. Every function works on the database that the caller provides.
+namespace tengen.store
+
+/// The schema. A change of it is another entry at the end: the earlier ones have run on the computers of users.
+pub fn migrations() -> Vec<sql.Migration> {
+    [
+        sql.Migration {
+            version: 1
+            name: "first"
+            up: "CREATE TABLE games(id INTEGER PRIMARY KEY, unix INTEGER NOT NULL, rules TEXT NOT NULL, moves INTEGER NOT NULL, outcome TEXT, me TEXT, black TEXT NOT NULL, white TEXT NOT NULL, sgf BLOB NOT NULL);
+                CREATE TABLE results(id INTEGER PRIMARY KEY, problem TEXT NOT NULL, version INTEGER NOT NULL, level TEXT NOT NULL, day INTEGER NOT NULL, solved INTEGER NOT NULL, helped INTEGER NOT NULL, reviewed INTEGER NOT NULL);
+                CREATE TABLE settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);"
+        },
+    ]
+}
+
+/// Brings the database to the newest schema. One that is newer than this app is refused, not changed.
+pub fn prepare() needs { sql.Db } fails { sql.Error } {
+    let known = migrations()
+    // `sql.migrate` itself would leave a newer one alone and go on.
+    let table = sql"SELECT count(*) FROM sqlite_master WHERE name = 'schema_migrations'".scalar<i64>()?
+    if table > 0 {
+        let newest = sql"SELECT coalesce(max(version), 0) FROM schema_migrations".scalar<i64>()?
+        if newest > known[known.len() - 1].version { fail sql.Error.MigrationMismatch { version: newest } }
+    }
+    let _ = sql.migrate(known)?
+}
+
+@derive(sql.Row)
+priv struct GameRow { id: u64, unix: i64, rules: str, moves: u64, outcome: Option<str>, me: Option<str>, black: str, white: str }
+
+@derive(sql.Row)
+priv struct ResultRow { problem: str, version: u64, level: str, day: i64, solved: bool, helped: bool, reviewed: bool }
+
+@derive(sql.Row)
+priv struct SettingRow { name: str, value: str }
+
+/// What the database knows at the start. Problems, key and language come from elsewhere.
+pub fn load() -> tengen.app.Stored needs { sql.Db } fails { sql.Error } {
+    let out = tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }
+    for r in sql"SELECT id, unix, rules, moves, outcome, me, black, white FROM games ORDER BY id".query_as<GameRow>()? {
+        let .Some(rules) = rules_of(r.rules) else { continue }
+        out.games.push(tengen.app.GameEntry {
+            id: r.id
+            unix: r.unix
+            rules
+            moves: r.moves
+            outcome: match r.outcome { .Some(text) => tengen.core.Outcome.from_sgf(text), .None => .None }
+            me: match r.me { .Some(text) => color_of(text), .None => .None }
+            black: r.black.clone()
+            white: r.white.clone()
+        })
+    }
+    for r in sql"SELECT problem, version, level, day, solved, helped, reviewed FROM results ORDER BY id".query_as<ResultRow>()? {
+        let .Some(level) = tengen.core.Level.from_name(r.level) else { continue }
+        out.results.push(tengen.app.Tried { problem: r.problem.clone(), version: r.version, level, day: r.day, solved: r.solved, helped: r.helped, reviewed: r.reviewed })
+    }
+    out.settings = settings_of(sql"SELECT name, value FROM settings".query_as<SettingRow>()?)
+    move out
+}
+
+pub fn save_game(g: tengen.app.SavedGame) needs { sql.Db } fails { sql.Error } {
+    let e = g.entry
+    let outcome: Option<str> = match e.outcome { .Some(o) => .Some(o.sgf()), .None => .None }
+    let me: Option<str> = match e.me { .Some(c) => .Some(c.sgf()), .None => .None }
+    let _ = sql"INSERT OR REPLACE INTO games(id, unix, rules, moves, outcome, me, black, white, sgf) VALUES(${e.id}, ${e.unix}, ${"${e.rules}"}, ${e.moves}, $outcome, $me, ${e.black}, ${e.white}, ${g.sgf})".exec()?
+}
+
+pub fn open_game(id: u64) -> Vec<u8> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT sgf FROM games WHERE id = $id".scalar<Vec<u8>>()?
+}
+
+pub fn delete_game(id: u64) needs { sql.Db } fails { sql.Error } { let _ = sql"DELETE FROM games WHERE id = $id".exec()? }
+
+pub fn save_result(r: tengen.app.Tried) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO results(problem, version, level, day, solved, helped, reviewed) VALUES(${r.problem}, ${r.version}, ${r.level.name()}, ${r.day}, ${r.solved}, ${r.helped}, ${r.reviewed})".exec()?
+}
+
+pub fn save_settings(s: tengen.app.Settings) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| {
+        for (name, value) in [
+            ("language", s.language.code()),
+            ("rules", "${s.rules}"),
+            ("komi", "${s.komi.halves}"),
+            ("me", s.me.sgf()),
+            ("may_send", if s.may_send { "yes" } else { "no" }),
+        ] {
+            let _ = tx.exec(sql"INSERT OR REPLACE INTO settings(name, value) VALUES($name, $value)")?
+        }
+    })?
+}
+
+/// Nothing on the first start, or when one of them cannot be read: then the first settings are as good.
+priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
+    let out = tengen.app.Settings.first(.None)
+    let found: u64 = 0
+    for r in rows {
+        match r.name {
+            "language" => match tengen.core.Language.from_code(r.value) { .Some(l) => out.language = l, .None => return .None }
+            "rules" => match rules_of(r.value) { .Some(rules) => out.rules = rules, .None => return .None }
+            "komi" => {
+                let halves = std.num.parse_i64(r.value) catch { std.Malformed => return .None, std.Overflow => return .None }
+                out.komi = tengen.core.Komi { halves }
+            }
+            "me" => match color_of(r.value) { .Some(c) => out.me = c, .None => return .None }
+            "may_send" => out.may_send = r.value == "yes"
+            _ => continue
+        }
+        found += 1
+    }
+    if found == 5 { .Some(out) } else { .None }
+}
+
+priv fn rules_of(text: str) -> Option<tengen.core.Rules> {
+    match text { "Chinese" => .Some(.Chinese), "Korean" => .Some(.Korean), _ => .None }
+}
+
+priv fn color_of(text: str) -> Option<tengen.core.Color> {
+    match text { "B" => .Some(.Black), "W" => .Some(.White), _ => .None }
+}

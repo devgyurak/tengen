@@ -225,22 +225,37 @@ priv fn read_value(mut r: Reader) -> Vec<u8> fails { BadSgf } {
 /// What the file says about its encoding. One that says nothing is read as if every byte stood alone.
 priv fn pairs_of(bytes: Vec<u8>) -> Pairs {
     let end = std.num.min<u64>(bytes.len(), 4096)
+    // The name of the property before the next bracket. White space can stand between the two.
+    let name = ""
+    let fresh = true
     let at: u64 = 0
-    while at + 3 < end {
-        if bytes[at] == 'C' && bytes[at + 1] == 'A' && bytes[at + 2] == '[' {
-            let name = ""
-            let i = at + 3
-            while i < end && bytes[i] != ']' {
-                let letter = std.text.ascii_lower(bytes[i])
-                if letter > ' ' && letter < 0x7f { name.push_byte(letter) }
-                i += 1
-            }
-            if name.contains("jis") || name == "cp932" { return .ShiftJis }
-            if name.starts_with("gb") || name.starts_with("big5") || name == "cp936" { return .Chinese }
-            return .None
-        }
+    while at < end {
+        let c = bytes[at]
         at += 1
+        if c == '[' {
+            let value = ""
+            while at < end && bytes[at] != ']' {
+                let letter = std.text.ascii_lower(bytes[at])
+                if letter > ' ' && letter < 0x7f { value.push_byte(letter) }
+                at += if bytes[at] == '\\' { 2 } else { 1 }
+            }
+            at += 1
+            fresh = true
+            if name == "CA" { return pairs_named(value) }
+        } else if std.text.is_ascii_upper(c) {
+            if fresh { name = "" }
+            fresh = false
+            if c < 128 { name.push_byte(c) }
+        } else if c == ';' {
+            name = ""
+        }
     }
+    .None
+}
+
+priv fn pairs_named(name: str) -> Pairs {
+    if name.contains("jis") || name == "cp932" { return .ShiftJis }
+    if name.starts_with("gb") || name.starts_with("big5") || name == "cp936" { return .Chinese }
     .None
 }
 

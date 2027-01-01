@@ -1,0 +1,170 @@
+namespace tengen.store
+
+priv fn a_game(id: u64) -> tengen.app.SavedGame {
+    let entry = tengen.app.GameEntry {
+        id
+        unix: 1_800_000_000
+        rules: .Korean
+        moves: 2
+        outcome: .Some(.Points { winner: .White, halves: 7 })
+        me: .Some(.Black)
+        black: "이름"
+        white: "KataGo"
+    }
+    tengen.app.SavedGame { entry, sgf: std.bytes.of_str("(;GM[1];B[pd];W[dd])") }
+}
+
+priv fn a_result() -> tengen.app.Tried {
+    tengen.app.Tried { problem: "t1", version: 2, level: .Advanced, day: 20_000, solved: true, helped: true, reviewed: true }
+}
+
+test "given a saved game, result and settings, when the app starts again, then all of them are as they were" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        let settings = tengen.app.Settings { language: .Japanese, rules: .Korean, komi: tengen.core.Komi { halves: -13 }, me: .White, may_send: true }
+        save_game(a_game(7))?
+        save_result(a_result())?
+        save_settings(settings)?
+
+        // When
+        let found = load()?
+
+        // Then
+        assert found.games.len() == 1 && found.games[0].id == 7 && found.games[0].rules == .Korean
+        assert found.games[0].outcome == .Some(.Points { winner: .White, halves: 7 }) && found.games[0].me == .Some(.Black)
+        assert found.games[0].black == "이름" && open_game(7)? == a_game(7).sgf
+        assert found.results == [a_result()] && found.settings == .Some(settings)
+    }
+}
+
+test "given a game that is saved after every move, when it is saved again, then there is one of it" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        save_game(a_game(7))?
+        let later = a_game(7)
+        later.entry.moves = 3
+
+        // When
+        save_game(later)?
+
+        // Then
+        let games = load()?.games
+        assert games.len() == 1 && games[0].moves == 3
+    }
+}
+
+test "given an empty database, when it is read, then there are no settings yet" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+
+        // When
+        let found = load()?
+
+        // Then
+        assert found.settings is .None && found.games.is_empty() && found.results.is_empty()
+    }
+}
+
+test "given a database file, when it is closed and opened again, then the game is still there" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemFs, std.sys.SystemEnv } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let path = folder.join("tengen.db")?
+        provide { sql.sqlite.Open(path, .{}) } {
+            prepare()?
+            save_game(a_game(7))?
+        }
+
+        // When
+        let games = provide { sql.sqlite.Open(path, .{}) } {
+            prepare()?
+            load()?.games
+        }
+
+        // Then
+        assert games.len() == 1
+    }
+}
+
+test "given a database of a newer app, when it is prepared, then it is refused" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        let newer = migrations()
+        newer.push(sql.Migration { version: 99, name: "later", up: "CREATE TABLE later(id INTEGER)" })
+        let _ = sql.migrate(newer)?
+
+        // When
+        let done = try prepare()
+
+        // Then
+        assert done is .Err(.MigrationMismatch { version: 99 })
+    }
+}
+
+test "given the keychain, when a key is saved, used and removed, then the state only learns whether there is one" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, std.sys.MemFs, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        let saved = carry_out(.SaveKey { key: "secret" })
+
+        // When
+        let used = key()
+        let removed = carry_out(.RemoveKey)
+        let again = carry_out(.RemoveKey)
+
+        // Then
+        assert saved is .Some(.KeyStored(true)) && used == .Some("secret")
+        assert removed is .Some(.KeyStored(false)) && again is .Some(.KeyStored(false)) && key() is .None
+    }
+}
+
+test "given a database that cannot be written, when a game is saved, then the user hears about it" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, std.sys.MemFs, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        let without_tables = a_game(1)
+
+        // When
+        let event = carry_out(.SaveGame(without_tables))
+
+        // Then
+        assert event is .Some(.StoreFailed(.Write))
+    }
+}
+
+test "given a file that the user picks, when it is opened, then its bytes arrive, and closing the dialog is no failure" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, std.sys.SystemFs, std.sys.SystemEnv, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let path = folder.join("a.sgf")?
+        std.sys.Fs.write(path, std.bytes.of_str("(;B[aa])"))?
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some([path]))
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.None)
+
+        // When
+        let first = carry_out(.PickFile)
+        let second = carry_out(.PickFile)
+
+        // Then
+        assert first is .Some(.FileOpened { .. }) && second is .Some(.FileCancelled)
+    }
+}
+
+test "given a folder with a file that is no problem, when problems are read, then it is named and the app goes on" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        std.sys.Fs.write(folder.join("x.sgf")?, std.bytes.of_str("(;B[aa])"))?
+        std.sys.Fs.write(folder.join("note.txt")?, [])?
+
+        // When
+        let found = read_problems(folder.path())
+
+        // Then
+        assert found.problems.is_empty() && found.broken.len() == 1 && found.broken[0].starts_with("x.sgf: ")
+    }
+}

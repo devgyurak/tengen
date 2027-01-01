@@ -1,0 +1,91 @@
+/// Requests of the use cases about anything that stays, and the events that answer them.
+namespace tengen.store
+
+/// A record of a whole game with comments is far smaller.
+priv const LARGEST_FILE: u64 = 2_000_000
+
+priv const KEY_SERVICE: str = "app.tengen"
+priv const KEY_ACCOUNT: str = "anthropic"
+
+/// Carries out a request, and returns what came of it. Requests for other adapters are left alone.
+pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.Db, std.sys.Fs, ui.desktop.Host, ui.desktop.CredentialHost } {
+    match r {
+        .SaveGame(g) => written(try save_game(g))
+        .SaveResult(t) => written(try save_result(t))
+        .SaveSettings(s) => written(try save_settings(s))
+        .DeleteSavedGame { id } => written(try delete_game(id))
+        .OpenSavedGame { id } => {
+            let .Ok(sgf) = try open_game(id) else { return .Some(.StoreFailed(.Read)) }
+            .Some(.GameOpened { id, sgf })
+        }
+        .SaveKey { key } => {
+            let done = try ui.desktop.CredentialHost.set(KEY_SERVICE, KEY_ACCOUNT, std.bytes.of_str(key).view_of())
+            .Some(if done is .Ok(_) { .KeyStored(true) } else { .StoreFailed(.Key) })
+        }
+        .RemoveKey => {
+            ui.desktop.CredentialHost.delete(KEY_SERVICE, KEY_ACCOUNT) catch { why => {
+                if why != .NotFound { return .Some(.StoreFailed(.Key)) }
+            } }
+            .Some(.KeyStored(false))
+        }
+        .PickFile => .Some(pick())
+        .ExportFile { name, sgf } => .Some(export(name, sgf))
+        _ => .None
+    }
+}
+
+priv fn written(done: std.Result<(), sql.Error>) -> Option<tengen.app.Event> {
+    if done is .Ok(_) { .None } else { .Some(.StoreFailed(.Write)) }
+}
+
+/// The key for a request to the LLM. Whoever gets it must not put it into an argument, a log or a message.
+pub fn key() -> Option<str> needs { ui.desktop.CredentialHost } {
+    let .Ok(bytes) = try ui.desktop.CredentialHost.get(KEY_SERVICE, KEY_ACCOUNT) else { return .None }
+    let text = std.bytes.Bytes.from_vec(move bytes).into_str() catch { std.Malformed => return .None }
+    .Some(text)
+}
+
+priv fn pick() -> tengen.app.Event needs { std.sys.Fs, ui.desktop.Host } {
+    let options = ui.desktop.OpenFileOptions { allowed_extensions: ["sgf"] }
+    let .Ok(picked) = try ui.desktop.open_files(options) else { return .StoreFailed(.Read) }
+    let .Some(paths) = picked else { return .FileCancelled }
+    if paths.is_empty() { return .FileCancelled }
+    let bytes = std.sys.Fs.read_regular_bounded(paths[0], LARGEST_FILE) catch { std.sys.IoError => return .StoreFailed(.Read) }
+    .FileOpened { sgf: bytes.into_vec() }
+}
+
+priv fn export(name: str, sgf: Vec<u8>) -> tengen.app.Event needs { std.sys.Fs, ui.desktop.Host } {
+    let options = ui.desktop.SaveFileOptions { default_name: .Some(name.clone()), allowed_extensions: ["sgf"] }
+    let .Ok(picked) = try ui.desktop.save_file(options) else { return .StoreFailed(.Write) }
+    let .Some(path) = picked else { return .FileCancelled }
+    std.sys.Fs.write_atomic(path, sgf.view_of()) catch { std.sys.IoError => return .StoreFailed(.Write) }
+    .FileSaved
+}
+
+/// The problems of a folder, easy ones first, and the names of the files that are no valid problem.
+pub struct Found {
+    pub problems: Vec<tengen.core.Problem>
+    pub broken: Vec<str>
+}
+
+pub fn read_problems(folder: str) -> Found needs { std.sys.Fs } {
+    let out = Found { problems: [], broken: [] }
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(folder) catch { std.sys.IoError => return move out } {
+        if entry.name.ends_with(".sgf") { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    let all: Vec<tengen.core.Problem> = []
+    for name in names {
+        let bytes = std.sys.Fs.read("$folder/$name") catch { std.sys.IoError => {
+            out.broken.push(name.clone())
+            continue
+        } }
+        match try tengen.core.Problem.read(bytes) {
+            .Ok(p) => all.push(p.clone())
+            .Err(why) => out.broken.push("$name: $why")
+        }
+    }
+    for level in tengen.core.LEVELS { for p in all { if p.level == level { out.problems.push(p.clone()) } } }
+    move out
+}

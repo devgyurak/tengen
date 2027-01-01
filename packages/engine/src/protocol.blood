@@ -8,7 +8,7 @@ enum Line {
     Analysed { id: u64, analysis: tengen.app.Analysis }
     Failed { id: u64 }
     /// It confirms that a question was stopped.
-    Stopped
+    Stopped { id: u64 }
     /// Nothing that anyone waits for.
     Other
 }
@@ -63,7 +63,7 @@ fn read_line(line: [u8]) -> Line {
     if text_of(v, "action") is .Some(action) {
         return match action {
             "query_version" => .Ready
-            "terminate" => .Stopped
+            "terminate" => match tengen.core.number(text_of(v, "terminateId") ?? "") { .Some(id) => .Stopped { id }, .None => .Other }
             _ => .Other
         }
     }

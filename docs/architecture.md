@@ -11,10 +11,10 @@ One workspace member per row. A folder appears with its first file.
 | `packages/core/` | `tengen.core` | core | - | - | Go rules, board, captures, ko, scoring, move tree, SGF, problems with their difficulty, grading |
 | `packages/app/` | `tengen.app` | app | - | - | Use cases: solve a problem, play a game, research branch, ask a question. Takes actions and events, returns requests for the adapters |
 | `packages/engine/` | `tengen.engine` | adapter | `Clock`, `Env`, `Fs`, `Process` | - | KataGo as a child process, JSON over standard input and output |
-| `packages/coach/` | `tengen.coach` | adapter | `Clock`, `Fs`, `Net`, `Process`, `Random`, `Scheduler` | `http` | The LLM API |
-| `packages/store/` | `tengen.store` | adapter | `Clock`, `Env`, `Fs`, `Random`, `Stdio` | `sql`, `sql.sqlite` | Games and solving history in SQLite, problem files, API keys in the key store of the system |
+| `packages/coach/` | `tengen.coach` | adapter | `Clock`, `Env`, `Fs`, `Process` | - | The LLM API, through the `curl` of the system |
+| `packages/store/` | `tengen.store` | adapter | `Clock`, `Env`, `Fs`, `Random`, `Stdio` | `sql`, `sql.sqlite`, `ui.desktop` | Games and solving history in SQLite, problem files, the API key in the keychain, file dialogs |
 | `packages/gui/` | `tengen.gui` | adapter | `Clock`, `Env`, `Fs`, `Process`, `Scheduler`, `Stdio` | `ui`, `ui.app`, `ui.tokens` | Windows, board, study panel |
-| `packages/tengen/` | `tengen` | bin | `Clock`, `Env`, `Fs`, `Net`, `Process`, `Random`, `Scheduler`, `Stdio` | `ui`, `ui.app` | `main`: provides the adapters to the use cases |
+| `packages/tengen/` | `tengen` | bin | `Clock`, `Env`, `Fs`, `Process`, `Random`, `Scheduler`, `Stdio` | `sql`, `sql.sqlite`, `ui`, `ui.app`, `ui.desktop` | `main`: provides the adapters to the use cases |
 
 Problem data is in `content/`, not in a package.
 
@@ -75,9 +75,9 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 - **What KataGo calculates is derived, not commanded.** After every change `reconcile` lists what the state needs: the next move of the game, an estimate of dead stones, an answer in the branch, evidence for a question. Requests that are no longer needed are stopped, missing ones are sent. An answer counts only while its request is waiting, so late and double ones fall away in one place.
 - **The game waits** while a branch is open or a question is being calculated.
-- **A question is fixed to its position** when it is asked. Evidence comes from the reviewed tree when it knows the move, without KataGo; otherwise from two analyses with the same search, of the position and of the position after the move.
+- **A question is fixed to its position** when it is asked. Evidence comes from the reviewed tree when it knows the move, without KataGo; otherwise from KataGo. One search of the position finds the best move; then the position after the asked move and the one after the best move get the same search, because estimates from searches of different size cannot be compared.
 - **In a problem that is open nothing is given away.** A question without a point asks for one instead of showing the best move, and the best alternative is not calculated.
-- **Explanations name moves by marker.** The LLM writes `{A2}` for the second move of variation A; `checked_text` puts in the point. A sentence is left out when it has any other number, in digits or in words, an unknown marker, or a technique such as a ladder that `techniques_in` did not find in the evidence. Recognizing words needs the language, so the screen passes a function for it from `packages/gui/src/text/`.
+- **Explanations name moves by marker.** The LLM writes `{A2}` for the second move of variation A; `checked_text` puts in the point. A sentence is left out when it has any other number, in digits or in words, an unknown marker, or a technique such as a ladder that `techniques_in` did not find in the evidence, or when it says that stones live or die without the reviewed tree of a problem behind it. Whether such a sentence agrees with the tree is not checked. Recognizing words needs the language, so the screen passes a function for it from `packages/gui/src/text/`.
 - **The engine is started again by itself** up to three times without an answer in between; then the user decides. When two answers in a row did not come in time, "try again" starts another one.
 - **Counting:** KataGo proposes whole chains as dead. The first click of the user marks all stones that usually die together, a click on a marked one gives back its chain. The guess at a seki follows the dead stones, except where the user has set it.
 
@@ -87,9 +87,19 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 - All settings are arguments (`OPTIONS` in `engine.blood`), with `/dev/null` as the configuration file. KataGo writes no file.
 - It counts as started when it answers `query_version`, which it does after loading the network. That took 12 to 41 seconds.
-- It counts as dead when it ends, when it has not started after three minutes, or when it does not confirm a stopped question within 20 seconds. Then it is ended and `EngineStopped` goes to `app`, which decides about a new start. How long an answer may take is the business of `app`.
+- It counts as dead when it ends, when it has not started after three minutes, or when it does not confirm one of the stopped questions within 20 seconds. Then it is ended and `EngineStopped` goes to `app`, which decides about a new start. How long an answer may take is the business of `app`.
 - It ends with the app. If the app is killed, its input closes, and KataGo ends by itself.
 - Tests with the tag `live_katago` play a whole game by each rule set with the use cases and the real KataGo, and compare the count with KataGo's estimate.
+
+## The store
+
+`packages/store/` keeps what stays when the app is closed. `carry_out` takes the requests of `app` and returns the event, if there is one.
+
+- Games, results and settings are in one SQLite file. Each game is saved after every move, as SGF with a few columns for the list.
+- The schema is a list of migrations. A new version is added at the end and tested with a database of the version before. A file of a newer app is refused, not changed; the app then runs without saving and says so.
+- The API key is in the keychain of macOS only. It is read for a request to the LLM and never kept in the state, which knows only whether there is one.
+- Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log; the content test fails for it, so a release cannot contain one.
+- Files of the user are read up to 2 MB, and only when the user picks them in the dialog of the system.
 
 ## Difficulty of problems
 

@@ -254,11 +254,15 @@ pub fn Record.take_back(mut r: Record, plies: u64) {
 }
 
 /// Writes the result the way SGF names it.
-pub fn Record.finish(mut r: Record, o: Outcome) { r.sgf.put(0, "RE", [outcome_sgf(o)]) }
+pub fn Record.finish(mut r: Record, o: Outcome) { r.sgf.put(0, "RE", [o.sgf()]) }
 
 /// Notes that the players counted other stones as dead than KataGo would have.
 pub fn Record.set_disputed(mut r: Record, yes: bool) { r.sgf.put(0, "TGDD", if yes { ["1"] } else { [] }) }
 pub fn Record.is_disputed(r: Record) -> bool { r.sgf.has(0, "TGDD") }
+
+/// Notes that the players went on after the passes that are the last moves now.
+pub fn Record.resume(mut r: Record) { r.sgf.put(0, "TGPO", ["${r.len()}"]) }
+pub fn Record.is_resumed(r: Record) -> bool { r.sgf.text(0, "TGPO") == .Some("${r.len()}") }
 
 /// Play goes on, so there is no result yet.
 pub fn Record.reopen(mut r: Record) { r.sgf.put(0, "RE", []) }
@@ -266,7 +270,8 @@ pub fn Record.reopen(mut r: Record) { r.sgf.put(0, "RE", []) }
 /// The letter of a colour in SGF and for KataGo.
 pub fn Color.sgf(c: Color) -> str { match c { .Black => "B", .White => "W" } }
 
-priv fn outcome_sgf(o: Outcome) -> str {
+/// The result as SGF writes it.
+pub fn Outcome.sgf(o: Outcome) -> str {
     match o {
         .Points { winner, halves } => "${winner.sgf()}+${halves_text(halves.to_i64())}"
         .Resigned { winner } => "${winner.sgf()}+R"
@@ -278,6 +283,10 @@ priv fn outcome_sgf(o: Outcome) -> str {
 /// The result that the record names, when it is one that Tengen knows.
 pub fn Record.result(r: Record) -> Option<Outcome> {
     let .Some(raw) = r.sgf.text(0, "RE") else { return .None }
+    Outcome.from_sgf(raw)
+}
+
+pub fn Outcome.from_sgf(raw: str) -> Option<Outcome> {
     let text = std.text.ascii_lower_str(std.text.trim(raw))
     if text == "0" || text == "draw" || text == "jigo" { return .Some(.Draw) }
     if text == "void" { return .Some(.NoResult) }

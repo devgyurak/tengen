@@ -8,13 +8,14 @@ priv fn two_moves() -> State fails { tengen.core.BadProblem, NotFound } {
     s
 }
 
-/// The same, with a question about C17 that both analyses have answered.
+/// The same, with a question about C17 that all three analyses have answered.
 priv fn answered() -> State fails { tengen.core.BadProblem, NotFound } {
     let s = two_moves()?
     let _ = s.act(.PointAt)
     let _ = s.act(.Click(at(2, 2)?))
     let asked = queries(s.act(.Ask { text: "why not?" }))
-    let _ = s.hear(.Analysed { id: asked[1].id, analysis: says([stone(3, 15)?, stone(15, 3)?]) })
+    let third = queries(s.hear(.Analysed { id: asked[1].id, analysis: says([stone(3, 15)?, stone(15, 3)?]) }))
+    let _ = s.hear(.Analysed { id: third[0].id, analysis: says([stone(15, 3)?]) })
     let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?, stone(2, 4)?]) })
     s
 }
@@ -51,6 +52,21 @@ test "given a question about a point, when it is asked, then the move and its al
     assert asked[0].turns.len() == 3 && asked[1].turns.len() == 2
     assert asked[0].start.rules == asked[1].start.rules && asked[0].start.komi == asked[1].start.komi
     assert s.playing[0].record.len() == 2
+}
+
+test "given a question about a point, when another move is better, then that move gets a search of its own, as long as the first" {
+    // Given
+    let s = two_moves()?
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(2, 2)?))
+    let asked = queries(s.act(.Ask { text: "why not?" }))
+
+    // When
+    let third = queries(s.hear(.Analysed { id: asked[1].id, analysis: says([stone(3, 15)?]) }))
+
+    // Then
+    assert third.len() == 1 && third[0].visits == asked[0].visits
+    assert third[0].turns[2].play == stone(3, 15)?
 }
 
 test "given the answers in the other order, when both are there, then the variations start with the move of the question" {
@@ -342,4 +358,35 @@ test "given a stone that runs from atari to atari, when its variation is read, t
 
     // Then
     assert found == [Technique.Ladder]
+}
+
+test "given a question at the LLM, when its position is taken back and the answer comes late, then it is stopped and the next click is a move" {
+    // Given
+    let s = two_moves()?
+    s.settings.may_send = true
+    let _ = s.hear(.KeyStored(true))
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+    let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
+
+    // When
+    let after = s.act(.TakeBack)
+    let _ = s.hear(.Explained { id: sent[0].id, text: "{?}" })
+    let _ = s.hear(.ExplanationDone { id: sent[0].id })
+    let _ = s.act(.Click(at(4, 4)?))
+
+    // Then
+    assert after.any { r => r is .StopExplaining { .. } }
+    assert s.entries[0].answer == .Stopped && s.playing[0].record.len() == 1
+}
+
+priv fn claims_life(sentence: str) -> Claims { Claims { life: sentence.contains("kills") } }
+
+test "given numbers in unusual shapes, or life and death without the reviewed tree, when an explanation is checked, then both are left out" {
+    // Given
+    let raw = "Play S¹⁹. Or Ⅳ. This kills. Good shape."
+    let reviewed: Vec<Variation> = [Variation { origin: .Reviewed(.Solved), turns: [], lead: .None, visits: 0 }]
+
+    // When / Then
+    assert checked_text(raw, [], [], true, claims_life).sentences.len() == 1
+    assert checked_text(raw, reviewed, [], true, claims_life).sentences.len() == 2
 }

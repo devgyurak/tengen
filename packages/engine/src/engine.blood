@@ -15,8 +15,8 @@ pub linear struct Engine {
     priv child: Option<std.sys.IoChild>
     priv ready: bool = false
     priv started_ms: u64 = 0
-    /// Since when a stopped question has not been confirmed.
-    priv unconfirmed_ms: Option<u64> = .None
+    /// Questions that were stopped without a confirmation yet, and since when. The oldest is the first.
+    priv unconfirmed: Vec<(u64, u64)> = []
     /// Text that the process has not taken yet, and the start of a line that is not complete.
     priv outgoing: std.bytes.Bytes
     priv incoming: std.bytes.Bytes
@@ -59,7 +59,7 @@ pub fn Engine.stop(mut e: Engine, id: u64, now_ms: u64) {
     if !e.ready { return }
     let line = stop_line(id)
     e.outgoing.push_str_range(line, 0, line.len)
-    if e.unconfirmed_ms is .None { e.unconfirmed_ms = .Some(now_ms) }
+    e.unconfirmed.push((id, now_ms))
 }
 
 /// What has happened since the last call.
@@ -69,7 +69,7 @@ pub fn Engine.poll(mut e: Engine, now_ms: u64) -> Vec<tengen.app.Event> needs { 
     let alive = e.exchange()
     e.read_lines(mut out)
     let too_slow = if e.ready {
-        match e.unconfirmed_ms { .Some(since) => now_ms >= since + STOP_LIMIT_MS, .None => false }
+        !e.unconfirmed.is_empty() && now_ms >= e.unconfirmed[0].1 + STOP_LIMIT_MS
     } else {
         now_ms >= e.started_ms + START_LIMIT_MS
     }
@@ -89,7 +89,7 @@ priv fn Engine.hold(mut e: Engine, move child: std.sys.IoChild) needs { std.sys.
 priv fn Engine.end(mut e: Engine) needs { std.sys.Process } {
     if e.child.take() is .Some(child) { child.abort() }
     e.ready = false
-    e.unconfirmed_ms = .None
+    e.unconfirmed.clear()
     e.outgoing.clear()
     e.incoming.clear()
 }
@@ -141,7 +141,7 @@ priv fn Engine.read_lines(mut e: Engine, mut out: Vec<tengen.app.Event>) {
             }
             .Analysed { id, analysis } => out.push(.Analysed { id, analysis })
             .Failed { id } => out.push(.AnalysisFailed { id })
-            .Stopped => e.unconfirmed_ms = .None
+            .Stopped { id } => e.unconfirmed.retain { u => u.0 != id }
             .Other => {}
         }
         from = i + 1

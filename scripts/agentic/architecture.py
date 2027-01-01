@@ -49,15 +49,17 @@ PACKAGES = {
     "core": package("tengen.core", "core"),
     "app": package("tengen.app", "app"),
     "engine": package("tengen.engine", "adapter", caps=["Clock", "Env", "Fs", "Process"]),
-    "coach": package("tengen.coach", "adapter", caps=["Clock", "Fs", "Net", "Process", "Random", "Scheduler"], blood=["http"]),
-    "store": package("tengen.store", "adapter", caps=["Clock", "Env", "Fs", "Random", "Stdio"], blood=["sql", "sql.sqlite"]),
+    "coach": package("tengen.coach", "adapter", caps=["Clock", "Env", "Fs", "Process"]),
+    "store": package("tengen.store", "adapter", caps=["Clock", "Env", "Fs", "Random", "Stdio"], blood=["sql", "sql.sqlite", "ui.desktop"]),
     "gui": package("tengen.gui", "adapter", caps=["Clock", "Env", "Fs", "Process", "Scheduler", "Stdio"], blood=["ui", "ui.app", "ui.tokens"]),
-    "tengen": package("tengen", "bin", caps=["Clock", "Env", "Fs", "Net", "Process", "Random", "Scheduler", "Stdio"], blood=["ui", "ui.app"]),
+    "tengen": package("tengen", "bin", caps=["Clock", "Env", "Fs", "Process", "Random", "Scheduler", "Stdio"], blood=["sql", "sql.sqlite", "ui", "ui.app", "ui.desktop"]),
 }
 MEMBERS = ["packages/*"]
 # What packages of Blood may pass on to packages they use themselves: the `grants` of workspace.blood, field by field as
 # they are written there, for example {"via": ["http", "schedule"], "source": "Blood", "caps": ["Clock"]}.
-GRANTS = []
+GRANTS = [
+    {"via": ["sql.sqlite", "bsqlite"], "source": "Blood", "caps": ["Clock", "Fs", "Random", "Stdio"]},
+]
 DOC_ROW = re.compile(r"^\| `packages/(\w+)/` \| `([\w.]+)` \| (\w+) \| ([^|]*) \| ([^|]*) \|", re.M)
 
 

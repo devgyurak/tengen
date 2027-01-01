@@ -1,0 +1,16 @@
+/// What stays when the app is closed: games, results and settings in SQLite, the API key in the keychain, files of the
+/// user through the dialogs of the system.
+Package {
+    name: "tengen.store"
+    caps: [.Clock, .Fs]
+    deps: [
+        Dep { name: "tengen.app" },
+        Dep { name: "tengen.core" },
+        Dep { name: "sql", source: .Blood, caps: [.Clock] },
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true },
+    ]
+    test_caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+    test_deps: [
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
+    ]
+}

@@ -2,4 +2,8 @@
 Workspace {
     members: ["packages/*"]
     toolchain: "0.0.28"
+    grants: [
+        // `bsqlite` is the SQLite that `sql.sqlite` consists of.
+        Grant { via: ["sql.sqlite", "bsqlite"], source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
+    ]
 }

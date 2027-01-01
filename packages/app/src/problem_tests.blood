@@ -14,7 +14,7 @@ test "given a problem, when the reviewed solution is played, then it is recorded
     let after = s.act(.Click(at(1, 0)?))
 
     // Then
-    assert s.results == [Tried { problem: "t1", version: 1, level: .Elementary, day: 100, solved: true, helped: false }]
+    assert s.results == [Tried { problem: "t1", version: 1, level: .Elementary, day: 100, solved: true, helped: false, reviewed: false }]
     assert after.any { r => r is .SaveResult(_) } && queries(after).is_empty()
 }
 
@@ -98,7 +98,7 @@ test "given a try with hints, when the user starts over, then there are no hints
 
 test "given results of several days, when a level is summed up, then failures solved later and those never tried again are apart" {
     // Given
-    let base = Tried { problem: "a", version: 1, level: .Elementary, day: 1, solved: false, helped: false }
+    let base = Tried { problem: "a", version: 1, level: .Elementary, day: 1, solved: false, helped: false, reviewed: true }
     let results: Vec<Tried> = [
         base.clone(),
         Tried { day: 1, solved: true, ..base.clone() },
@@ -119,7 +119,7 @@ test "given results of several days, when a level is summed up, then failures so
 
 test "given a result for an earlier version of a problem, when its standing is asked, then the problem is new" {
     // Given
-    let old: Vec<Tried> = [Tried { problem: "t1", version: 0, level: .Elementary, day: 1, solved: true, helped: false }]
+    let old: Vec<Tried> = [Tried { problem: "t1", version: 0, level: .Elementary, day: 1, solved: true, helped: false, reviewed: true }]
 
     // When / Then
     assert standing(old, corner()?, 5) == .New
@@ -140,7 +140,7 @@ test "given a move that was taken back, when the problem is solved, then it was 
 
 test "given a failure, when the problem is solved on the same day, then it is still due on the next, and solved after that" {
     // Given
-    let base = Tried { problem: "t1", version: 1, level: .Elementary, day: 1, solved: false, helped: false }
+    let base = Tried { problem: "t1", version: 1, level: .Elementary, day: 1, solved: false, helped: false, reviewed: true }
     let same_day: Vec<Tried> = [base.clone(), Tried { solved: true, ..base.clone() }]
     let next_day = same_day.clone()
     next_day.push(Tried { solved: true, day: 2, ..base.clone() })
@@ -161,4 +161,12 @@ test "given free research in a problem, when the user goes back to the fork and 
 
     // Then
     assert asked.len() == 1
+}
+
+test "given results of problems that nobody reviewed, when a level is summed up, then they do not count" {
+    // Given
+    let results: Vec<Tried> = [Tried { problem: "a", version: 1, level: .Elementary, day: 1, solved: false, helped: false, reviewed: false }]
+
+    // When / Then
+    assert retention(results, .Elementary) == Retention {}
 }

@@ -515,7 +515,8 @@ class Architecture(unittest.TestCase):
         grant = '{ via: ["http", "schedule"], source: .Blood, caps: [.Clock] }'
         workspace = 'Workspace { members: ["packages/*"], grants: [Grant %s] }'
         self.assertIn("is not in GRANTS", self.check(workspace=workspace % grant))
-        self.addCleanup(architecture.GRANTS.clear)
+        known = list(architecture.GRANTS)
+        self.addCleanup(lambda: architecture.GRANTS.__setitem__(slice(None), known))
         architecture.GRANTS.append({"via": ["http", "schedule"], "source": "Blood", "caps": ["Clock"]})
         self.assertEqual("", self.check(workspace=workspace % grant))
         self.assertIn("is not in GRANTS", self.check(workspace=workspace % grant.replace("[.Clock] ", "[.Clock], allow_ffi: true ")))
@@ -557,7 +558,7 @@ class Architecture(unittest.TestCase):
             (self.assertIn if line else self.assertNotIn)("does not touch the host", found)
 
     def test_the_table_names_the_capabilities(self):
-        for old, new in (("`Clock`, `Env`, `Fs`, `Process` | - |", "`Clock`, `Env`, `Fs` | - |"), ("| `http` |", "| - |"), ("| `tengen.core` | core | - |", "| `tengen.core` | core | `Fs` |")):
+        for old, new in (("`Clock`, `Env`, `Fs`, `Process` | - |", "`Clock`, `Env`, `Fs` | - |"), ("| `sql`, `sql.sqlite`, `ui.desktop` |", "| `sql` |"), ("| `tengen.core` | core | - |", "| `tengen.core` | core | `Fs` |")):
             self.assertIn(old, self.PAGE)
             self.assertIn("scripts/agentic/architecture.py differ", self.check(page=self.PAGE.replace(old, new, 1)), new)
 

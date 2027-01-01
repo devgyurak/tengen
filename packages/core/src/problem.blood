@@ -146,14 +146,34 @@ pub fn number(text: str) -> Option<u64> {
     .Some(out)
 }
 
-priv fn level_of(name: str) -> Level fails { BadProblem } {
-    match name {
-        "introductory" => .Introductory
-        "elementary" => .Elementary
-        "intermediate" => .Intermediate
-        "advanced" => .Advanced
-        _ => fail BadProblem.Unreadable { name: "TGLV" }
+/// The name of a level in files.
+pub fn Level.name(l: Level) -> str {
+    match l {
+        .Introductory => "introductory"
+        .Elementary => "elementary"
+        .Intermediate => "intermediate"
+        .Advanced => "advanced"
     }
+}
+
+pub fn Level.from_name(name: str) -> Option<Level> {
+    for l in LEVELS { if l.name() == name { return .Some(l) } }
+    .None
+}
+
+/// The code of a language in files and in the settings of the system.
+pub fn Language.code(l: Language) -> str {
+    match l { .English => "en", .Chinese => "zh", .Korean => "ko", .Japanese => "ja" }
+}
+
+pub fn Language.from_code(code: str) -> Option<Language> {
+    for l in LANGUAGES { if l.code() == code { return .Some(l) } }
+    .None
+}
+
+priv fn level_of(name: str) -> Level fails { BadProblem } {
+    let .Some(level) = Level.from_name(name) else { fail BadProblem.Unreadable { name: "TGLV" } }
+    level
 }
 
 priv fn points_of(s: Sgf, name: str) -> Points fails { BadProblem } {

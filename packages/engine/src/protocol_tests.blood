@@ -77,7 +77,7 @@ test "given lines that are no answer, when they are read, then errors name their
     assert read("{\"id\":\"6\",\"isDuringSearch\":true,\"moveInfos\":[],\"rootInfo\":{\"scoreLead\":1,\"visits\":1}}") is .Other
     assert read("{\"id\":\"7\",\"warning\":\"unused field\",\"field\":\"x\"}") is .Other
     assert read("{\"action\":\"query_version\",\"git_hash\":\"<omitted>\",\"id\":\"hello\",\"version\":\"1.19.0\"}") is .Ready
-    assert read("{\"action\":\"terminate\",\"id\":\"stop3\",\"terminateId\":\"3\"}") is .Stopped
+    assert read("{\"action\":\"terminate\",\"id\":\"stop3\",\"terminateId\":\"3\"}") is .Stopped { id: 3 }
     assert read("{\"error\":\"Could not parse\"}") is .Other
     assert read("GPU found") is .Other
 }
