@@ -1,0 +1,296 @@
+/// Questions, the evidence for an answer, and what may be shown of an explanation. KataGo calculates, the core checks,
+/// the LLM explains.
+namespace tengen.app
+
+/// Where a variation comes from.
+@derive(Copy, Eq, Show)
+pub enum Origin {
+    /// What follows the move that the question is about.
+    Asked
+    /// What KataGo would play instead.
+    Best
+    /// The reviewed tree of the problem, with its certain result.
+    Reviewed(tengen.core.Verdict)
+}
+
+/// Moves that the core has played on the position of the question, so that all of them are legal there.
+@derive(Eq)
+pub struct Variation {
+    pub origin: Origin
+    pub turns: Vec<tengen.core.Turn>
+    /// Tenths of a point that Black is ahead at the end of it, as an estimate. Nothing in a problem, where only the local
+    /// goal counts.
+    pub lead: Option<i64>
+    pub visits: u64
+}
+
+priv const NAMES: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// A for the first variation, B for the second.
+pub fn variation_name(index: u64) -> str {
+    let at = std.num.min<u64>(index, 25)
+    "${NAMES[at..at + 1]}"
+}
+
+/// Plays moves one after the other for the players in turn, as far as they are legal.
+pub fn legal_part(from: tengen.core.Position, moves: Vec<tengen.core.Move>) -> Vec<tengen.core.Turn> {
+    let position = from.clone()
+    let out: Vec<tengen.core.Turn> = []
+    for m in moves {
+        let color = position.turn()
+        let _ = position.play(m) catch {
+            tengen.core.Illegal.Occupied | tengen.core.Illegal.Suicide => break
+            tengen.core.Illegal.Ko | tengen.core.Illegal.Repetition => break
+        }
+        out.push(tengen.core.Turn { color, play: m })
+    }
+    move out
+}
+
+@derive(Copy, Eq, Show)
+pub enum Topic {
+    /// Typed by the user.
+    Typed
+    /// "Compare with my move."
+    Comparison
+}
+
+@derive(Copy, Eq, Show)
+pub enum Answer {
+    /// KataGo is calculating.
+    Calculating
+    /// Which point the question is about is not clear: the user points at it.
+    NeedsPoint
+    /// The evidence is there and speaks for itself. Without a key for the LLM it stays like this.
+    Evidence
+    /// The user has to allow sending first.
+    NeedsPermission
+    Explaining
+    Explained
+    /// The evidence stays. Nothing else stops because of this.
+    NoExplanation(CoachTrouble)
+    /// KataGo did not answer. The question can be asked again.
+    NoEvidence
+    Stopped
+}
+
+/// A name for what happens on the board. An explanation may use one only when it was found in the evidence; for the last
+/// three there is no test, so they are always left out.
+@derive(Copy, Eq, Show)
+pub enum Technique { Ko, Ladder, Snapback, Net, FalseEye, Seki }
+
+/// The techniques that the moves of a variation show.
+pub fn techniques_in(from: tengen.core.Position, turns: Vec<tengen.core.Turn>) -> Vec<Technique> {
+    let out: Vec<Technique> = []
+    let position = from.clone()
+    // The stone captured alone by the last move.
+    let thrown_in: Option<tengen.core.Point> = .None
+    // A chain that runs from one atari into the next, and how often it did.
+    let runner: Option<tengen.core.Point> = .None
+    let runs: u64 = 0
+    for t in turns {
+        let .Play(p) = t.play else { break }
+        position.give_turn(t.color)
+        let taken = position.play(t.play) catch {
+            tengen.core.Illegal.Occupied | tengen.core.Illegal.Suicide => break
+            tengen.core.Illegal.Ko | tengen.core.Illegal.Repetition => break
+        }
+        if position.ko() is .Some(_) { note(mut out, .Ko) }
+        if thrown_in == .Some(p) && taken.len() > 1 { note(mut out, .Snapback) }
+        thrown_in = if taken.len() == 1 { .Some(taken.list()[0]) } else { .None }
+        let board = position.board()
+        if runner is .Some(chain) {
+            let .Some(g) = board.group(chain) else {
+                runner = .None
+                continue
+            }
+            // The chain itself moves: it goes on as long as it adds to itself.
+            if board.at(chain) == .Some(t.color) {
+                if !g.stones.has(p) { runner = .None }
+                continue
+            }
+            if g.liberties.len() == 1 {
+                runs += 1
+                if runs >= 3 { note(mut out, .Ladder) }
+                continue
+            }
+            runner = .None
+        }
+        for next in p.neighbours() {
+            if board.at(next) != .Some(t.color.other()) { continue }
+            if board.group(next) is .Some(g) {
+                if g.liberties.len() == 1 {
+                    runner = .Some(next)
+                    runs = 1
+                }
+            }
+        }
+    }
+    move out
+}
+
+priv fn note(mut all: Vec<Technique>, t: Technique) { if !all.contains(t) { all.push(t) } }
+
+/// What a sentence claims, read by someone who knows its language.
+pub struct Claims {
+    /// It has a number in words, which nobody calculated.
+    pub number: bool = false
+    pub techniques: Vec<Technique> = []
+}
+
+/// A question with its answer, in the conversation of the study panel.
+pub struct Entry {
+    pub id: u64
+    pub topic: Topic
+    pub text: str
+    pub point: Option<tengen.core.Point>
+    /// The position that the question is about, and how many moves of its line were played.
+    pub place: tengen.core.PositionId
+    pub ply: u64
+    pub position: tengen.core.Position
+    /// The same position as KataGo gets it.
+    priv start: tengen.core.Start
+    priv turns: Vec<tengen.core.Turn>
+    /// What KataGo said about the position, and about the move the question is about.
+    priv base: Option<Analysis>
+    priv after: Option<Analysis>
+    priv since_ms: u64
+    pub answer: Answer
+    pub variations: Vec<Variation>
+    /// What can be seen in the variations.
+    pub techniques: Vec<Technique>
+    /// What the LLM has written so far. Show `checked_text` of it, never this.
+    pub raw: str
+}
+
+/// A question for the LLM: what the user wrote, the position, and the evidence. Nothing else about the user or the game.
+pub struct Question {
+    pub id: u64
+    pub language: tengen.core.Language
+    pub text: str
+    pub position: tengen.core.Position
+    pub variations: Vec<Variation>
+    pub techniques: Vec<Technique>
+    /// In a problem: what it is about.
+    pub goal: Option<tengen.core.Goal>
+    pub level: Option<tengen.core.Level>
+}
+
+/// A move that an explanation names: the variation, and which of its moves, from 1.
+@derive(Copy, Eq, Show)
+pub struct Mention { pub variation: u64, pub number: u64 }
+
+/// A sentence of an explanation that may be shown.
+@derive(Eq)
+pub struct Sentence {
+    pub text: str
+    pub mentions: Vec<Mention>
+}
+
+/// The explanation as far as it agrees with the evidence.
+pub struct Checked {
+    pub sentences: Vec<Sentence>
+    /// Sentences left out because they name a move, a point or a number that is not in the evidence.
+    pub left_out: u64
+}
+
+/// Reads what the LLM wrote. It names moves as `{A2}`, the second move of variation A, a variation as `{A}`, and its
+/// estimate as `{A=}`; they are replaced from the evidence. A sentence is left out when it has any other number, which
+/// includes every other coordinate, or names a technique that the evidence does not show. `claims` finds numbers in
+/// words and techniques. While the answer is still coming the last sentence waits for its end.
+pub fn checked_text(raw: str, variations: Vec<Variation>, shown: Vec<Technique>, done: bool, claims: fn(str) -> Claims) -> Checked {
+    let out = Checked { sentences: [], left_out: 0 }
+    let sentence = Sentence { text: "", mentions: [] }
+    // The sentence without what markers stand for.
+    let words = ""
+    let good = true
+    let inside = false
+    let marker = ""
+    for c in raw.chars() {
+        let code: u32 = c
+        if inside {
+            if code == '}' {
+                inside = false
+                if !resolve(marker, variations, mut sentence) { good = false }
+            } else if marker.len > 8 {
+                inside = false
+                good = false
+            } else {
+                marker.push_char(c)
+            }
+            continue
+        }
+        if code == '{' {
+            inside = true
+            marker = ""
+            words.push("{}")
+            continue
+        }
+        if is_digit(code) { good = false }
+        sentence.text.push_char(c)
+        words.push_char(c)
+        if ends_sentence(code) {
+            finish(mut out, move sentence, good && holds(claims(words), shown))
+            sentence = Sentence { text: "", mentions: [] }
+            words = ""
+            good = true
+        }
+    }
+    if done { finish(mut out, move sentence, good && !inside && holds(claims(words), shown)) }
+    move out
+}
+
+priv fn holds(c: Claims, shown: Vec<Technique>) -> bool {
+    for t in c.techniques { if !shown.contains(t) { return false } }
+    !c.number
+}
+
+priv fn finish(mut out: Checked, move s: Sentence, good: bool) {
+    if !good {
+        out.left_out += 1
+        return
+    }
+    if std.text.trim(s.text).len > 0 { out.sentences.push(move s) }
+}
+
+/// Digits of any script that the four languages use.
+priv fn is_digit(code: u32) -> bool {
+    (code >= '0' && code <= '9') || (code >= 0xff10 && code <= 0xff19) || (code >= 0x2460 && code <= 0x249b)
+}
+
+priv fn ends_sentence(code: u32) -> bool {
+    code == '.' || code == '!' || code == '?' || code == '\n' || code == 0x3002 || code == 0xff01 || code == 0xff1f
+}
+
+/// Puts what a marker stands for into the sentence. False when the evidence has no such thing.
+priv fn resolve(marker: str, variations: Vec<Variation>, mut s: Sentence) -> bool {
+    if marker.len == 0 || marker.byte(0) < 'A' || marker.byte(0) > 'Z' { return false }
+    let index = (marker.byte(0) - 'A').to_u64()
+    if index >= variations.len() { return false }
+    let rest = "${marker[1..marker.len]}"
+    if rest == "" {
+        s.text.push(marker)
+        return true
+    }
+    if rest == "=" {
+        let .Some(lead) = variations[index].lead else { return false }
+        s.text.push(lead_text(lead))
+        return true
+    }
+    let .Some(number) = tengen.core.number(rest) else { return false }
+    if number == 0 || number > variations[index].turns.len() { return false }
+    match variations[index].turns[number - 1].play {
+        .Play(p) => s.text.push(p.name())
+        // A word for passing would have to be in the language of the sentence.
+        .Pass => return false
+    }
+    s.mentions.push(Mention { variation: index, number })
+    true
+}
+
+/// An estimate as the board names it: who is ahead and by how much, such as `B+3.5`.
+pub fn lead_text(tenths: i64) -> str {
+    let size = if tenths < 0 { -tenths } else { tenths }
+    let who = if tenths < 0 { "W" } else { "B" }
+    "$who+${size / 10}.${size % 10}"
+}

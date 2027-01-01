@@ -1,0 +1,144 @@
+/// The stones on the board: groups, liberties and captures. Whose turn it is and ko belong to `Position`.
+namespace tengen.core
+
+@derive(Eq)
+pub struct Board {
+    priv black: Points = Points {}
+    priv white: Points = Points {}
+}
+
+/// Stones of one colour that are connected, and the empty points next to them.
+pub struct Group {
+    pub color: Color
+    pub stones: Points
+    pub liberties: Points
+}
+
+pub fn Board.at(b: Board, p: Point) -> Option<Color> {
+    if b.black.has(p) { .Some(.Black) } else if b.white.has(p) { .Some(.White) } else { .None }
+}
+
+/// Puts a stone on a point without playing: for start positions.
+pub fn Board.set(mut b: Board, p: Point, stone: Option<Color>) {
+    b.black.remove(p)
+    b.white.remove(p)
+    match stone {
+        .Some(.Black) => b.black.add(p)
+        .Some(.White) => b.white.add(p)
+        .None => {}
+    }
+}
+
+/// All stones of one colour.
+pub fn Board.stones(b: Board, c: Color) -> Points {
+    match c {
+        .Black => b.black
+        .White => b.white
+    }
+}
+
+/// The group that the stone on `p` belongs to, or nothing on an empty point.
+pub fn Board.group(b: Board, p: Point) -> Option<Group> {
+    let .Some(color) = b.at(p) else { return .None }
+    let stones = Points {}
+    let liberties = Points {}
+    let todo: Vec<Point> = [p]
+    stones.add(p)
+    while !todo.is_empty() {
+        let from = todo.pop() catch { NotFound => break }
+        for next in from.neighbours() {
+            match b.at(next) {
+                .None => liberties.add(next)
+                .Some(c) => if c == color && !stones.has(next) {
+                    stones.add(next)
+                    todo.push(next)
+                }
+            }
+        }
+    }
+    .Some(Group { color, stones, liberties })
+}
+
+/// Empty points that are connected, and which colours they touch.
+@derive(Copy)
+pub struct Region {
+    pub points: Points
+    pub black: bool
+    pub white: bool
+}
+
+/// The empty region around the empty point `p`, or nothing when a stone is there.
+pub fn Board.region(b: Board, p: Point) -> Option<Region> {
+    if b.at(p) is .Some(_) { return .None }
+    let out = Region { points: Points {}, black: false, white: false }
+    let todo: Vec<Point> = [p]
+    out.points.add(p)
+    while !todo.is_empty() {
+        let from = todo.pop() catch { NotFound => break }
+        for next in from.neighbours() {
+            match b.at(next) {
+                .Some(.Black) => out.black = true
+                .Some(.White) => out.white = true
+                .None => if !out.points.has(next) {
+                    out.points.add(next)
+                    todo.push(next)
+                }
+            }
+        }
+    }
+    .Some(out)
+}
+
+/// Every empty region once.
+pub fn Board.regions(b: Board) -> Vec<Region> {
+    let out: Vec<Region> = []
+    let seen = Points {}
+    for ix in 0..POINTS {
+        let p = Point { ix }
+        if seen.has(p) { continue }
+        if b.region(p) is .Some(r) {
+            seen.add_all(r.points)
+            out.push(r)
+        }
+    }
+    out
+}
+
+/// Plays a stone on an empty point, takes off what has no liberty left and returns it. Nothing changes when the stone
+/// itself would have no liberty.
+fn Board.place(mut b: Board, p: Point, c: Color) -> Points fails { Illegal } {
+    if b.at(p) is .Some(_) { fail Illegal.Occupied }
+    b.set(p, .Some(c))
+    let taken = Points {}
+    for next in p.neighbours() {
+        if b.group(next) is .Some(g) {
+            if g.color != c && g.liberties.is_empty() { taken.add_all(g.stones) }
+        }
+    }
+    match c {
+        .Black => b.white.remove_all(taken)
+        .White => b.black.remove_all(taken)
+    }
+    if b.group(p) is .Some(own) {
+        if own.liberties.is_empty() {
+            b.set(p, .None)
+            fail Illegal.Suicide
+        }
+    }
+    taken
+}
+
+/// A board from a drawing, for tests and problems: `X` black, `O` white, everything else empty. The drawing starts in the
+/// top left corner of the board; what it does not show is empty.
+pub fn Board.from_drawing(rows: Vec<str>) -> Board {
+    let out = Board {}
+    for row in 0..rows.len() {
+        let cells = std.bytes.of_str(rows[row])
+        for col in 0..cells.len() {
+            let .Some(p) = Point.at(col, row) else { continue }
+            if cells[col] == 'X' { out.set(p, .Some(.Black)) }
+            if cells[col] == 'O' { out.set(p, .Some(.White)) }
+        }
+    }
+    out
+}

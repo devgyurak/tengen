@@ -1,14 +1,15 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.4 · 2027-01-02 · draft
+Product spec v0.5 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
 - v0.2: problems have [levels of difficulty](#levels-of-difficulty), and the [19×19 game against KataGo](#the-1919-game-against-katago-required) is required.
 - v0.3: the app speaks [four languages](#languages).
 - v0.4: games are played by [Korean or Chinese rules](#korean-and-chinese-rules). Version 0.1 had Chinese rules only.
+- v0.5: the four levels are agreed, and Chinese rules are offered first.
 
-Details marked "proposal" are not confirmed yet; see [decisions](decisions.md#open-for-the-user).
+Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
 > "Why can't I play hane here?"
 > "Try it. I will answer as White."
@@ -45,7 +46,7 @@ Hints come in three steps. The first names only the idea to look for. The second
 
 ### Levels of difficulty
 
-Every problem has one level. The user can pick any level at any time; none is locked. Number, names and criteria are a proposal.
+Every problem has one level. The user can pick any level at any time; none is locked.
 
 | Level | Depth to read | Mainly about | Rank, as a guide |
 | --- | --- | --- | --- |
@@ -71,14 +72,14 @@ The user confirms colour, rules and komi and plays KataGo on a 19×19 board from
 
 ### Korean and Chinese rules
 
-Both are supported from the private test on. The rules are chosen before the game and do not change during it.
+Both are supported from the private test on. Chinese rules are offered first. The rules are chosen before the game and do not change during it.
 
 | | Korean | Chinese |
 | --- | --- | --- |
 | Counting | Territory and prisoners; dead stones count as prisoners | Area: living stones and the points they surround |
 | Points inside a seki | Do not count | Count |
 | Passing and moves inside one's own territory | A move there costs a point | A move there costs nothing once the neutral points are filled |
-| Komi offered first (proposal) | 6.5 | 7.5 |
+| Komi offered first | 6.5 | 7.5 |
 
 - The result shows how it came about in the terms of the chosen rules: territory and prisoners, or area.
 - Comparisons, estimates and explanations during a game use the rules of that game.

@@ -1,0 +1,91 @@
+/// Against the real KataGo in build/katago/ (docs/release.md). The gate leaves these out.
+namespace tengen.engine
+
+/// The use cases and KataGo, wired up as `main` does it.
+priv fn carry_out(mut e: Engine, requests: Vec<tengen.app.Request>, now_ms: u64) {
+    for r in requests {
+        match r {
+            .Analyse(q) => e.ask(q)
+            .StopAnalysis { id } => e.stop(id, now_ms)
+            _ => {}
+        }
+    }
+}
+
+/// The moves of a game, its result, and by how many tenths of a point Black is ahead at the end according to KataGo.
+@derive(Copy)
+priv struct Played { moves: u64, outcome: Option<tengen.core.Outcome>, lead: i64 }
+
+/// Plays a game to its count. The moves of the user come from KataGo too, asked outside the use cases with little search.
+priv fn whole_game(rules: tengen.core.Rules) -> Played needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let mine: u64 = 1_000_000
+    let s = tengen.app.State.new()
+    let e = Engine.new("build/katago")
+    defer e.close()
+    let _ = s.hear(.Started(tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = e.start(0)
+    for event in wait_until(mut e, 120_000, 1) { carry_out(mut e, s.hear(event.clone()), 1) }
+    carry_out(mut e, s.act(.NewGame { me: .Black, rules, komi: rules.usual_komi() }), 1)
+    let asked: u64 = 0
+    let lead: i64 = 0
+    for _ in 0..1200 {
+        if s.playing[0].phase == .Counting && s.playing[0].proposed is .Some(_) { break }
+        if s.my_turn() && asked <= s.playing[0].record.len() {
+            asked = s.playing[0].record.len() + 1
+            let start = s.playing[0].record.start()
+            e.ask(tengen.app.Query { id: mine, start, turns: s.playing[0].record.line().turns(), visits: 8, ownership: false, only: .None })
+        }
+        let events = wait_until(mut e, 60_000, 1)
+        if events.is_empty() { break }
+        for event in events {
+            if event is .Analysed { id: 1_000_000, analysis } {
+                let requests = match analysis.candidates[0].play { .Play(p) => s.act(.Click(p)), .Pass => s.act(.Pass) }
+                carry_out(mut e, requests, 1)
+            } else {
+                if event is .Analysed { analysis, .. } { lead = analysis.lead }
+                carry_out(mut e, s.hear(event.clone()), 1)
+            }
+        }
+    }
+    let _ = s.act(.AgreeOnCount)
+    Played { moves: s.playing[0].record.len(), outcome: s.playing[0].outcome, lead }
+}
+
+/// The count of the core and the estimate of KataGo for the same final position are at most two points apart.
+priv fn compared(p: Played) -> str {
+    let counted = match p.outcome {
+        .Some(.Points { winner, halves }) => if winner == .Black { halves.to_i64() * 5 } else { -halves.to_i64() * 5 }
+        .Some(.Draw) => 0
+        _ => return "no count"
+    }
+    let close = p.moves > 100 && counted - p.lead <= 20 && p.lead - counted <= 20
+    if close { "agree" } else { "${p.moves} moves, counted $counted, KataGo says ${p.lead}" }
+}
+
+@tag("live_katago")
+test "given the real KataGo, when a game by Chinese rules is played to the end, then the count agrees with its estimate" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live } {
+        // Given
+        let rules = tengen.core.Rules.Chinese
+
+        // When
+        let game = whole_game(rules)
+
+        // Then
+        assert compared(game) == "agree"
+    }
+}
+
+@tag("live_katago")
+test "given the real KataGo, when a game by Korean rules is played to the end, then the count agrees with its estimate" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live } {
+        // Given
+        let rules = tengen.core.Rules.Korean
+
+        // When
+        let game = whole_game(rules)
+
+        // Then
+        assert compared(game) == "agree"
+    }
+}

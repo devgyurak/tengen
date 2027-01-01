@@ -1,0 +1,345 @@
+namespace tengen.app
+
+/// A game after one move of each side, with the user to move.
+priv fn two_moves() -> State fails { tengen.core.BadProblem, NotFound } {
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(15, 15)?]) })
+    s
+}
+
+/// The same, with a question about C17 that both analyses have answered.
+priv fn answered() -> State fails { tengen.core.BadProblem, NotFound } {
+    let s = two_moves()?
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(2, 2)?))
+    let asked = queries(s.act(.Ask { text: "why not?" }))
+    let _ = s.hear(.Analysed { id: asked[1].id, analysis: says([stone(3, 15)?, stone(15, 3)?]) })
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?, stone(2, 4)?]) })
+    s
+}
+
+test "given a question, when the user takes a move back before the answers arrive, then they change nothing" {
+    // Given
+    let s = two_moves()?
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(2, 2)?))
+    let asked = queries(s.act(.Ask { text: "why not?" }))
+
+    // When
+    let after = s.act(.TakeBack)
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) })
+    let _ = s.hear(.Analysed { id: asked[1].id, analysis: says([stone(4, 2)?]) })
+
+    // Then
+    assert stopped(after).len() == 2
+    assert s.entries[0].answer == .Stopped && s.entries[0].variations.is_empty()
+    assert s.playing[0].record.len() == 0 && s.research.is_empty()
+}
+
+test "given a question about a point, when it is asked, then the move and its alternative are calculated from the same position with the same search" {
+    // Given
+    let s = two_moves()?
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(2, 2)?))
+
+    // When
+    let asked = queries(s.act(.Ask { text: "why not?" }))
+
+    // Then
+    assert asked.len() == 2 && asked[0].visits == asked[1].visits
+    assert asked[0].turns.len() == 3 && asked[1].turns.len() == 2
+    assert asked[0].start.rules == asked[1].start.rules && asked[0].start.komi == asked[1].start.komi
+    assert s.playing[0].record.len() == 2
+}
+
+test "given the answers in the other order, when both are there, then the variations start with the move of the question" {
+    // Given
+    let s = answered()?
+
+    // When / Then
+    assert s.entries[0].answer == .Evidence
+    assert s.entries[0].variations.len() == 2
+    assert s.entries[0].variations[0].origin == .Asked && s.entries[0].variations[0].turns[0].play == stone(2, 2)?
+    assert s.entries[0].variations[0].turns.len() == 3
+    assert s.entries[0].variations[1].origin == .Best && s.entries[0].variations[1].turns[0].play == stone(3, 15)?
+}
+
+test "given a line of the engine with an illegal move in it, when it becomes evidence, then it ends before that move" {
+    // Given
+    let s = two_moves()?
+
+    // When
+    let part = legal_part(s.position(), [stone(4, 4)?, stone(4, 4)?, stone(5, 5)?])
+
+    // Then
+    assert part.len() == 1
+}
+
+test "given evidence, when a variation is replayed, then it runs in a branch and the main line stays" {
+    // Given
+    let s = answered()?
+
+    // When
+    let _ = s.act(.ShowVariation { entry: s.entries[0].id, variation: 0, moves: 1 })
+    let after_one = s.position().at(at(4, 2)?)
+    let _ = s.act(.Next)
+
+    // Then
+    assert after_one is .None && s.position().at(at(4, 2)?) == .Some(.White)
+    assert s.playing[0].record.len() == 2
+}
+
+test "given a variation on the board, when the user plays another move, then KataGo answers it" {
+    // Given
+    let s = answered()?
+    let _ = s.act(.ShowVariation { entry: s.entries[0].id, variation: 0, moves: 2 })
+
+    // When
+    let asked = queries(s.act(.Click(at(7, 7)?)))
+
+    // Then
+    assert asked.len() == 1 && asked[0].turns.len() == 5
+}
+
+test "given evidence for a position that was taken back, when its variation is opened, then nothing happens" {
+    // Given
+    let s = answered()?
+    let _ = s.act(.TakeBack)
+
+    // When
+    let _ = s.act(.ShowVariation { entry: s.entries[0].id, variation: 0, moves: 1 })
+
+    // Then
+    assert s.research.is_empty()
+}
+
+test "given a key but no permission, when a question is asked, then nothing is sent before the user allows it" {
+    // Given
+    let s = two_moves()?
+    let _ = s.hear(.KeyStored(true))
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+    let before = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
+    let waiting = s.entries[0].answer
+
+    // When
+    let after = questions(s.act(.AllowSending(true)))
+
+    // Then
+    assert before.is_empty() && waiting == .NeedsPermission
+    assert after.len() == 1 && after[0].text == "what now?" && after[0].variations.len() == 1
+}
+
+test "given no key, when a question is asked, then the evidence is the answer" {
+    // Given
+    let s = answered()?
+
+    // When / Then
+    assert s.entries[0].answer == .Evidence && s.out.is_empty()
+}
+
+test "given an explanation, when it fails, then the evidence stays and the game goes on" {
+    // Given
+    let s = two_moves()?
+    s.settings.may_send = true
+    let _ = s.hear(.KeyStored(true))
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+    let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
+
+    // When
+    let _ = s.hear(.ExplanationFailed { id: sent[0].id, why: .Offline })
+
+    // Then
+    assert s.entries[0].answer == .NoExplanation(.Offline) && s.entries[0].variations.len() == 1
+    assert s.my_turn()
+}
+
+test "given an explanation that was stopped, when more of it arrives, then it is not added" {
+    // Given
+    let s = two_moves()?
+    s.settings.may_send = true
+    let _ = s.hear(.KeyStored(true))
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+    let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
+    let _ = s.hear(.Explained { id: sent[0].id, text: "One. " })
+
+    // When
+    let _ = s.act(.StopAnswer)
+    let _ = s.hear(.Explained { id: sent[0].id, text: "Two." })
+
+    // Then
+    assert s.entries[0].raw == "One. "
+}
+
+test "given a problem that is open, when a question names no point, then the user is asked for one and nothing is given away" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let asked = s.act(.Ask { text: "does this live?" })
+    let waiting = s.entries[0].answer
+    let _ = s.act(.Click(at(0, 0)?))
+
+    // Then
+    assert queries(asked).is_empty() && waiting == .NeedsPoint
+    assert s.entries.len() == 1 && s.entries[0].variations == [Variation {
+        origin: .Reviewed(.Failed)
+        turns: [tengen.core.Turn { color: .Black, play: stone(0, 0)? }, tengen.core.Turn { color: .White, play: stone(1, 0)? }]
+        lead: .None
+        visits: 0
+    }]
+    assert s.length() == 0 && s.solving[0].helped
+}
+
+test "given a question in a problem about a move outside the tree, when KataGo is asked, then only about that move" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(6, 3)?))
+
+    // When
+    let asked = queries(s.act(.Ask { text: "and here?" }))
+
+    // Then
+    assert asked.len() == 1 && asked[0].turns.len() == 1 && asked[0].only is .Some(_)
+}
+
+test "given a failed problem, when the user asks why, then the mistake and the solution are shown from where they part" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Click(at(0, 0)?))
+
+    // When
+    let _ = s.act(.Ask { text: "why was that wrong?" })
+
+    // Then
+    assert s.entries[0].ply == 0 && s.entries[0].variations.len() == 2
+    assert s.entries[0].variations[1].origin == .Reviewed(.Solved) && s.entries[0].variations[1].turns[0].play == stone(1, 0)?
+    assert s.view() == 2
+}
+
+test "given a game after the answer of KataGo, when the user compares, then it is about the user's own last move" {
+    // Given
+    let s = two_moves()?
+
+    // When
+    let asked = queries(s.act(.Compare))
+
+    // Then
+    assert s.entries[0].topic == .Comparison && s.entries[0].point == .Some(at(3, 3)?)
+    assert asked[0].turns.len() == 1 && asked[1].turns.is_empty()
+    assert s.view() == 2
+}
+
+test "given an explanation, when it names moves of the evidence, then their points are filled in" {
+    // Given
+    let v = answered()?.entries[0].variations.clone()
+
+    // When
+    let text = checked_text("Black {A1} looks good, but White {A2} cuts. The estimate is {A=}", v, [], true, no_claims)
+
+    // Then
+    assert text.left_out == 0 && text.sentences.len() == 2
+    assert text.sentences[0].text == "Black C17 looks good, but White E17 cuts."
+    assert text.sentences[0].mentions == [Mention { variation: 0, number: 1 }, Mention { variation: 0, number: 2 }]
+    assert text.sentences[1].text == " The estimate is B+1.2"
+}
+
+test "given an explanation with moves, points or numbers of its own, when it is checked, then these sentences are left out" {
+    // Given
+    let v = answered()?.entries[0].variations.clone()
+    let raw = "D4 is better. White {A9} kills. See {Z1}! It is {C=}. Ｂ１６ too. ３ points。 Good shape. {A1"
+
+    // When
+    let text = checked_text(raw, v, [], true, no_claims)
+
+    // Then
+    assert text.sentences.len() == 1 && text.sentences[0].text == " Good shape."
+    assert text.left_out == 7
+}
+
+test "given an explanation that is still coming, when its last sentence has no end, then it waits" {
+    // Given
+    let v = answered()?.entries[0].variations.clone()
+
+    // When / Then
+    assert checked_text("First. Sec", v, [], false, no_claims).sentences.len() == 1
+    assert checked_text("First. Sec", v, [], true, no_claims).sentences.len() == 2
+}
+
+test "given an engine that is missing, when a question is asked, then it does not wait, and the reviewed tree still answers" {
+    // Given
+    let s = two_moves()?
+    let _ = s.hear(.EngineStopped(.Missing))
+
+    // When
+    let _ = s.act(.Ask { text: "what now?" })
+    let in_game = s.entries[0].answer
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(0, 0)?))
+    let _ = s.act(.Ask { text: "and here?" })
+
+    // Then
+    assert in_game == .NoEvidence
+    assert s.entries[0].answer == .Evidence
+}
+
+test "given a question that waits for a point, when the user points at a stone, then it keeps waiting" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Ask { text: "does this live?" })
+
+    // When
+    let _ = s.act(.Click(at(0, 1)?))
+
+    // Then
+    assert s.entries.len() == 1 && s.entries[0].answer == .NeedsPoint && s.pointing
+}
+
+test "given a failed problem, when the user steps back and asks about a reviewed mistake, then the tree answers" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Click(at(0, 0)?))
+    let _ = s.act(.Show { ply: 0 })
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(2, 0)?))
+
+    // When
+    let asked = queries(s.act(.Ask { text: "and this?" }))
+
+    // Then
+    assert asked.is_empty() && s.entries[0].variations[0].origin == .Reviewed(.Failed)
+}
+
+priv fn claims_all(sentence: str) -> Claims {
+    Claims { number: sentence.contains("five"), techniques: if sentence.contains("ladder") { [.Ladder] } else { [] } }
+}
+
+test "given a sentence with a number in words or a technique without evidence, when it is checked, then it is left out" {
+    // Given
+    let raw = "Black leads by five points. This is a ladder. Good shape."
+
+    // When / Then
+    assert checked_text(raw, [], [], true, claims_all).sentences.len() == 1
+    assert checked_text(raw, [], [.Ladder], true, claims_all).sentences.len() == 2
+}
+
+test "given a stone that runs from atari to atari, when its variation is read, then it is a ladder" {
+    // Given
+    let board = tengen.core.Board.from_drawing([".....", "..X..", ".XO..", ".X...", "....."])
+    let start = tengen.core.Start { rules: .Chinese, komi: tengen.core.Komi { halves: 0 }, board, turn: .Black }
+    let position = tengen.core.Position.open(start)?
+    let moves: Vec<tengen.core.Move> = [stone(3, 2)?, stone(2, 3)?, stone(2, 4)?, stone(3, 3)?, stone(4, 3)?, stone(3, 4)?, stone(3, 5)?]
+
+    // When
+    let found = techniques_in(position, legal_part(position, moves))
+
+    // Then
+    assert found == [Technique.Ladder]
+}

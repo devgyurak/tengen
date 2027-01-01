@@ -1,0 +1,196 @@
+/// A position with everything that decides what may be played next: stones, turn, ko, rules and what was there before.
+namespace tengen.core
+
+/// The rule set of a game. Nothing assumes one of them.
+@derive(Copy, Eq, Hash)
+pub enum Rules { Chinese, Korean }
+
+/// Points that White gets for moving second, in halves: 15 is 7.5.
+@derive(Copy, Eq, Hash, Show)
+pub struct Komi { pub halves: i64 }
+
+/// What is offered first for a rule set.
+pub fn Rules.usual_komi(r: Rules) -> Komi {
+    match r {
+        .Chinese => Komi { halves: 15 }
+        .Korean => Komi { halves: 13 }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Move { Play(Point), Pass }
+
+/// Why a move is not allowed.
+@derive(Copy, Eq, Show)
+pub enum Illegal {
+    Occupied
+    Suicide
+    /// Takes the stone back that has just taken one.
+    Ko
+    /// Makes a position that was there before. Chinese rules forbid it, Korean rules do not.
+    Repetition
+}
+
+@derive(Eq)
+priv struct Seen {
+    board: Board
+    turn: Color
+}
+
+pub struct Position {
+    priv board: Board
+    priv turn: Color
+    priv rules: Rules
+    priv komi: Komi
+    /// Stones that Black got in advance.
+    priv handicap: u64
+    /// The point of a ko that the player in turn may not take back at once.
+    priv ko: Option<Point>
+    /// All positions of the game so far, the current one last.
+    priv seen: Vec<Seen>
+    /// How many black and white stones were captured.
+    priv lost_black: u64
+    priv lost_white: u64
+    /// Passes in a row.
+    priv passes: u64
+}
+
+/// What a position starts from.
+pub struct Start {
+    pub rules: Rules
+    pub komi: Komi
+    pub board: Board = Board {}
+    pub turn: Color = .Black
+    pub handicap: u64 = 0
+}
+
+/// A start position with a group that has no liberty. Such a board cannot exist.
+@derive(Copy, Eq, Show)
+pub struct NoLiberty { pub at: Point }
+
+pub fn Position.open(start: Start) -> Position fails { NoLiberty } {
+    for ix in 0..POINTS {
+        let p = Point { ix }
+        if start.board.group(p) is .Some(g) {
+            if g.liberties.is_empty() { fail NoLiberty { at: p } }
+        }
+    }
+    Position {
+        board: start.board.clone()
+        turn: start.turn
+        rules: start.rules
+        komi: start.komi
+        handicap: start.handicap
+        ko: .None
+        seen: [Seen { board: start.board.clone(), turn: start.turn }]
+        lost_black: 0
+        lost_white: 0
+        passes: 0
+    }
+}
+
+/// An empty board with Black to play.
+pub fn Position.empty(rules: Rules, komi: Komi) -> Position {
+    Position {
+        board: Board {}
+        turn: .Black
+        rules
+        komi
+        handicap: 0
+        ko: .None
+        seen: [Seen { board: Board {}, turn: .Black }]
+        lost_black: 0
+        lost_white: 0
+        passes: 0
+    }
+}
+
+/// The start position that leads here without any move: what was there before is lost.
+pub fn Position.as_start(p: Position) -> Start {
+    Start { rules: p.rules, komi: p.komi, board: p.board.clone(), turn: p.turn, handicap: p.handicap }
+}
+
+pub fn Position.board(p: Position) -> Board { p.board.clone() }
+pub fn Position.at(p: Position, point: Point) -> Option<Color> { p.board.at(point) }
+pub fn Position.turn(p: Position) -> Color { p.turn }
+pub fn Position.rules(p: Position) -> Rules { p.rules }
+pub fn Position.komi(p: Position) -> Komi { p.komi }
+pub fn Position.handicap(p: Position) -> u64 { p.handicap }
+pub fn Position.ko(p: Position) -> Option<Point> { p.ko }
+pub fn Position.passes(p: Position) -> u64 { p.passes }
+
+/// How many stones of `c` were captured.
+pub fn Position.lost(p: Position, c: Color) -> u64 {
+    match c {
+        .Black => p.lost_black
+        .White => p.lost_white
+    }
+}
+
+/// Plays a move for the player in turn and returns the captured stones. An illegal move changes nothing.
+pub fn Position.play(mut p: Position, m: Move) -> Points fails { Illegal } {
+    let taken = Points {}
+    let ko: Option<Point> = .None
+    match m {
+        .Pass => p.passes += 1
+        .Play(at) => {
+            let next = p.board.clone()
+            taken = next.place(at, p.turn)?
+            if p.ko == .Some(at) && taken.len() == 1 { fail Illegal.Ko }
+            match p.rules {
+                .Chinese => if p.was_there(next) { fail Illegal.Repetition }
+                .Korean => {}
+            }
+            if taken.len() == 1 && next.is_lone_in_atari(at) { ko = .Some(taken.list()[0]) }
+            p.board = next
+            p.passes = 0
+        }
+    }
+    match p.turn {
+        .Black => p.lost_white += taken.len()
+        .White => p.lost_black += taken.len()
+    }
+    p.ko = ko
+    p.turn = p.turn.other()
+    p.seen.push(Seen { board: p.board.clone(), turn: p.turn })
+    taken
+}
+
+/// Says that it is this player's turn, for a record in which the same player moves twice. A ko is then no ko any more.
+fn Position.give_turn(mut p: Position, c: Color) {
+    if p.turn == c { return }
+    p.turn = c
+    p.ko = .None
+    p.seen[p.seen.len() - 1].turn = c
+}
+
+/// Whether the player in turn may play there, and if not, why.
+pub fn Position.check(p: Position, m: Move) -> Option<Illegal> {
+    let copy = p.clone()
+    try { let _ = copy.play(m)?; .None } catch { e => .Some(e) }
+}
+
+/// The same stones with the same turn were there before, and it did not take a pass to get here. By Korean rules such a
+/// cycle can go on for ever, and the players can agree on a game without a result.
+pub fn Position.repeats(p: Position) -> bool {
+    if p.passes > 0 { return false }
+    let last = p.seen.len() - 1
+    for i in 0..last {
+        if p.seen[i] == p.seen[last] { return true }
+    }
+    false
+}
+
+/// These stones were on the board before, whoever's turn it was.
+priv fn Position.was_there(p: Position, b: Board) -> bool {
+    for s in p.seen {
+        if s.board == b { return true }
+    }
+    false
+}
+
+/// The stone on `p` stands alone and has one liberty: what it took can be taken back.
+priv fn Board.is_lone_in_atari(b: Board, p: Point) -> bool {
+    let .Some(g) = b.group(p) else { return false }
+    g.stones.len() == 1 && g.liberties.len() == 1
+}

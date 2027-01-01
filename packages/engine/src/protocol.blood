@@ -1,0 +1,131 @@
+/// The lines that go to KataGo and come back.
+namespace tengen.engine
+
+/// What a line of KataGo means for the app.
+enum Line {
+    /// The network is loaded.
+    Ready
+    Analysed { id: u64, analysis: tengen.app.Analysis }
+    Failed { id: u64 }
+    /// It confirms that a question was stopped.
+    Stopped
+    /// Nothing that anyone waits for.
+    Other
+}
+
+/// KataGo answers this as soon as it can take questions.
+const HELLO: str = "{\"id\":\"hello\",\"action\":\"query_version\"}\n"
+
+/// Variations are shown and explained up to this many moves.
+priv const LONGEST_LINE: u64 = 12
+
+fn stop_line(id: u64) -> str { "{\"id\":\"stop$id\",\"action\":\"terminate\",\"terminateId\":\"$id\"}\n" }
+
+fn question_line(q: tengen.app.Query) -> str {
+    let out = "{\"id\":\"${q.id}\",\"boardXSize\":${tengen.core.SIZE},\"boardYSize\":${tengen.core.SIZE}"
+    // `chinese` would mean simple ko; see docs/architecture.md#rules-of-the-game.
+    let rules = match q.start.rules { .Chinese => "chinese-ogs", .Korean => "korean" }
+    // What White gets for handicap stones goes into the komi, as the core counts it. KataGo would count stones itself.
+    let bonus: u64 = match q.start.rules { .Chinese => q.start.handicap, .Korean => 0 }
+    let komi = tengen.core.halves_text(q.start.komi.halves + 2 * bonus.to_i64())
+    out.push(",\"rules\":\"$rules\",\"whiteHandicapBonus\":\"0\",\"komi\":$komi")
+    out.push(",\"maxVisits\":${q.visits},\"analysisPVLen\":$LONGEST_LINE,\"initialPlayer\":\"${q.start.turn.sgf()}\"")
+    let stones: Vec<str> = []
+    for color in [tengen.core.Color.Black, tengen.core.Color.White] {
+        for p in q.start.board.stones(color).list() { stones.push("[\"${color.sgf()}\",\"${p.name()}\"]") }
+    }
+    out.push(",\"initialStones\":[${std.text.join(stones, ",")}]")
+    let moves: Vec<str> = []
+    for t in q.turns { moves.push("[\"${t.color.sgf()}\",\"${move_name(t.play)}\"]") }
+    out.push(",\"moves\":[${std.text.join(moves, ",")}]")
+    if q.ownership { out.push(",\"includeOwnership\":true") }
+    if q.only is .Some(points) {
+        let names: Vec<str> = ["\"pass\""]
+        for p in points.list() { names.push("\"${p.name()}\"") }
+        let list = std.text.join(names, ",")
+        // Only the first move is bound to these points. What follows is free, as in the game.
+        let next = if q.turns.is_empty() { q.start.turn } else { q.turns[q.turns.len() - 1].color.other() }
+        out.push(",\"allowMoves\":[{\"player\":\"${next.sgf()}\",\"moves\":[$list],\"untilDepth\":1}]")
+    }
+    out.push("}\n")
+    out
+}
+
+priv fn move_name(m: tengen.core.Move) -> str {
+    match m {
+        .Play(p) => p.name()
+        .Pass => "pass"
+    }
+}
+
+fn read_line(line: [u8]) -> Line {
+    let v = std.json.Value.parse_bytes(line) catch { std.json.Bad => return .Other }
+    if text_of(v, "action") is .Some(action) {
+        return match action {
+            "query_version" => .Ready
+            "terminate" => .Stopped
+            _ => .Other
+        }
+    }
+    // A warning comes before the real answer.
+    if v.get_view("warning") is .Some(_) { return .Other }
+    let .Some(id) = tengen.core.number(text_of(v, "id") ?? "") else { return .Other }
+    if v.get_view("error") is .Some(_) || v.get_view("noResults") is .Some(_) { return .Failed { id } }
+    match v.get_view("isDuringSearch") {
+        .Some(during) => if during.as_bool() ?? false { return .Other }
+        .None => {}
+    }
+    match analysis_of(v) {
+        .Some(analysis) => .Analysed { id, analysis }
+        .None => .Failed { id }
+    }
+}
+
+priv fn text_of(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(found) = v.get_view(key) else { return .None }
+    found.as_str()
+}
+
+priv fn analysis_of(v: std.json.Value) -> Option<tengen.app.Analysis> {
+    let .Some(root) = v.get_view("rootInfo") else { return .None }
+    let .Some(moves) = v.get_view("moveInfos") else { return .None }
+    let out = tengen.app.Analysis { candidates: [], lead: tenths(root)?, visits: visits_of(root)?, ownership: [] }
+    for i in 0..moves.len() {
+        let .Some(m) = moves.at_view(i) else { break }
+        let .Some(play) = move_of(text_of(m, "move") ?? "") else { return .None }
+        let line: Vec<tengen.core.Move> = []
+        if m.get_view("pv") is .Some(pv) {
+            for k in 0..pv.len() {
+                let .Some(name) = pv.at_view(k) else { break }
+                let .Some(next) = move_of(name.as_str() ?? "") else { return .None }
+                line.push(next)
+            }
+        }
+        out.candidates.push(tengen.app.Candidate { play, lead: tenths(m)?, visits: visits_of(m)?, line: move line })
+    }
+    if v.get_view("ownership") is .Some(list) {
+        for i in 0..list.len() {
+            let .Some(x) = list.at_view(i) else { break }
+            let .Some(share) = x.as_f64() else { return .None }
+            out.ownership.push(std.f64.to_i64(std.f64.round(share * 100.0)))
+        }
+    }
+    .Some(move out)
+}
+
+priv fn tenths(v: std.json.Value) -> Option<i64> {
+    let .Some(lead) = v.get_view("scoreLead") else { return .None }
+    let .Some(points) = lead.as_f64() else { return .None }
+    .Some(std.f64.to_i64(std.f64.round(points * 10.0)))
+}
+
+priv fn visits_of(v: std.json.Value) -> Option<u64> {
+    let .Some(visits) = v.get_view("visits") else { return .None }
+    visits.as_u64()
+}
+
+priv fn move_of(name: str) -> Option<tengen.core.Move> {
+    if name == "pass" { return .Some(.Pass) }
+    let .Some(p) = tengen.core.Point.from_name(name) else { return .None }
+    .Some(.Play(p))
+}

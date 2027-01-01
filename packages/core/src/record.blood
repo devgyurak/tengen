@@ -1,0 +1,322 @@
+/// A game as an SGF record: rules, komi, start position, main line, result and bookmarks. What the record says besides
+/// stays in the SGF.
+namespace tengen.core
+
+@derive(Copy, Eq, Show)
+pub enum BadRecord {
+    Sgf(BadSgf)
+    /// Another game than Go, or another size than 19x19.
+    NotGo
+    OtherSize
+    /// A list of points, a move or a number that cannot be read, in this node.
+    Unreadable { node: u64 }
+    /// Stones are put on the board after the first move.
+    SetupAfterMove { node: u64 }
+    /// A group without liberties in the start position.
+    NoLiberty { at: Point }
+    /// The record plays a move that its rules do not allow. `move` counts from 1.
+    IllegalMove { number: u64, why: Illegal }
+}
+
+/// What a record says about rules and komi. What is missing or is no rule set of Tengen is for the user to say.
+@derive(Copy, Eq, Show)
+pub struct Conditions {
+    pub rules: Option<Rules>
+    pub komi: Option<Komi>
+}
+
+pub struct Record {
+    priv sgf: Sgf
+    priv start: Start
+    priv line: MainLine
+    /// The node of each move of the main line; before them the last node without a move.
+    priv nodes: Vec<u64>
+}
+
+/// What the user chose for a record that names something else is in properties of our own, so that the file keeps its words.
+priv const CHOSEN_RULES: str = "TGRU"
+priv const CHOSEN_KOMI: str = "TGKM"
+
+/// Reads rules and komi without deciding anything.
+pub fn Sgf.conditions(s: Sgf) -> Conditions {
+    let chosen = s.text(0, CHOSEN_RULES)
+    let rules: Option<Rules> = match if chosen is .Some(_) { chosen } else { s.text(0, "RU") } {
+        .Some(name) => {
+            let low = std.text.trim(std.text.ascii_lower_str(name))
+            if low == "chinese" || low == "cn" || low == "zh" {
+                .Some(.Chinese)
+            } else if low == "korean" || low == "kr" || low == "ko" {
+                .Some(.Korean)
+            } else {
+                .None
+            }
+        }
+        .None => .None
+    }
+    Conditions { rules, komi: komi_of(s) }
+}
+
+priv fn komi_of(s: Sgf) -> Option<Komi> {
+    let chosen = s.text(0, CHOSEN_KOMI)
+    let .Some(text) = if chosen is .Some(_) { chosen } else { s.text(0, "KM") } else { return .None }
+    // Chinese servers write 375 for three and three quarter stones, which is 7.5 points.
+    if std.text.trim(text) == "375" { return .Some(Komi { halves: 15 }) }
+    Komi.from_text(std.text.trim(text))
+}
+
+/// Reads `7.5`, `7.50`, `-3` or `0`. Komi are whole or half points up to 361.
+pub fn Komi.from_text(text: str) -> Option<Komi> {
+    let negative = text.starts_with("-")
+    let i: u64 = if negative { 1 } else { 0 }
+    let whole: i64 = 0
+    let digits: u64 = 0
+    while i < text.len && text.byte(i) >= '0' && text.byte(i) <= '9' {
+        whole = whole * 10 + (text.byte(i) - '0').to_i64()
+        digits += 1
+        if digits > 3 { return .None }
+        i += 1
+    }
+    if digits == 0 { return .None }
+    let halves = whole * 2
+    if i < text.len {
+        if text.byte(i) != '.' { return .None }
+        i += 1
+        if i < text.len {
+            if text.byte(i) == '5' { halves += 1 } else if text.byte(i) != '0' { return .None }
+            i += 1
+        }
+        while i < text.len {
+            if text.byte(i) != '0' { return .None }
+            i += 1
+        }
+    }
+    if halves > 722 { return .None }
+    .Some(Komi { halves: if negative { -halves } else { halves } })
+}
+
+/// `7.5`, also for other numbers of halves.
+pub fn halves_text(halves: i64) -> str {
+    let size = if halves < 0 { -halves } else { halves }
+    let sign = if halves < 0 { "-" } else { "" }
+    if size % 2 == 1 { "$sign${size / 2}.5" } else { "$sign${size / 2}" }
+}
+
+impl std.Show for Rules {
+    fn show(x: Self, mut s: str) {
+        s.push(match x { .Chinese => "Chinese", .Korean => "Korean" })
+    }
+}
+
+/// A new game without moves.
+pub fn Record.new(rules: Rules, komi: Komi) -> Record {
+    let sgf = Sgf.new()
+    sgf.put(0, "FF", ["4"])
+    sgf.put(0, "GM", ["1"])
+    sgf.put(0, "CA", ["UTF-8"])
+    sgf.put(0, "SZ", ["${SIZE}"])
+    sgf.put(0, "RU", ["$rules"])
+    sgf.put(0, "KM", [halves_text(komi.halves)])
+    Record {
+        sgf: move sgf
+        start: Start { rules, komi }
+        line: MainLine.open(Position.empty(rules, komi))
+        nodes: [0]
+    }
+}
+
+/// Opens a record with the rules and the komi that it names or that the user chose.
+pub fn Record.open(move sgf: Sgf, rules: Rules, komi: Komi) -> Record fails { BadRecord } {
+    if sgf.text(0, "GM") is .Some(game) { if std.text.trim(game) != "1" { fail BadRecord.NotGo } }
+    // A record without a size is 19x19.
+    if sgf.text(0, "SZ") is .Some(size) { if std.text.trim(size) != "${SIZE}" { fail BadRecord.OtherSize } }
+    let start = Start { rules, komi }
+    let node: u64 = 0
+    let named: Option<Color> = .None
+    let first: Option<Color> = .None
+    // Setup can be spread over several nodes before the first move.
+    while true {
+        put_stones(sgf, node, mut start.board)?
+        if named_turn(sgf, node)? is .Some(c) { named = .Some(c) }
+        if move_of(sgf, node)? is .Some(t) {
+            first = .Some(t.color)
+            break
+        }
+        let next = sgf.children(node)
+        if next.is_empty() { break }
+        if move_of(sgf, next[0])? is .Some(t) {
+            first = .Some(t.color)
+            break
+        }
+        node = next[0]
+    }
+    start.handicap = handicap_of(start.board)
+    start.turn = match named {
+        .Some(c) => c
+        .None => first ?? (if start.handicap > 0 { .White } else { .Black })
+    }
+    let position = Position.open(start) catch { NoLiberty { at } => fail BadRecord.NoLiberty { at } }
+    let said = sgf.conditions()
+    if said.rules != .Some(rules) { sgf.put(0, if sgf.has(0, "RU") { CHOSEN_RULES } else { "RU" }, ["$rules"]) }
+    if said.komi != .Some(komi) { sgf.put(0, if sgf.has(0, "KM") { CHOSEN_KOMI } else { "KM" }, [halves_text(komi.halves)]) }
+    let out = Record { sgf: move sgf, start: move start, line: MainLine.open(position), nodes: [node] }
+    out.read_moves(node)?
+    move out
+}
+
+/// The stones that Black had in advance, as KataGo counts them: two or more on a board without white ones. What `HA` says
+/// is left alone, because it can differ from the board.
+priv fn handicap_of(b: Board) -> u64 {
+    let stones = b.stones(.Black).len()
+    if stones < 2 || !b.stones(.White).is_empty() { 0 } else { stones }
+}
+
+/// Whose turn a node says it is.
+priv fn named_turn(s: Sgf, node: u64) -> Option<Color> fails { BadRecord } {
+    let .Some(who) = s.text(node, "PL") else { return .None }
+    match std.text.ascii_lower_str(who) {
+        "b" | "black" => .Some(.Black)
+        "w" | "white" => .Some(.White)
+        _ => fail BadRecord.Unreadable { node }
+    }
+}
+
+priv fn has_setup(s: Sgf, node: u64) -> bool { s.has(node, "AB") || s.has(node, "AW") || s.has(node, "AE") }
+
+priv fn put_stones(s: Sgf, node: u64, mut b: Board) fails { BadRecord } {
+    let .Some(black) = s.points(node, "AB") else { fail BadRecord.Unreadable { node } }
+    let .Some(white) = s.points(node, "AW") else { fail BadRecord.Unreadable { node } }
+    let .Some(empty) = s.points(node, "AE") else { fail BadRecord.Unreadable { node } }
+    for p in black { b.set(p, .Some(.Black)) }
+    for p in white { b.set(p, .Some(.White)) }
+    for p in empty { b.set(p, .None) }
+}
+
+/// The move of a node, or nothing when it has none.
+priv fn move_of(s: Sgf, node: u64) -> Option<Turn> fails { BadRecord } {
+    // Which of two moves comes first would be a guess.
+    if s.has(node, "B") && s.has(node, "W") { fail BadRecord.Unreadable { node } }
+    for (name, color) in [("B", Color.Black), ("W", Color.White)] {
+        let .Some(text) = s.text(node, name) else { continue }
+        // Old files write a pass as a point outside the board.
+        if text.len == 0 || text == "tt" { return .Some(Turn { color, play: .Pass }) }
+        let .Some(p) = Point.from_sgf(text) else { fail BadRecord.Unreadable { node } }
+        return .Some(Turn { color, play: .Play(p) })
+    }
+    .None
+}
+
+priv fn Record.read_moves(mut r: Record, from: u64) fails { BadRecord } {
+    let node = from
+    while true {
+        if move_of(r.sgf, node)? is .Some(t) {
+            r.line.replay(t) catch { why => fail BadRecord.IllegalMove { number: r.line.len() + 1, why } }
+            r.nodes.push(node)
+        } else if node != from && has_setup(r.sgf, node) {
+            fail BadRecord.SetupAfterMove { node }
+        }
+        if node != from { if named_turn(r.sgf, node)? is .Some(c) { r.line.give_turn(c) } }
+        let next = r.sgf.children(node)
+        if next.is_empty() { break }
+        node = next[0]
+        if has_setup(r.sgf, node) { fail BadRecord.SetupAfterMove { node } }
+    }
+}
+
+pub fn Record.sgf(r: Record) -> Sgf { r.sgf.clone() }
+pub fn Record.start(r: Record) -> Start { r.start.clone() }
+pub fn Record.line(r: Record) -> MainLine { r.line.clone() }
+pub fn Record.len(r: Record) -> u64 { r.line.len() }
+pub fn Record.at(r: Record, ply: u64) -> Position { r.line.at(ply) }
+pub fn Record.last(r: Record) -> Position { r.line.last() }
+pub fn Record.mark(r: Record, ply: u64) -> u64 { r.line.mark(ply) }
+pub fn Record.branch(r: Record, ply: u64) -> Branch { r.line.branch(ply) }
+
+/// Plays for the player in turn, in the line and in the SGF, and returns the captured stones.
+pub fn Record.play(mut r: Record, m: Move) -> Points fails { Illegal } {
+    let color = r.last().turn()
+    let taken = r.line.play(m)?
+    let parent = r.nodes[r.nodes.len() - 1]
+    let node = r.sgf.add(parent)
+    r.sgf.put(node, color.sgf(), [match m { .Play(p) => p.sgf(), .Pass => "" }])
+    r.nodes.push(node)
+    taken
+}
+
+/// Takes moves back until only `plies` are left. They leave the SGF too, with their bookmarks and with every variation
+/// that continues from there: one of them would become the main line.
+pub fn Record.take_back(mut r: Record, plies: u64) {
+    if plies >= r.len() { return }
+    r.sgf.cut_below(r.nodes[plies])
+    // The first move can be in the node of the start position.
+    if r.nodes[plies + 1] == r.nodes[plies] { r.sgf.put(r.nodes[plies], r.line.turns()[plies].color.sgf(), []) }
+    r.nodes.truncate(plies + 1)
+    r.line.take_back(plies)
+}
+
+/// Writes the result the way SGF names it.
+pub fn Record.finish(mut r: Record, o: Outcome) { r.sgf.put(0, "RE", [outcome_sgf(o)]) }
+
+/// Notes that the players counted other stones as dead than KataGo would have.
+pub fn Record.set_disputed(mut r: Record, yes: bool) { r.sgf.put(0, "TGDD", if yes { ["1"] } else { [] }) }
+pub fn Record.is_disputed(r: Record) -> bool { r.sgf.has(0, "TGDD") }
+
+/// Play goes on, so there is no result yet.
+pub fn Record.reopen(mut r: Record) { r.sgf.put(0, "RE", []) }
+
+/// The letter of a colour in SGF and for KataGo.
+pub fn Color.sgf(c: Color) -> str { match c { .Black => "B", .White => "W" } }
+
+priv fn outcome_sgf(o: Outcome) -> str {
+    match o {
+        .Points { winner, halves } => "${winner.sgf()}+${halves_text(halves.to_i64())}"
+        .Resigned { winner } => "${winner.sgf()}+R"
+        .Draw => "0"
+        .NoResult => "Void"
+    }
+}
+
+/// The result that the record names, when it is one that Tengen knows.
+pub fn Record.result(r: Record) -> Option<Outcome> {
+    let .Some(raw) = r.sgf.text(0, "RE") else { return .None }
+    let text = std.text.ascii_lower_str(std.text.trim(raw))
+    if text == "0" || text == "draw" || text == "jigo" { return .Some(.Draw) }
+    if text == "void" { return .Some(.NoResult) }
+    if text.len < 3 || text.byte(1) != '+' { return .None }
+    let winner = match text.byte(0) { 'b' => Color.Black, 'w' => Color.White, _ => return .None }
+    let rest = "${text[2..text.len]}"
+    if rest == "r" || rest == "resign" { return .Some(.Resigned { winner }) }
+    let .Some(k) = Komi.from_text(rest) else { return .None }
+    if k.halves <= 0 { return .None }
+    .Some(.Points { winner, halves: k.halves.to_u64() })
+}
+
+/// A bookmark is the SGF property for a position that is worth looking at.
+pub fn Record.is_bookmarked(r: Record, ply: u64) -> bool { r.sgf.has(r.nodes[ply], "HO") }
+
+pub fn Record.set_bookmark(mut r: Record, ply: u64, on: bool) {
+    r.sgf.put(r.nodes[ply], "HO", if on { ["1"] } else { [] })
+}
+
+/// After how many moves there is a bookmark.
+pub fn Record.bookmarks(r: Record) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for ply in 0..r.nodes.len() {
+        if r.is_bookmarked(ply) { out.push(ply) }
+    }
+    out
+}
+
+/// A name that the record gives a player, for the list of games. It is never part of a question to the LLM.
+pub fn Record.player(r: Record, c: Color) -> Option<str> { r.sgf.text(0, match c { .Black => "PB", .White => "PW" }) }
+
+/// Writes down that KataGo plays this colour.
+pub fn Record.set_engine(mut r: Record, c: Color) {
+    r.sgf.put(0, match c { .Black => "PB", .White => "PW" }, ["KataGo"])
+}
+
+/// The colour that KataGo plays, in a game of this app.
+pub fn Record.engine(r: Record) -> Option<Color> {
+    if r.player(.Black) == .Some("KataGo") { return .Some(.Black) }
+    if r.player(.White) == .Some("KataGo") { return .Some(.White) }
+    .None
+}

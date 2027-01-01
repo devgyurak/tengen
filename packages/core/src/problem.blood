@@ -1,0 +1,402 @@
+/// A life-and-death problem: an SGF with a level, a goal and a reviewed tree of moves. It is the only thing that says
+/// solved or failed.
+///
+/// What SGF has no property for is in properties that start with TG, in the root:
+///   TGID identifier, TGVE version, TGSO source, TGPE grounds for use, TGLV level, TGGO live or kill, TGAC accepted result,
+///   TGTA target stones, TGKE stones and points that matter for the second hint, TGHE the idea as `en:...`, `zh:...`,
+///   `ko:...`, `ja:...`, TGRV who reviewed it: `machine` or `human:<name>:<day>`.
+/// and in a node where the result is certain: TGRE solved or failed.
+namespace tengen.core
+
+/// Given by a person, never calculated.
+@derive(Copy, Eq, Hash, Show)
+pub enum Level { Introductory, Elementary, Intermediate, Advanced }
+
+pub const LEVELS: [Level; 4] = [.Introductory, .Elementary, .Intermediate, .Advanced]
+
+@derive(Copy, Eq, Show)
+pub enum Goal { Live, Kill }
+
+/// A language of the app.
+@derive(Copy, Eq, Hash, Show)
+pub enum Language { English, Chinese, Korean, Japanese }
+
+pub const LANGUAGES: [Language; 4] = [.English, .Chinese, .Korean, .Japanese]
+
+/// A short text in every language of the app.
+@derive(Eq)
+pub struct Words {
+    pub english: str
+    pub chinese: str
+    pub korean: str
+    pub japanese: str
+}
+
+pub fn Words.show_in(w: Words, l: Language) -> str {
+    match l {
+        .English => w.english.clone()
+        .Chinese => w.chinese.clone()
+        .Korean => w.korean.clone()
+        .Japanese => w.japanese.clone()
+    }
+}
+
+/// Who confirmed the variations and the level.
+@derive(Eq, Show)
+pub enum Review {
+    /// Calculated to the end by a program. Nobody has looked at it, so it is not for a release.
+    Machine
+    Human { by: str, day: str }
+}
+
+/// A certain result of a problem.
+@derive(Copy, Eq, Show)
+pub enum Verdict { Solved, Failed }
+
+priv struct Branching {
+    turn: Option<Turn>
+    parent: Option<u64>
+    children: Vec<u64>
+    verdict: Option<Verdict>
+}
+
+pub struct Problem {
+    pub id: str
+    pub version: u64
+    pub source: str
+    pub permission: str
+    pub level: Level
+    pub goal: Goal
+    pub target: Points
+    /// What the second hint highlights.
+    pub key: Points
+    /// The idea, for the first hint.
+    pub idea: Words
+    pub review: Review
+    priv start: Position
+    priv tree: Vec<Branching>
+}
+
+@derive(Eq, Show)
+pub enum BadProblem {
+    Record(BadRecord)
+    /// A required property is not there, or its value is none that is allowed.
+    Missing { name: str }
+    Unreadable { name: str }
+    /// The target holds no stones, or stones of both colours, or the goal does not fit the player in turn.
+    WrongTarget
+    /// The opponent has several answers in this node, or none although nothing is decided.
+    OpenAnswer { node: u64 }
+    /// A node with a result has moves after it, or a last node has no result.
+    OpenEnd { node: u64 }
+    IllegalMove { node: u64, why: Illegal }
+    /// Stones that are to live are captured in a node that counts as solved.
+    TargetLost { node: u64 }
+    /// The node before has this move already, so the order in the file would decide the grade.
+    SameMoveTwice { node: u64 }
+    /// There is no way to solve it, or no reviewed mistake.
+    NoSolution
+    NoRefutation
+}
+
+pub fn Problem.read(bytes: Vec<u8>) -> Problem fails { BadProblem } {
+    let sgf = Sgf.read(bytes) catch { e => fail BadProblem.Record(.Sgf(e)) }
+    // Research in a problem is always by Chinese rules: a move inside one's own territory then costs nothing.
+    let rules = Rules.Chinese
+    let record = Record.open(sgf.clone(), rules, rules.usual_komi()) catch { e => fail BadProblem.Record(e) }
+    let start = record.at(0)
+    let .Some(version) = number(required(sgf, "TGVE")?) else { fail BadProblem.Unreadable { name: "TGVE" } }
+    if required(sgf, "TGAC")? != "unconditional" { fail BadProblem.Unreadable { name: "TGAC" } }
+    let out = Problem {
+        id: required(sgf, "TGID")?
+        version
+        source: required(sgf, "TGSO")?
+        permission: required(sgf, "TGPE")?
+        level: level_of(required(sgf, "TGLV")?)?
+        goal: match required(sgf, "TGGO")? {
+            "live" => .Live
+            "kill" => .Kill
+            _ => fail BadProblem.Unreadable { name: "TGGO" }
+        }
+        target: points_of(sgf, "TGTA")?
+        key: points_of(sgf, "TGKE")?
+        idea: idea_of(sgf)?
+        review: review_of(required(sgf, "TGRV")?)?
+        start
+        tree: tree_of(sgf)?
+    }
+    out.check()?
+    move out
+}
+
+priv fn required(s: Sgf, name: str) -> str fails { BadProblem } {
+    let .Some(text) = s.text(0, name) else { fail BadProblem.Missing { name: name.clone() } }
+    if std.text.trim(text).len == 0 { fail BadProblem.Missing { name: name.clone() } }
+    std.text.trim(text)
+}
+
+/// Reads digits only.
+pub fn number(text: str) -> Option<u64> {
+    if text.len == 0 || text.len > 9 { return .None }
+    let out: u64 = 0
+    for b in std.bytes.of_str(text) {
+        if b < '0' || b > '9' { return .None }
+        out = out * 10 + (b - '0').to_u64()
+    }
+    .Some(out)
+}
+
+priv fn level_of(name: str) -> Level fails { BadProblem } {
+    match name {
+        "introductory" => .Introductory
+        "elementary" => .Elementary
+        "intermediate" => .Intermediate
+        "advanced" => .Advanced
+        _ => fail BadProblem.Unreadable { name: "TGLV" }
+    }
+}
+
+priv fn points_of(s: Sgf, name: str) -> Points fails { BadProblem } {
+    if !s.has(0, name) { fail BadProblem.Missing { name: name.clone() } }
+    let .Some(list) = s.points(0, name) else { fail BadProblem.Unreadable { name: name.clone() } }
+    Points.of(list)
+}
+
+priv fn idea_of(s: Sgf) -> Words fails { BadProblem } {
+    Words {
+        english: idea_in(s, "en:")?
+        chinese: idea_in(s, "zh:")?
+        korean: idea_in(s, "ko:")?
+        japanese: idea_in(s, "ja:")?
+    }
+}
+
+priv fn idea_in(s: Sgf, prefix: str) -> str fails { BadProblem } {
+    for text in s.texts(0, "TGHE") {
+        if text.starts_with(prefix) {
+            let rest = std.text.trim("${text[prefix.len..text.len]}")
+            if rest.len > 0 { return rest }
+        }
+    }
+    fail BadProblem.Missing { name: "TGHE $prefix" }
+}
+
+priv fn review_of(text: str) -> Review fails { BadProblem } {
+    if text == "machine" { return .Machine }
+    let parts = text.split(":")
+    if parts.len() != 3 || parts[0] != "human" || parts[1].len == 0 || parts[2].len != 10 {
+        fail BadProblem.Unreadable { name: "TGRV" }
+    }
+    .Human { by: parts[1].clone(), day: parts[2].clone() }
+}
+
+priv fn tree_of(s: Sgf) -> Vec<Branching> fails { BadProblem } {
+    let out: Vec<Branching> = []
+    for node in 0..s.len() {
+        let turn = move_of(s, node) catch { e => fail BadProblem.Record(e) }
+        if node > 0 && turn is .None { fail BadProblem.Record(.Unreadable { node }) }
+        if node > 0 && has_setup(s, node) { fail BadProblem.Record(.SetupAfterMove { node }) }
+        let verdict: Option<Verdict> = match s.text(node, "TGRE") {
+            .None => .None
+            .Some(text) => match text {
+                "solved" => .Some(.Solved)
+                "failed" => .Some(.Failed)
+                _ => fail BadProblem.Unreadable { name: "TGRE" }
+            }
+        }
+        out.push(Branching { turn, parent: s.parent(node), children: s.children(node), verdict })
+    }
+    move out
+}
+
+priv fn Problem.check(p: Problem) fails { BadProblem } {
+    let mine = p.start.turn()
+    // The stones to save are those of the player, the stones to kill those of the opponent.
+    let owner = match p.goal { .Live => mine, .Kill => mine.other() }
+    if p.target.is_empty() { fail BadProblem.WrongTarget }
+    for at in p.target.list() {
+        if p.start.at(at) != .Some(owner) { fail BadProblem.WrongTarget }
+    }
+    let solved = false
+    let failed = false
+    let todo: Vec<(u64, Position)> = [(0, p.start.clone())]
+    while !todo.is_empty() {
+        let (node, position) = todo.pop() catch { NotFound => break }
+        let here = p.tree[node].clone()
+        if here.verdict == .Some(.Solved) {
+            solved = true
+            // Stones that are to live are still there when they do.
+            for at in p.target.list() {
+                if p.goal == .Live && position.at(at) != .Some(owner) { fail BadProblem.TargetLost { node } }
+            }
+        }
+        if here.verdict == .Some(.Failed) { failed = true }
+        if (here.verdict is .Some(_)) != here.children.is_empty() { fail BadProblem.OpenEnd { node } }
+        if position.turn() != mine && here.children.len() > 1 { fail BadProblem.OpenAnswer { node } }
+        let moves: Vec<Move> = []
+        for child in here.children {
+            let next = position.clone()
+            let .Some(t) = p.tree[child].turn else { continue }
+            if moves.contains(t.play) { fail BadProblem.SameMoveTwice { node: child } }
+            moves.push(t.play)
+            if t.color != position.turn() { fail BadProblem.IllegalMove { node: child, why: .Occupied } }
+            let _ = next.play(t.play) catch { why => fail BadProblem.IllegalMove { node: child, why } }
+            todo.push((child, move next))
+        }
+    }
+    if !solved { fail BadProblem.NoSolution }
+    if !failed { fail BadProblem.NoRefutation }
+}
+
+pub fn Problem.start(p: Problem) -> Position { p.start.clone() }
+
+/// The moves of both sides in the first line that solves the problem.
+pub fn Problem.solution(p: Problem) -> Vec<Turn> { p.solution_from(0) }
+
+/// The moves that solve it from a node, or none when it cannot be solved from there.
+priv fn Problem.solution_from(p: Problem, node: u64) -> Vec<Turn> {
+    let at = p.solved_below(node)
+    let out: Vec<Turn> = []
+    while at is .Some(now) {
+        if now == node { break }
+        if p.tree[now].turn is .Some(t) { out.push(t) }
+        at = p.tree[now].parent
+    }
+    out.reverse()
+    out
+}
+
+/// The first node with the result solved at or below this one.
+priv fn Problem.solved_below(p: Problem, node: u64) -> Option<u64> {
+    let todo: Vec<u64> = [node]
+    while !todo.is_empty() {
+        let at = todo.pop() catch { NotFound => break }
+        if p.tree[at].verdict == .Some(.Solved) { return .Some(at) }
+        let children = p.tree[at].children.clone()
+        children.reverse()
+        todo.append_copy(children)
+    }
+    .None
+}
+
+/// A try at a problem. Its main line has only moves of the reviewed tree; anything else is played in a branch and never
+/// graded.
+pub struct Attempt {
+    priv problem: Problem
+    priv line: MainLine
+    /// The node of the tree for the start and for each move.
+    priv nodes: Vec<u64> = [0]
+}
+
+/// What a move of the user is in the reviewed tree.
+@derive(Copy, Eq, Show)
+pub enum Step {
+    /// A reviewed move. The opponent has answered when `answer` has one.
+    Reviewed { answer: Option<Move>, verdict: Option<Verdict> }
+    /// Legal, but nobody reviewed it: free research, no verdict. Nothing was played.
+    Outside
+}
+
+pub fn Attempt.open(problem: Problem) -> Attempt {
+    Attempt { problem: problem.clone(), line: MainLine.open(problem.start) }
+}
+
+pub fn Attempt.problem(a: Attempt) -> Problem { a.problem.clone() }
+pub fn Attempt.len(a: Attempt) -> u64 { a.line.len() }
+pub fn Attempt.turns(a: Attempt) -> Vec<Turn> { a.line.turns() }
+pub fn Attempt.at(a: Attempt, ply: u64) -> Position { a.line.at(ply) }
+pub fn Attempt.last(a: Attempt) -> Position { a.line.last() }
+pub fn Attempt.mark(a: Attempt, ply: u64) -> u64 { a.line.mark(ply) }
+pub fn Attempt.branch(a: Attempt, ply: u64) -> Branch { a.line.branch(ply) }
+
+/// The certain result that the moves so far have led to, if any.
+pub fn Attempt.verdict(a: Attempt) -> Option<Verdict> { a.problem.tree[a.nodes[a.nodes.len() - 1]].verdict }
+
+/// Plays a move of the user and the reviewed answer. After a result nothing more is played.
+pub fn Attempt.play(mut a: Attempt, m: Move) -> Step fails { Illegal } {
+    if a.last().check(m) is .Some(why) { fail why }
+    if a.verdict() is .Some(_) { return .Outside }
+    let .Some(node) = a.child(a.len(), m) else { return .Outside }
+    a.line.play(m)?
+    a.nodes.push(node)
+    let answer: Option<Move> = .None
+    let children = a.problem.tree[node].children.clone()
+    if !children.is_empty() {
+        if a.problem.tree[children[0]].turn is .Some(t) {
+            a.line.play(t.play)?
+            a.nodes.push(children[0])
+            answer = .Some(t.play)
+        }
+    }
+    .Reviewed { answer, verdict: a.verdict() }
+}
+
+priv fn Attempt.child(a: Attempt, ply: u64, m: Move) -> Option<u64> {
+    for child in a.problem.tree[a.nodes[ply]].children {
+        if a.problem.tree[child].turn is .Some(t) { if t.play == m { return .Some(child) } }
+    }
+    .None
+}
+
+/// What the reviewed tree says about a move from here.
+@derive(Eq)
+pub struct Reviewed {
+    /// The move and what follows, to a certain result.
+    pub turns: Vec<Turn>
+    pub verdict: Verdict
+}
+
+/// Looks up a move after `ply` moves of the attempt, without playing it. Nothing when nobody reviewed it.
+pub fn Attempt.reviewed(a: Attempt, ply: u64, m: Move) -> Option<Reviewed> {
+    let .Some(node) = a.child(ply, m) else { return .None }
+    let .Some(first) = a.problem.tree[node].turn else { return .None }
+    let turns: Vec<Turn> = [first]
+    if a.problem.solved_below(node) is .Some(_) {
+        turns.append_copy(a.problem.solution_from(node))
+        return .Some(Reviewed { turns: move turns, verdict: .Solved })
+    }
+    let at = node
+    while !a.problem.tree[at].children.is_empty() {
+        at = a.problem.tree[at].children[0]
+        if a.problem.tree[at].turn is .Some(t) { turns.push(t) }
+    }
+    .Some(Reviewed { turns: move turns, verdict: .Failed })
+}
+
+/// Takes back the last move of the user with the answer to it.
+pub fn Attempt.take_back(mut a: Attempt) {
+    let mine = a.problem.start.turn()
+    let plies = a.len()
+    while plies > 0 {
+        plies -= 1
+        if a.at(plies).turn() == mine { break }
+    }
+    a.line.take_back(plies)
+    a.nodes.truncate(plies + 1)
+}
+
+/// Where the first mistake was and what the reviewed solution plays there.
+@derive(Eq)
+pub struct Mistake {
+    /// After so many moves the wrong one was played.
+    pub ply: u64
+    pub played: Turn
+    pub solution: Vec<Turn>
+}
+
+/// The first move from which the problem could not be solved any more.
+pub fn Attempt.mistake(a: Attempt) -> Option<Mistake> {
+    let turns = a.turns()
+    for ply in 0..turns.len() {
+        if a.problem.solved_below(a.nodes[ply + 1]) is .None {
+            return .Some(Mistake { ply, played: turns[ply], solution: a.problem.solution_from(a.nodes[ply]) })
+        }
+    }
+    .None
+}
+
+/// The first move of the solution from here, for the third hint. Nothing when the moves so far have gone wrong.
+pub fn Attempt.next_move(a: Attempt) -> Option<Move> {
+    let rest = a.problem.solution_from(a.nodes[a.nodes.len() - 1])
+    if rest.is_empty() { .None } else { .Some(rest[0].play) }
+}

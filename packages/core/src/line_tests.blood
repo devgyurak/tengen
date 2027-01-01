@@ -1,0 +1,99 @@
+namespace tengen.core
+
+priv fn two_moves() -> MainLine fails { Illegal } {
+    let line = MainLine.open(Position.empty(.Chinese, Komi { halves: 15 }))
+    let _ = line.play(mv(3, 3))?
+    let _ = line.play(mv(15, 15))?
+    line
+}
+
+test "given a branch from the middle of a game, when moves are played in it, then the main line stays as it was" {
+    // Given
+    let line = two_moves()?
+    let branch = line.branch(1)
+
+    // When
+    let _ = branch.play(mv(10, 10))?
+    let _ = branch.play(mv(11, 11))?
+
+    // Then
+    assert branch.fork() == 1 && branch.len() == 2
+    assert line.len() == 2
+    assert line.last().at(pt(10, 10)) is .None && line.last().at(pt(15, 15)) == .Some(.White)
+}
+
+test "given a branch with moves, when the user goes back and plays another one, then the later moves are dropped" {
+    // Given
+    let branch = two_moves()?.branch(2)
+    let _ = branch.play(mv(1, 1))?
+    let _ = branch.play(mv(2, 2))?
+    branch.go(1)
+
+    // When
+    let _ = branch.play(mv(5, 5))?
+
+    // Then
+    assert branch.len() == 2 && branch.cursor() == 2
+    assert branch.current().at(pt(2, 2)) is .None && branch.current().at(pt(5, 5)) == .Some(.White)
+}
+
+test "given a branch in the middle of its moves, when an illegal move is played, then nothing is dropped" {
+    // Given
+    let branch = two_moves()?.branch(2)
+    let _ = branch.play(mv(1, 1))?
+    let _ = branch.play(mv(2, 2))?
+    branch.go(1)
+
+    // When
+    let why = try { let _ = branch.play(mv(1, 1))?; Option<Illegal>.None } catch { e => .Some(e) }
+
+    // Then
+    assert why == .Some(.Occupied)
+    assert branch.len() == 2 && branch.cursor() == 1
+}
+
+test "given a move that is taken back, when the same move is played again, then it is another position" {
+    // Given
+    let line = two_moves()?
+    let before = line.mark(2)
+    let stones = line.last().state()
+
+    // When
+    line.take_back(1)
+    let _ = line.play(mv(15, 15))?
+
+    // Then
+    assert line.last().state() == stones
+    assert line.mark(2) != before
+}
+
+test "given equal stones, when turn, rules, komi or ko differ, then the state differs" {
+    // Given
+    let rows: Vec<str> = [".XO.", "XO.O", ".XO."]
+    let base = on(rows, .Black, .Chinese)?
+    let after_ko = base.clone()
+    let _ = after_ko.play(mv(2, 1))?
+    let without_ko = Position.open(Start { rules: .Chinese, komi: base.komi(), board: after_ko.board(), turn: .White })?
+
+    // When / Then
+    assert base.state() != on(rows, .White, .Chinese)?.state()
+    assert base.state() != on(rows, .Black, .Korean)?.state()
+    assert base.state() != Position.open(Start { rules: .Chinese, komi: Komi { halves: 13 }, board: base.board() })?.state()
+    assert after_ko.state() != without_ko.state()
+    assert base.state() == on(rows, .Black, .Chinese)?.state()
+}
+
+test "given a line that made a position before, when a branch starts later, then it still cannot repeat that position" {
+    // Given
+    let line = MainLine.open(on([".XO.", "XO.O", ".XO."], .Black, .Chinese)?)
+    let _ = line.play(mv(2, 1))?
+    let _ = line.play(.Pass)?
+    let _ = line.play(.Pass)?
+
+    // When
+    let why = line.branch(3).current().check(mv(1, 1))
+
+    // Then
+    assert why == .Some(.Repetition)
+    assert line.at(3).check(mv(1, 1)) == .Some(.Repetition)
+}

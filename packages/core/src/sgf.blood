@@ -1,0 +1,353 @@
+/// Reading and writing SGF as it is: every node, variation and property stays what it was, known or not.
+/// What it means for a game is in `Record`, and for a problem in `Problem`.
+namespace tengen.core
+
+/// A property such as `B[pd]`. The values are the bytes between the brackets, escapes included, so that writing gives
+/// back what was read, whatever the encoding of the text is.
+@derive(Eq)
+pub struct SgfProperty {
+    /// The name without small letters, which old files write in between: `Black` is `B`.
+    pub name: str
+    /// The name as it is in the file.
+    priv written: str
+    pub values: Vec<Vec<u8>>
+}
+
+pub struct SgfNode {
+    priv properties: Vec<SgfProperty> = []
+    priv parent: Option<u64> = .None
+    priv children: Vec<u64> = []
+}
+
+/// One game tree. Node 0 is the root.
+pub struct Sgf { priv nodes: Vec<SgfNode> }
+
+@derive(Copy, Eq, Show)
+pub enum BadSgf {
+    /// There is no `(;` in it.
+    NotSgf
+    /// The bytes end in the middle of the tree.
+    CutOff
+    /// Something at this byte does not belong there.
+    Unexpected { at: u64 }
+    /// More nodes than a game can have.
+    TooLarge
+}
+
+priv const MOST_NODES: u64 = 100_000
+priv const MOST_BYTES: u64 = 16_000_000
+
+pub fn Sgf.new() -> Sgf { Sgf { nodes: [SgfNode {}] } }
+
+pub fn Sgf.len(s: Sgf) -> u64 { s.nodes.len() }
+pub fn Sgf.parent(s: Sgf, node: u64) -> Option<u64> { s.nodes[node].parent }
+pub fn Sgf.children(s: Sgf, node: u64) -> Vec<u64> { s.nodes[node].children.clone() }
+
+/// The values of a property as they are in the file, or nothing when the node does not have it.
+pub fn Sgf.raw(s: Sgf, node: u64, name: str) -> Option<Vec<Vec<u8>>> {
+    let out: Vec<Vec<u8>> = []
+    for p in s.nodes[node].properties {
+        // A node should have a property once. When it is there twice, both count.
+        if p.name == name { out.append_cloned(p.values) }
+    }
+    if out.is_empty() { .None } else { .Some(move out) }
+}
+
+pub fn Sgf.has(s: Sgf, node: u64, name: str) -> bool { s.raw(node, name) is .Some(_) }
+
+/// The values of a property as text without escapes. Bytes that are not UTF-8 become replacement characters, so this is
+/// for reading only.
+pub fn Sgf.texts(s: Sgf, node: u64, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.raw(node, name) is .Some(values) {
+        for v in values { out.push(unescaped(v)) }
+    }
+    out
+}
+
+/// The first value of a property as text.
+pub fn Sgf.text(s: Sgf, node: u64, name: str) -> Option<str> {
+    let all = s.texts(node, name)
+    if all.is_empty() { .None } else { .Some(all[0].clone()) }
+}
+
+/// Sets a property to these texts, in the place it had, or removes it when there are none. The texts are written as
+/// UTF-8, so only ASCII fits into a file of any encoding.
+pub fn Sgf.put(mut s: Sgf, node: u64, name: str, texts: Vec<str>) {
+    let values: Vec<Vec<u8>> = []
+    for t in texts { values.push(escaped(t)) }
+    let kept: Vec<SgfProperty> = []
+    let placed = values.is_empty()
+    for p in s.nodes[node].properties {
+        if p.name != name {
+            kept.push(p.clone())
+        } else if !placed {
+            kept.push(SgfProperty { name: name.clone(), written: name.clone(), values: values.clone() })
+            placed = true
+        }
+    }
+    if !placed { kept.push(SgfProperty { name: name.clone(), written: name.clone(), values: move values }) }
+    s.nodes[node].properties = move kept
+}
+
+/// Adds a node before the others below `parent`, so that the main line goes through it, and returns it.
+pub fn Sgf.add(mut s: Sgf, parent: u64) -> u64 {
+    let at = s.nodes.len()
+    s.nodes.push(SgfNode { parent: .Some(parent) })
+    let children: Vec<u64> = [at]
+    children.append_copy(s.nodes[parent].children)
+    s.nodes[parent].children = move children
+    at
+}
+
+/// Takes everything below a node out of the tree.
+pub fn Sgf.cut_below(mut s: Sgf, node: u64) { s.nodes[node].children = [] }
+
+// ---------------------------------------------------------------- reading
+
+priv struct Reader {
+    bytes: Vec<u8>
+    at: u64 = 0
+    pairs: Pairs = .None
+}
+
+/// In which bytes a character of two bytes starts. In these encodings its second byte can look like `]` or `\`.
+@derive(Copy, Eq)
+priv enum Pairs { None, ShiftJis, Chinese }
+
+priv fn Pairs.starts(p: Pairs, b: u8) -> bool {
+    match p {
+        .None => false
+        // The bytes in between are letters of one byte.
+        .ShiftJis => (b >= 0x81 && b <= 0x9f) || (b >= 0xe0 && b <= 0xfc)
+        .Chinese => b >= 0x81 && b <= 0xfe
+    }
+}
+
+priv fn Reader.peek(r: Reader) -> Option<u8> { if r.at < r.bytes.len() { .Some(r.bytes[r.at]) } else { .None } }
+
+priv fn Reader.skip_blank(mut r: Reader) {
+    while r.at < r.bytes.len() && r.bytes[r.at] <= ' ' { r.at += 1 }
+}
+
+/// Reads the first game tree.
+pub fn Sgf.read(bytes: Vec<u8>) -> Sgf fails { BadSgf } {
+    if bytes.len() > MOST_BYTES { fail BadSgf.TooLarge }
+    let r = Reader { bytes: bytes.clone(), pairs: pairs_of(bytes) }
+    let found = false
+    while r.at < r.bytes.len() {
+        if r.bytes[r.at] == '(' {
+            let start = r.at
+            r.at += 1
+            r.skip_blank()
+            if r.peek() == .Some(';') { found = true; break }
+            r.at = start
+        }
+        r.at += 1
+    }
+    if !found { fail BadSgf.NotSgf }
+    let nodes: Vec<SgfNode> = []
+    // The node that the next one follows, and where to go on after each open bracket.
+    let last: Option<u64> = .None
+    let open: Vec<Option<u64>> = [.None]
+    while !open.is_empty() {
+        r.skip_blank()
+        let .Some(c) = r.peek() else { fail BadSgf.CutOff }
+        if c == ';' {
+            r.at += 1
+            if nodes.len() >= MOST_NODES { fail BadSgf.TooLarge }
+            let at = nodes.len()
+            nodes.push(SgfNode { properties: read_properties(mut r)?, parent: last })
+            if last is .Some(parent) { nodes[parent].children.push(at) }
+            last = .Some(at)
+        } else if c == '(' {
+            r.at += 1
+            r.skip_blank()
+            if r.peek() is .Some(next) { if next != ';' { fail BadSgf.Unexpected { at: r.at } } }
+            open.push(last)
+        } else if c == ')' {
+            r.at += 1
+            last = open.pop() catch { NotFound => break }
+        } else {
+            fail BadSgf.Unexpected { at: r.at }
+        }
+    }
+    Sgf { nodes: move nodes }
+}
+
+priv fn read_properties(mut r: Reader) -> Vec<SgfProperty> fails { BadSgf } {
+    let out: Vec<SgfProperty> = []
+    while true {
+        r.skip_blank()
+        let .Some(c) = r.peek() else { fail BadSgf.CutOff }
+        if c == ';' || c == '(' || c == ')' { break }
+        let name = ""
+        let written = ""
+        while r.peek() is .Some(letter) {
+            if std.text.is_ascii_upper(letter) || (letter >= '0' && letter <= '9') {
+                if letter < 128 { name.push_byte(letter) }
+            } else if !std.text.is_ascii_lower(letter) {
+                break
+            }
+            if letter < 128 { written.push_byte(letter) }
+            r.at += 1
+        }
+        if name.len == 0 { fail BadSgf.Unexpected { at: r.at } }
+        let values: Vec<Vec<u8>> = []
+        r.skip_blank()
+        while r.peek() == .Some('[') {
+            r.at += 1
+            values.push(read_value(mut r)?)
+            r.skip_blank()
+        }
+        if values.is_empty() { fail BadSgf.Unexpected { at: r.at } }
+        out.push(SgfProperty { name: move name, written: move written, values: move values })
+    }
+    move out
+}
+
+priv fn read_value(mut r: Reader) -> Vec<u8> fails { BadSgf } {
+    let out: Vec<u8> = []
+    while true {
+        let .Some(c) = r.peek() else { fail BadSgf.CutOff }
+        r.at += 1
+        if c == ']' { break }
+        out.push(c)
+        if c == '\\' || r.pairs.starts(c) {
+            let .Some(next) = r.peek() else { fail BadSgf.CutOff }
+            out.push(next)
+            r.at += 1
+        }
+    }
+    move out
+}
+
+/// What the file says about its encoding. One that says nothing is read as if every byte stood alone.
+priv fn pairs_of(bytes: Vec<u8>) -> Pairs {
+    let end = std.num.min<u64>(bytes.len(), 4096)
+    let at: u64 = 0
+    while at + 3 < end {
+        if bytes[at] == 'C' && bytes[at + 1] == 'A' && bytes[at + 2] == '[' {
+            let name = ""
+            let i = at + 3
+            while i < end && bytes[i] != ']' {
+                let letter = std.text.ascii_lower(bytes[i])
+                if letter > ' ' && letter < 0x7f { name.push_byte(letter) }
+                i += 1
+            }
+            if name.contains("jis") || name == "cp932" { return .ShiftJis }
+            if name.starts_with("gb") || name.starts_with("big5") || name == "cp936" { return .Chinese }
+            return .None
+        }
+        at += 1
+    }
+    .None
+}
+
+priv fn unescaped(raw: Vec<u8>) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < raw.len() {
+        if raw[i] == '\\' && i + 1 < raw.len() {
+            i += 1
+            // An escaped line break is no line break.
+            if raw[i] == '\r' || raw[i] == '\n' {
+                if i + 1 < raw.len() && raw[i + 1] != raw[i] && (raw[i + 1] == '\r' || raw[i + 1] == '\n') { i += 1 }
+                i += 1
+                continue
+            }
+        }
+        out.push(raw[i])
+        i += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn escaped(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in std.bytes.of_str(text) {
+        if b == '\\' || b == ']' || b == ':' { out.push('\\') }
+        out.push(b)
+    }
+    move out
+}
+
+// ---------------------------------------------------------------- writing
+
+@derive(Copy)
+priv enum Writing { Node(u64), Variation(u64), Close }
+
+pub fn Sgf.write(s: Sgf) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push('(')
+    let todo: Vec<Writing> = [.Close, .Node(0)]
+    while !todo.is_empty() {
+        let step = todo.pop() catch { NotFound => break }
+        match step {
+            .Close => {
+                out.push(')')
+                out.push('\n')
+            }
+            .Variation(at) => {
+                out.push('(')
+                todo.push(.Close)
+                todo.push(.Node(at))
+            }
+            .Node(at) => {
+                write_node(s.nodes[at], mut out)
+                let children = s.nodes[at].children.clone()
+                if children.len() == 1 {
+                    todo.push(.Node(children[0]))
+                } else {
+                    for i in 0..children.len() { todo.push(.Variation(children[children.len() - 1 - i])) }
+                }
+            }
+        }
+    }
+    move out
+}
+
+priv fn write_node(n: SgfNode, mut out: Vec<u8>) {
+    out.push(';')
+    for p in n.properties {
+        out.push_bytes(std.bytes.of_str(p.written).view_of())
+        for v in p.values {
+            out.push('[')
+            out.push_bytes(v.view_of())
+            out.push(']')
+        }
+    }
+}
+
+// ---------------------------------------------------------------- points
+
+priv const SGF_LETTERS: str = "abcdefghijklmnopqrs"
+
+/// The name SGF uses: column and row as letters from the top left.
+pub fn Point.sgf(p: Point) -> str {
+    "${SGF_LETTERS[p.col()..p.col() + 1]}${SGF_LETTERS[p.row()..p.row() + 1]}"
+}
+
+pub fn Point.from_sgf(name: str) -> Option<Point> {
+    if name.len != 2 || name.byte(0) < 'a' || name.byte(1) < 'a' { return .None }
+    Point.at((name.byte(0) - 'a').to_u64(), (name.byte(1) - 'a').to_u64())
+}
+
+/// The points of a list such as `AB[aa][cc:dd]`, rectangles included. Nothing when one of them is no point.
+pub fn Sgf.points(s: Sgf, node: u64, name: str) -> Option<Vec<Point>> {
+    let out: Vec<Point> = []
+    for value in s.texts(node, name) {
+        if value.len == 5 && value.byte(2) == ':' {
+            let .Some(a) = Point.from_sgf("${value[0..2]}") else { return .None }
+            let .Some(b) = Point.from_sgf("${value[3..5]}") else { return .None }
+            if a.col() > b.col() || a.row() > b.row() { return .None }
+            for row in a.row()..b.row() + 1 {
+                for col in a.col()..b.col() + 1 { out.push(Point { ix: row * SIZE + col }) }
+            }
+        } else {
+            let .Some(p) = Point.from_sgf(value) else { return .None }
+            out.push(p)
+        }
+    }
+    .Some(out)
+}

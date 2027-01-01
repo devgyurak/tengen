@@ -1,0 +1,234 @@
+namespace tengen.core
+
+priv fn open(text: str) -> Record fails { BadSgf, BadRecord } {
+    Record.open(Sgf.read(std.bytes.of_str(text))?, .Korean, Komi { halves: 13 })?
+}
+
+priv fn refused(text: str) -> Option<BadRecord> fails { BadSgf } {
+    let sgf = Sgf.read(std.bytes.of_str(text))?
+    try { let _ = Record.open(sgf, .Korean, Komi { halves: 13 })?; .None } catch { e => .Some(e) }
+}
+
+test "given a game with captures and a pass, when it is written and opened again, then stones, turn, rules and komi are the same" {
+    // Given
+    let game = Record.new(.Korean, Komi { halves: 13 })
+    let _ = game.play(mv(0, 0))?
+    let _ = game.play(mv(1, 0))?
+    let _ = game.play(.Pass)?
+    let _ = game.play(mv(0, 1))?
+
+    // When
+    let sgf = Sgf.read(game.sgf().write())?
+    let said = sgf.conditions()
+    let again = Record.open(sgf, said.rules.get()?, said.komi.get()?)?
+
+    // Then
+    assert said == Conditions { rules: .Some(.Korean), komi: .Some(Komi { halves: 13 }) }
+    assert again.last().board() == game.last().board() && again.last().turn() == .Black
+    assert again.last().lost(.Black) == 1
+    assert again.line().turns() == game.line().turns()
+}
+
+test "given records that name rules in different ways, when they are read, then only Chinese and Korean are recognized" {
+    // Given
+    let chinese = Sgf.read(std.bytes.of_str("(;RU[chinese]KM[ 375 ])"))?
+    let korean = Sgf.read(std.bytes.of_str("(;RU[Korean]KM[6.50])"))?
+    let japanese = Sgf.read(std.bytes.of_str("(;RU[Japanese]KM[6.5])"))?
+    let silent = Sgf.read(std.bytes.of_str("(;GM[1])"))?
+
+    // When / Then
+    assert chinese.conditions() == Conditions { rules: .Some(.Chinese), komi: .Some(Komi { halves: 15 }) }
+    assert korean.conditions() == Conditions { rules: .Some(.Korean), komi: .Some(Komi { halves: 13 }) }
+    assert japanese.conditions().rules is .None
+    assert silent.conditions() == Conditions { rules: .None, komi: .None }
+}
+
+test "given texts for komi, when they are read, then whole and half points are accepted" {
+    // Given
+    let odd = "6.25"
+
+    // When / Then
+    assert Komi.from_text("0") == .Some(Komi { halves: 0 })
+    assert Komi.from_text("-3.5") == .Some(Komi { halves: -7 })
+    assert Komi.from_text("7.50") == .Some(Komi { halves: 15 })
+    assert Komi.from_text(odd) is .None
+    assert Komi.from_text("") is .None
+    assert Komi.from_text("1e3") is .None
+    assert Komi.from_text("9999") is .None
+    assert halves_text(-7) == "-3.5" && halves_text(-1) == "-0.5" && halves_text(12) == "6"
+}
+
+test "given a record with handicap stones, when it is opened, then White plays first and the handicap is known" {
+    // Given
+    let text = "(;HA[2]AB[pd][dp];W[qp];B[cd])"
+
+    // When
+    let record = open(text)?
+
+    // Then
+    assert record.at(0).turn() == .White && record.at(0).handicap() == 2
+    assert record.len() == 2 && record.last().turn() == .White
+}
+
+test "given a record in which Black moves twice, when it is opened, then both moves are played" {
+    // Given
+    let text = "(;GM[1];B[pd];B[dp];W[qq])"
+
+    // When
+    let record = open(text)?
+
+    // Then
+    assert record.len() == 3
+    assert record.at(2).at(pt(3, 15)) == .Some(.Black)
+}
+
+test "given records that cannot be a game of this app, when they are opened, then the error says why" {
+    // Given
+    let go = "(;GM[1]SZ[19])"
+
+    // When / Then
+    assert refused(go)? is .None
+    assert refused("(;GM[2])")? == .Some(.NotGo)
+    assert refused("(;SZ[9];B[aa])")? == .Some(.OtherSize)
+    assert refused("(;B[aa];W[aa])")? == .Some(.IllegalMove { number: 2, why: .Occupied })
+    assert refused("(;B[aa];AW[bb])")? == .Some(.SetupAfterMove { node: 1 })
+    assert refused("(;AB[aa]AW[ab][ba])")? == .Some(.NoLiberty { at: pt(0, 0) })
+    assert refused("(;B[zz])")? == .Some(.Unreadable { node: 0 })
+}
+
+test "given a game with a bookmark on the last move, when that move is taken back and another is played, then the record follows" {
+    // Given
+    let game = Record.new(.Chinese, Komi { halves: 15 })
+    let _ = game.play(mv(3, 3))?
+    let _ = game.play(mv(15, 15))?
+    game.set_bookmark(1, true)
+    game.set_bookmark(2, true)
+
+    // When
+    game.take_back(1)
+    let _ = game.play(mv(15, 3))?
+
+    // Then
+    assert game.bookmarks() == [1]
+    assert game.sgf().write().to_str()? == "(;FF[4]GM[1]CA[UTF-8]SZ[19]RU[Chinese]KM[7.5];B[dd]HO[1];W[pd])\n"
+}
+
+test "given each way a game can end, when the result is written, then it is read again as the same" {
+    // Given
+    let game = Record.new(.Korean, Komi { halves: 13 })
+
+    // When / Then
+    game.finish(.Points { winner: .White, halves: 5 })
+    assert game.result() == .Some(.Points { winner: .White, halves: 5 }) && game.sgf().text(0, "RE") == .Some("W+2.5")
+    game.finish(.Resigned { winner: .Black })
+    assert game.result() == .Some(.Resigned { winner: .Black })
+    game.finish(.Draw)
+    assert game.result() == .Some(.Draw)
+    game.finish(.NoResult)
+    assert game.result() == .Some(.NoResult)
+    game.reopen()
+    assert game.result() is .None
+}
+
+/// Opens a record, and opens what it writes by the same rules.
+priv fn again(r: Record) -> Record fails { BadSgf, BadRecord } {
+    Record.open(Sgf.read(r.sgf().write())?, r.start().rules, r.start().komi)?
+}
+
+test "given a record with variations, when a move is taken back and another is played, then the new move leads the main line" {
+    // Given
+    let game = open("(;GM[1];B[pd](;W[dd])(;W[pp]))")?
+
+    // When
+    game.take_back(1)
+    let after_take_back = again(game)?.line().turns()
+    let _ = game.play(mv(16, 16))?
+
+    // Then
+    assert after_take_back.len() == 1
+    assert again(game)?.line().turns() == game.line().turns()
+}
+
+test "given a record with a move in its root, when it is taken back and another is played, then the file follows" {
+    // Given
+    let game = open("(;GM[1]B[pd];W[dd])")?
+
+    // When
+    game.take_back(0)
+    let _ = game.play(mv(3, 3))?
+
+    // Then
+    assert game.sgf().text(0, "B") is .None
+    assert again(game)?.line().turns() == game.line().turns()
+}
+
+test "given a record by other rules, when the user chooses rules and komi, then the record names them from then on" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;RU[Japanese]KM[5.5];B[aa])"))?
+
+    // When
+    let said = Record.open(sgf, .Chinese, Komi { halves: 15 })?.sgf().conditions()
+
+    // Then
+    assert said == Conditions { rules: .Some(.Chinese), komi: .Some(Komi { halves: 15 }) }
+}
+
+test "given records in which the next move tells whose turn it is, when they are opened, then the position before it has that turn" {
+    // Given
+    let first = open("(;AB[pd][dp];W[qq])")?
+    let twice = open("(;HA[2];B[pd];B[dp];W[qq])")?
+    let named = open("(;B[pd];PL[B])")?
+
+    // When / Then
+    assert first.at(0).turn() == .White
+    assert twice.at(0).turn() == .Black && twice.at(1).turn() == .Black && twice.at(2).turn() == .White
+    assert named.last().turn() == .Black
+}
+
+test "given stones without HA, or HA without stones, when the record is opened, then the stones on the board are the handicap" {
+    // Given
+    let stones = Sgf.read(std.bytes.of_str("(;AB[dd][pp])"))?
+    let words = Sgf.read(std.bytes.of_str("(;HA[3])"))?
+    let fewer = Sgf.read(std.bytes.of_str("(;HA[4]AB[dd][pp])"))?
+    let drawing = Sgf.read(std.bytes.of_str("(;AB[dd][pp]AW[qq])"))?
+
+    // When / Then
+    assert Record.open(stones, .Chinese, Komi { halves: 0 })?.at(0).handicap() == 2
+    assert Record.open(words, .Chinese, Komi { halves: 0 })?.at(0).handicap() == 0
+    assert Record.open(fewer, .Chinese, Komi { halves: 0 })?.at(0).handicap() == 2
+    assert Record.open(drawing, .Chinese, Komi { halves: 0 })?.at(0).handicap() == 0
+}
+
+test "given a position that names no turn, when its first move is White's, then White had the turn" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;AB[dd][pp]AW[qq];W[cc];B[dc])"))?
+
+    // When
+    let record = Record.open(sgf, .Chinese, Komi { halves: 0 })?
+
+    // Then
+    assert record.at(0).turn() == .White && record.len() == 2
+}
+
+test "given a record with rules Tengen does not know, when the user has chosen others, then the file keeps its own words" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;RU[Japanese]KM[6.5];B[pd])"))?
+
+    // When
+    let saved = Record.open(sgf, .Korean, Komi { halves: 13 })?.sgf().write()
+    let again = Sgf.read(saved)?
+
+    // Then
+    assert again.text(0, "RU") == .Some("Japanese") && again.conditions().rules == .Some(.Korean)
+}
+
+test "given a node with a move of each side, when the record is opened, then it is refused" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;B[aa]W[bb])"))?
+
+    // When
+    let why = try Record.open(sgf, .Chinese, Komi { halves: 0 })
+
+    // Then
+    assert why is .Err(.Unreadable { .. })
+}

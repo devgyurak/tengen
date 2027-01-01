@@ -1,0 +1,150 @@
+/// The process of KataGo. Nothing here waits: the main loop calls `poll` again and again and gets what has happened.
+namespace tengen.engine
+
+/// Loading the network took 12 to 41 seconds on the first computer, depending on what else ran.
+const START_LIMIT_MS: u64 = 180_000
+/// KataGo confirms at once that a question is stopped. Silence after that means that it hangs.
+const STOP_LIMIT_MS: u64 = 20_000
+
+/// Everything KataGo needs, as arguments, so that there is no configuration file to lose. Values are seen from Black.
+priv const OPTIONS: str = "logToStderr=true,reportAnalysisWinratesAs=BLACK,numAnalysisThreads=2,numSearchThreadsPerAnalysisThread=8,nnMaxBatchSize=16,maxVisits=100"
+
+pub linear struct Engine {
+    priv program: str
+    priv network: str
+    priv child: Option<std.sys.IoChild>
+    priv ready: bool = false
+    priv started_ms: u64 = 0
+    /// Since when a stopped question has not been confirmed.
+    priv unconfirmed_ms: Option<u64> = .None
+    /// Text that the process has not taken yet, and the start of a line that is not complete.
+    priv outgoing: std.bytes.Bytes
+    priv incoming: std.bytes.Bytes
+}
+
+/// `folder` holds the program `katago` and its network.
+pub fn Engine.new(folder: str) -> Engine {
+    Engine {
+        program: "$folder/katago"
+        network: "$folder/network.bin.gz"
+        child: .None
+        outgoing: std.bytes.Bytes.new()
+        incoming: std.bytes.Bytes.new()
+    }
+}
+
+/// Starts KataGo, or another one in place of the one that runs.
+pub fn Engine.start(mut e: Engine, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Fs, std.sys.Process } {
+    e.end()
+    let there = try { std.sys.Fs.exists(e.program)? && std.sys.Fs.exists(e.network)? } catch { std.sys.IoError => false }
+    if !there { return [.EngineStopped(.Missing)] }
+    let command = std.sys.command(e.program)
+    command.args = ["analysis", "-config", "/dev/null", "-model", e.network.clone(), "-override-config", OPTIONS]
+    let options = std.sys.SpawnOptions.piped()
+    options.own_group = true
+    let child = std.sys.spawn_io(command, options) catch { std.sys.IoError => return [.EngineStopped(.Missing)] }
+    e.hold(move child)
+    e.started_ms = now_ms
+    e.outgoing.push_str_range(HELLO, 0, HELLO.len)
+    []
+}
+
+pub fn Engine.ask(mut e: Engine, q: tengen.app.Query) {
+    let line = question_line(q)
+    e.outgoing.push_str_range(line, 0, line.len)
+}
+
+/// Stops a question. An answer can still come; the use cases know that nobody waits for it.
+pub fn Engine.stop(mut e: Engine, id: u64, now_ms: u64) {
+    if !e.ready { return }
+    let line = stop_line(id)
+    e.outgoing.push_str_range(line, 0, line.len)
+    if e.unconfirmed_ms is .None { e.unconfirmed_ms = .Some(now_ms) }
+}
+
+/// What has happened since the last call.
+pub fn Engine.poll(mut e: Engine, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Process } {
+    let out: Vec<tengen.app.Event> = []
+    if e.child is .None { return move out }
+    let alive = e.exchange()
+    e.read_lines(mut out)
+    let too_slow = if e.ready {
+        match e.unconfirmed_ms { .Some(since) => now_ms >= since + STOP_LIMIT_MS, .None => false }
+    } else {
+        now_ms >= e.started_ms + START_LIMIT_MS
+    }
+    if !alive || too_slow {
+        e.end()
+        out.push(.EngineStopped(.Died))
+    }
+    move out
+}
+
+priv fn Engine.hold(mut e: Engine, move child: std.sys.IoChild) needs { std.sys.Process } {
+    // There is none at this point; if there were, it would have to end.
+    if std.mem.replace(mut e.child, .Some(move child)) is .Some(old) { old.abort() }
+}
+
+/// Ends the process, if there is one, and forgets what was under way.
+priv fn Engine.end(mut e: Engine) needs { std.sys.Process } {
+    if e.child.take() is .Some(child) { child.abort() }
+    e.ready = false
+    e.unconfirmed_ms = .None
+    e.outgoing.clear()
+    e.incoming.clear()
+}
+
+pub fn Engine.close(move e: Engine) needs { std.sys.Process } {
+    let Engine { child, .. } = move e
+    if move child is .Some(running) { running.abort() }
+}
+
+/// Moves text in both directions as far as the pipes allow. False when the process has ended.
+priv fn Engine.exchange(mut e: Engine) -> bool needs { std.sys.Process } {
+    let .Some(child) = e.child.take() else { return false }
+    let alive = send(mut child, mut e.outgoing) && receive(mut child, mut e.incoming)
+    e.hold(move child)
+    alive
+}
+
+priv fn send(mut child: std.sys.IoChild, mut text: std.bytes.Bytes) -> bool {
+    while !text.is_empty() {
+        let n = child.write_some(text.view_of()) catch { why => return why.kind == .WouldBlock }
+        text.consume(n)
+    }
+    true
+}
+
+priv fn receive(mut child: std.sys.IoChild, mut text: std.bytes.Bytes) -> bool {
+    // The log has to be read too: a full pipe would stop the process.
+    let log = std.bytes.Bytes.new()
+    while true {
+        log.clear()
+        let n = child.read_stderr_within(mut log, 0) catch { std.sys.IoError => break }
+        if n == 0 { break }
+    }
+    while true {
+        let n = child.read_stdout_within(mut text, 0) catch { why => return why.kind == .TimedOut }
+        if n == 0 { return false }
+    }
+    true
+}
+
+priv fn Engine.read_lines(mut e: Engine, mut out: Vec<tengen.app.Event>) {
+    let from: u64 = 0
+    for i in 0..e.incoming.len() {
+        if e.incoming.byte(i) != '\n' { continue }
+        match read_line(e.incoming.view_range(from, i)) {
+            .Ready => if !e.ready {
+                e.ready = true
+                out.push(.EngineReady)
+            }
+            .Analysed { id, analysis } => out.push(.Analysed { id, analysis })
+            .Failed { id } => out.push(.AnalysisFailed { id })
+            .Stopped => e.unconfirmed_ms = .None
+            .Other => {}
+        }
+        from = i + 1
+    }
+    e.incoming.consume(from)
+}

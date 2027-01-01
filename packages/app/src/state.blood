@@ -1,0 +1,279 @@
+/// Everything the app knows, and what follows from it. `update` is the only way to change it.
+namespace tengen.app
+
+/// What is on the board.
+@derive(Copy, Eq, Show)
+pub enum Table { Empty, Problem, Game }
+
+@derive(Copy, Eq, Show)
+pub enum Engine { Starting, Ready, Stopped(EngineTrouble) }
+
+pub struct Solving {
+    pub attempt: tengen.core.Attempt
+    /// The move of the attempt that is on the board.
+    pub view: u64 = 0
+    /// Steps of the hint that were shown, up to 3.
+    pub hints: u64 = 0
+    /// The user has seen a hint or an answer before the end.
+    pub helped: bool = false
+    /// The result of this try is in the history. There is one per try, whatever is taken back afterwards.
+    priv recorded: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    Turns
+    /// Both have passed: the user marks dead stones.
+    Counting
+    Over
+    /// A record from elsewhere. Its main line stays as it is.
+    Review
+}
+
+pub struct Game {
+    pub id: u64
+    pub unix: i64
+    pub record: tengen.core.Record
+    /// The colour of the user; nothing in a record from elsewhere.
+    pub me: Option<tengen.core.Color>
+    pub view: u64 = 0
+    pub phase: Phase = .Turns
+    /// The marks on the board while counting.
+    pub agreed: tengen.core.Agreed = tengen.core.Agreed {}
+    /// The stones that KataGo holds for dead.
+    pub proposed: Option<tengen.core.Points> = .None
+    pub count: Option<tengen.core.Count> = .None
+    pub outcome: Option<tengen.core.Outcome> = .None
+    /// Regions that the user marked or unmarked as part of a seki, which then no longer follow the guess.
+    priv seki: tengen.core.Points = tengen.core.Points.none()
+    priv no_seki: tengen.core.Points = tengen.core.Points.none()
+    /// The user has marked dead stones, so a proposal does not change them any more.
+    priv marked: bool = false
+    /// The same position came back by Korean rules, and the user has not said yet whether the game ends.
+    pub cycle: bool = false
+}
+
+pub struct Research {
+    pub branch: tengen.core.Branch
+    pub number: u64
+    priv fork_mark: u64
+    /// The colour that KataGo plays here, if it does.
+    pub engine: Option<tengen.core.Color>
+    /// KataGo would rather play elsewhere: nothing is decided locally.
+    pub undecided: bool = false
+    /// The variation that is replayed.
+    pub shown: Option<Shown> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub struct Shown { pub entry: u64, pub variation: u64 }
+
+/// A record that waits for the user to name its rules or komi.
+pub struct Importing {
+    pub said: tengen.core.Conditions
+    priv sgf: tengen.core.Sgf
+}
+
+/// Something the user should know. A screen has the words for it.
+@derive(Copy, Eq, Show)
+pub enum Notice {
+    Illegal(tengen.core.Illegal)
+    Engine(EngineTrouble)
+    /// KataGo did not answer in time. The board stays, and the user can try again.
+    EngineSlow
+    /// Its answer was no legal move.
+    EngineConfused
+    BadRecord(tengen.core.BadRecord)
+    Store(StoreTrouble)
+    FileSaved
+    NoOtherProblem
+}
+
+/// Why KataGo is asked something.
+@derive(Copy, Eq)
+priv enum Why {
+    Reply
+    Count
+    ResearchReply
+    /// For an entry of the conversation: its position, or the position after the move it is about.
+    Base { entry: u64 }
+    After { entry: u64 }
+}
+
+@derive(Copy, Eq)
+priv struct Want {
+    why: Why
+    place: tengen.core.PositionId
+}
+
+@derive(Eq)
+priv struct Waiting {
+    id: u64
+    want: Want
+    since_ms: u64
+}
+
+pub struct State {
+    pub screen: Screen = .Problems
+    pub settings: Settings
+    pub problems: Vec<tengen.core.Problem> = []
+    pub results: Vec<Tried> = []
+    pub games: Vec<GameEntry> = []
+    pub has_key: bool = false
+    pub engine: Engine = .Starting
+    pub table: Table = .Empty
+    /// One while a problem is on the table, otherwise none. The same for `games_open` and `researches`.
+    pub solving: Vec<Solving> = []
+    pub playing: Vec<Game> = []
+    pub research: Vec<Research> = []
+    pub entries: Vec<Entry> = []
+    /// The next click says which point the question is about.
+    pub pointing: bool = false
+    pub pointed: Option<tengen.core.Point> = .None
+    pub notice: Option<Notice> = .None
+    pub importing: Option<Importing> = .None
+    pub day: i64 = 0
+
+    priv unix: i64 = 0
+    priv at_ms: u64 = 0
+    priv session: u64 = 0
+    priv next_branch: u64 = 1
+    priv next_id: u64 = 1
+    priv waiting: Vec<Waiting> = []
+    /// What KataGo gave no answer to. It is not asked again before the user wants it.
+    priv given_up: Vec<Want> = []
+    priv engine_tries: u64 = 0
+    /// How many answers in a row did not come in time.
+    priv slow: u64 = 0
+    priv opening: Option<u64> = .None
+    priv out: Vec<Request> = []
+}
+
+pub fn State.new() -> State { State { settings: Settings.first(.None) } }
+
+/// How many moves of the line on the board there are, and which of them is shown.
+pub fn State.length(s: State) -> u64 {
+    if !s.research.is_empty() { return s.research[0].branch.len() }
+    match s.table {
+        .Empty => 0
+        .Problem => s.solving[0].attempt.len()
+        .Game => s.playing[0].record.len()
+    }
+}
+
+pub fn State.view(s: State) -> u64 {
+    if !s.research.is_empty() { s.research[0].branch.cursor() } else { s.main_view() }
+}
+
+fn State.main_view(s: State) -> u64 {
+    match s.table {
+        .Empty => 0
+        .Problem => s.solving[0].view
+        .Game => s.playing[0].view
+    }
+}
+
+/// The position that is shown.
+pub fn State.position(s: State) -> tengen.core.Position {
+    if !s.research.is_empty() { return s.research[0].branch.current() }
+    match s.table {
+        .Empty => tengen.core.Position.empty(s.settings.rules, s.settings.komi)
+        .Problem => s.solving[0].attempt.at(s.solving[0].view)
+        .Game => s.playing[0].record.at(s.playing[0].view)
+    }
+}
+
+/// The moves of the main line of whatever is on the table.
+fn State.main_turns(s: State) -> Vec<tengen.core.Turn> {
+    match s.table {
+        .Empty => []
+        .Problem => s.solving[0].attempt.turns()
+        .Game => s.playing[0].record.line().turns()
+    }
+}
+
+fn State.main_mark(s: State, ply: u64) -> u64 {
+    match s.table {
+        .Empty => 0
+        .Problem => s.solving[0].attempt.mark(ply)
+        .Game => s.playing[0].record.mark(ply)
+    }
+}
+
+fn State.start(s: State) -> tengen.core.Start {
+    match s.table {
+        .Empty => tengen.core.Position.empty(s.settings.rules, s.settings.komi).as_start()
+        .Problem => s.solving[0].attempt.at(0).as_start()
+        .Game => s.playing[0].record.at(0).as_start()
+    }
+}
+
+/// The moves from the start position to the one that is shown, and the last of them.
+pub fn State.turns(s: State) -> Vec<tengen.core.Turn> {
+    let out = s.main_turns()
+    if s.research.is_empty() {
+        out.truncate(s.main_view())
+        return move out
+    }
+    out.truncate(s.research[0].branch.fork())
+    let more = s.research[0].branch.turns()
+    more.truncate(s.research[0].branch.cursor())
+    out.append_copy(more)
+    move out
+}
+
+/// Names the position that is shown.
+pub fn State.place(s: State) -> tengen.core.PositionId {
+    let state = s.position().state()
+    if s.research.is_empty() {
+        return tengen.core.PositionId { session: s.session, branch: .None, mark: s.main_mark(s.main_view()), state }
+    }
+    let r = s.research[0].clone()
+    tengen.core.PositionId {
+        session: s.session
+        branch: .Some(tengen.core.BranchPlace { number: r.number, fork_mark: r.fork_mark })
+        mark: r.branch.mark(r.branch.cursor())
+        state
+    }
+}
+
+/// Whether the position of a question is still there: in the line on the table, or in the branch that is open.
+pub fn State.is_there(s: State, e: Entry) -> bool {
+    if e.place.session != s.session { return false }
+    match e.place.branch {
+        .None => e.ply <= s.main_turns().len() && s.main_mark(e.ply) == e.place.mark
+        .Some(b) => {
+            if s.research.is_empty() || s.research[0].number != b.number { return false }
+            e.ply <= s.research[0].branch.len() && s.research[0].branch.mark(e.ply) == e.place.mark
+        }
+    }
+}
+
+/// The user's colour in what is on the table.
+pub fn State.me(s: State) -> Option<tengen.core.Color> {
+    match s.table {
+        .Empty => .None
+        .Problem => .Some(s.solving[0].attempt.at(0).turn())
+        .Game => s.playing[0].me
+    }
+}
+
+/// Whether KataGo is thinking about the next move in the game or in the branch.
+pub fn State.engine_thinks(s: State) -> bool {
+    for w in s.waiting { if w.want.why is .Reply | .ResearchReply | .Count { return true } }
+    false
+}
+
+/// Whether KataGo did not answer for the position on the board, so that the user can ask it again.
+pub fn State.engine_gave_up(s: State) -> bool {
+    for want in s.wants() { if s.given_up.contains(want) { return true } }
+    false
+}
+
+/// Whether the stones that the user marked as dead are others than KataGo holds for dead.
+pub fn Game.differs(g: Game) -> bool {
+    match g.proposed {
+        .Some(dead) => dead != g.agreed.dead
+        .None => false
+    }
+}

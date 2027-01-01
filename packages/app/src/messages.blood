@@ -1,0 +1,228 @@
+/// What goes in and out of the use cases: actions of the user, events of the adapters, requests to them. All of them are
+/// plain values, so a late, double or missing answer is one line of a test.
+namespace tengen.app
+
+/// What the user can do.
+pub enum Action {
+    Go(Screen)
+    /// The board with what was on it, or the last game that is not finished.
+    Continue
+    /// A point of the board: a move, a stone to mark as dead, or the point a question is about.
+    Click(tengen.core.Point)
+
+    OpenProblem { id: str }
+    NextProblem
+    TryAgain
+    Hint
+
+    NewGame { me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi }
+    Pass
+    Resign
+    TakeBack
+    /// After two passes: the marks on the board are right, or play goes on.
+    AgreeOnCount
+    PlayOn
+    /// After a cycle by Korean rules: end the game without a result, or not.
+    EndWithoutResult
+    KeepPlaying
+
+    /// Shows the position after so many moves of the line on the board.
+    Show { ply: u64 }
+    Previous
+    Next
+    Bookmark
+
+    /// Starts research from the position on the board.
+    PlayItOut
+    /// Whether KataGo answers in the research branch.
+    EngineAnswers(bool)
+    BackToFork
+    BackToMainLine
+
+    /// The next click on the board says which point a question is about.
+    PointAt
+    ForgetPoint
+    Ask { text: str }
+    /// Compares the last move on the board with what KataGo would play instead.
+    Compare
+    StopAnswer
+    /// Opens a variation of an answer in a research branch, after so many of its moves.
+    ShowVariation { entry: u64, variation: u64, moves: u64 }
+    /// The user has read what is sent to the LLM.
+    AllowSending(bool)
+
+    OpenGame { id: u64 }
+    DeleteGame { id: u64 }
+    Import
+    Export
+    /// Rules and komi for a record that names none that Tengen knows.
+    ChooseConditions { rules: tengen.core.Rules, komi: tengen.core.Komi }
+    CancelImport
+
+    SetLanguage(tengen.core.Language)
+    SetKey { key: str }
+    RemoveKey
+    RetryEngine
+    CloseNotice
+}
+
+@derive(Copy, Eq, Show)
+pub enum Screen { Problems, NewGame, Board, Records, Settings }
+
+/// What the adapters report.
+pub enum Event {
+    /// Time goes on: milliseconds of a clock that never jumps, seconds since 1970, and the day where the user is, as a
+    /// number that grows by one each day.
+    Tick { at_ms: u64, unix: i64, day: i64 }
+    /// What is there at the start.
+    Started(Stored)
+
+    EngineReady
+    /// It is not running. It is started again a few times, and then only when the user asks.
+    EngineStopped(EngineTrouble)
+    Analysed { id: u64, analysis: Analysis }
+    AnalysisFailed { id: u64 }
+
+    /// A piece of the explanation, in order.
+    Explained { id: u64, text: str }
+    ExplanationDone { id: u64 }
+    ExplanationFailed { id: u64, why: CoachTrouble }
+
+    GameOpened { id: u64, sgf: Vec<u8> }
+    /// The bytes of a file that the user picked.
+    FileOpened { sgf: Vec<u8> }
+    FileSaved
+    /// The user closed the dialog.
+    FileCancelled
+    KeyStored(bool)
+    StoreFailed(StoreTrouble)
+}
+
+@derive(Copy, Eq, Show)
+pub enum EngineTrouble {
+    /// KataGo or its network is not where it should be.
+    Missing
+    /// It ended, or did not answer when it was started.
+    Died
+}
+
+@derive(Copy, Eq, Show)
+pub enum CoachTrouble {
+    Offline
+    /// The API refuses the key.
+    BadKey
+    /// Too many requests, or no credit.
+    Limit
+    /// The service fails, or the answer cannot be read.
+    Broken
+    TooSlow
+}
+
+@derive(Copy, Eq, Show)
+pub enum StoreTrouble { Read, Write, Key }
+
+/// What the adapters shall do.
+pub enum Request {
+    StartEngine
+    Analyse(Query)
+    StopAnalysis { id: u64 }
+
+    Explain(Question)
+    StopExplaining { id: u64 }
+
+    SaveGame(SavedGame)
+    OpenSavedGame { id: u64 }
+    DeleteSavedGame { id: u64 }
+    SaveResult(Tried)
+    SaveSettings(Settings)
+    SaveKey { key: str }
+    RemoveKey
+
+    PickFile
+    ExportFile { name: str, sgf: Vec<u8> }
+}
+
+/// What the store knows when the app starts.
+pub struct Stored {
+    pub problems: Vec<tengen.core.Problem>
+    /// Files that are no valid problem. They are not shown to the user, but to whoever looks at the log.
+    pub broken_problems: u64 = 0
+    pub results: Vec<Tried>
+    pub games: Vec<GameEntry>
+    /// Nothing on the first start.
+    pub settings: Option<Settings>
+    pub has_key: bool = false
+    /// The language of the system, when it is one of the app.
+    pub system_language: Option<tengen.core.Language>
+}
+
+/// A game in the list of records.
+pub struct GameEntry {
+    pub id: u64
+    pub unix: i64
+    pub rules: tengen.core.Rules
+    pub moves: u64
+    pub outcome: Option<tengen.core.Outcome>
+    /// The colour of the user, or nothing for a record from elsewhere.
+    pub me: Option<tengen.core.Color>
+    pub black: str
+    pub white: str
+}
+
+pub struct SavedGame {
+    pub entry: GameEntry
+    pub sgf: Vec<u8>
+}
+
+@derive(Copy, Eq)
+pub struct Settings {
+    pub language: tengen.core.Language
+    /// Offered first for the next game.
+    pub rules: tengen.core.Rules
+    pub komi: tengen.core.Komi
+    pub me: tengen.core.Color
+    /// The user has read what is sent to the LLM and allowed it.
+    pub may_send: bool
+}
+
+pub fn Settings.first(language: Option<tengen.core.Language>) -> Settings {
+    Settings {
+        language: language ?? .English
+        rules: .Chinese
+        komi: tengen.core.Rules.Chinese.usual_komi()
+        me: .Black
+        may_send: false
+    }
+}
+
+/// A question to KataGo about the position after `turns`.
+pub struct Query {
+    pub id: u64
+    pub start: tengen.core.Start
+    pub turns: Vec<tengen.core.Turn>
+    pub visits: u64
+    /// Whether to say for each point whom it will belong to.
+    pub ownership: bool
+    /// When the question is a local one: the points where a move may be played. Passing is always allowed.
+    pub only: Option<tengen.core.Points>
+}
+
+/// What KataGo says. Nothing of it has been checked; the numbers are estimates, seen from Black.
+pub struct Analysis {
+    /// The best first.
+    pub candidates: Vec<Candidate>
+    /// Tenths of a point that Black is ahead.
+    pub lead: i64
+    pub visits: u64
+    /// For each point of the board from the top left, percent: 100 is surely Black's, -100 surely White's. Empty when it
+    /// was not asked for.
+    pub ownership: Vec<i64>
+}
+
+pub struct Candidate {
+    pub play: tengen.core.Move
+    pub lead: i64
+    pub visits: u64
+    /// The expected moves, this one first.
+    pub line: Vec<tengen.core.Move>
+}

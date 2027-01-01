@@ -1,0 +1,129 @@
+namespace tengen.engine
+
+/// A folder with a program in place of KataGo: a script that gets its lines on standard input.
+priv fn in_place_of_katago(folder: str, script: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Fs.write("$folder/network.bin.gz", [])?
+    std.sys.Fs.write("$folder/katago", std.bytes.of_str("#!/bin/sh\n$script\n"))?
+    let chmod = std.sys.command("/bin/chmod")
+    chmod.args = ["700", "$folder/katago"]
+    let _ = std.sys.Process.run(chmod)?
+}
+
+priv const SAYS_HELLO: str = "read x; echo '{\"action\":\"query_version\",\"id\":\"hello\"}'"
+
+/// Calls `poll` until something happens, for at most ten seconds of real time.
+fn wait_for(mut e: Engine) -> Vec<tengen.app.Event> needs { std.sys.Clock, std.sys.Process } { wait_until(mut e, 10_000, 1) }
+
+fn wait_until(mut e: Engine, most_ms: u64, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Clock, std.sys.Process } {
+    for _ in 0..most_ms / 10 {
+        let events = e.poll(now_ms)
+        if !events.is_empty() { return move events }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    []
+}
+
+priv fn question(id: u64) -> tengen.app.Query {
+    let start = tengen.core.Start { rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() }
+    tengen.app.Query { id, start, turns: [], visits: 1, ownership: false, only: .None }
+}
+
+test "given no KataGo in the folder, when it is started, then it is missing" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let e = Engine.new(folder.path())
+        defer e.close()
+
+        // When
+        let events = e.start(0)
+
+        // Then
+        assert events.len() == 1 && events[0] is .EngineStopped(.Missing)
+    }
+}
+
+test "given a program that ends at once, when it is started, then it has died" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        in_place_of_katago(folder.path(), "exit 1")?
+        let e = Engine.new(folder.path())
+        defer e.close()
+
+        // When
+        let _ = e.start(0)
+        let events = wait_for(mut e)
+
+        // Then
+        assert events.len() == 1 && events[0] is .EngineStopped(.Died)
+    }
+}
+
+test "given a program that says nothing, when the time to start is over, then it is ended and has died" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        in_place_of_katago(folder.path(), "exec sleep 60")?
+        let e = Engine.new(folder.path())
+        defer e.close()
+        let _ = e.start(0)
+
+        // When
+        let before = e.poll(START_LIMIT_MS - 1)
+        let after = e.poll(START_LIMIT_MS)
+
+        // Then
+        assert before.is_empty() && after.len() == 1 && after[0] is .EngineStopped(.Died)
+    }
+}
+
+test "given a program that stops answering, when a question is stopped and not confirmed, then it has died and can be started again" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        in_place_of_katago(folder.path(), "$SAYS_HELLO; exec sleep 60")?
+        let e = Engine.new(folder.path())
+        defer e.close()
+        let _ = e.start(0)
+        let ready = wait_for(mut e)
+        e.ask(question(1))
+
+        // When
+        e.stop(1, 1000)
+        let before = e.poll(1000 + STOP_LIMIT_MS - 1)
+        let after = e.poll(1000 + STOP_LIMIT_MS)
+        let _ = e.start(0)
+        let again = wait_for(mut e)
+
+        // Then
+        assert ready[0] is .EngineReady && before.is_empty()
+        assert after[0] is .EngineStopped(.Died) && again[0] is .EngineReady
+    }
+}
+
+test "given an answer that arrives in two pieces and a log that is long, when both are read, then the answer is whole" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let log = "i=0; while [ $$i -lt 3000 ]; do echo 'a line of the log that nobody reads, but that fills the pipe' >&2; i=$$((i+1)); done"
+        let answer = "printf '{\"id\":\"1\",\"moveInfos\":[],\"rootI'; sleep 0.2; echo 'nfo\":{\"scoreLead\":2.5,\"visits\":1}}'"
+        in_place_of_katago(folder.path(), "$SAYS_HELLO; $log; read x; $answer; exec sleep 60")?
+        let e = Engine.new(folder.path())
+        defer e.close()
+        let _ = e.start(0)
+        let _ = wait_for(mut e)
+
+        // When
+        e.ask(question(1))
+        let events = wait_for(mut e)
+
+        // Then
+        assert events.len() == 1 && events[0] is .Analysed { id: 1, .. }
+    }
+}

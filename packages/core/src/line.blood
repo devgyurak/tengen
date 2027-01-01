@@ -1,0 +1,166 @@
+/// Lines of moves. The main line belongs to the user; explanations and experiments only get a `Branch`. They are two
+/// types, so that code for one cannot be handed the other.
+namespace tengen.core
+
+/// A move and who made it.
+@derive(Copy, Eq, Show)
+pub struct Turn {
+    pub color: Color
+    pub play: Move
+}
+
+/// Moves from a start position, each with the position it leads to.
+priv struct Line {
+    start: Position
+    turns: Vec<Turn> = []
+    /// Without the earlier positions, which are in `seen`: each of them would otherwise keep a copy of all before it.
+    after: Vec<Position> = []
+    seen: Vec<Seen> = []
+    /// A number for each position, never used twice in this line: playing the same move again after taking it back makes
+    /// another position.
+    marks: Vec<u64> = []
+    next_mark: u64 = 1
+}
+
+priv fn Line.at(l: Line, ply: u64) -> Position {
+    let out = l.start.clone()
+    if ply == 0 { return move out }
+    let seen = move out.seen
+    for i in 0..ply { seen.push(l.seen[i].clone()) }
+    out = l.after[ply - 1].clone()
+    out.seen = move seen
+    move out
+}
+
+priv fn Line.mark(l: Line, ply: u64) -> u64 { if ply == 0 { 0 } else { l.marks[ply - 1] } }
+
+priv fn Line.push(mut l: Line, t: Turn) -> Points fails { Illegal } {
+    let next = l.at(l.turns.len())
+    next.give_turn(t.color)
+    let taken = next.play(t.play)?
+    l.give_turn(t.color)
+    l.turns.push(t)
+    l.seen.push(next.seen[next.seen.len() - 1].clone())
+    next.seen = []
+    l.after.push(move next)
+    l.marks.push(l.next_mark)
+    l.next_mark += 1
+    taken
+}
+
+/// The position after the last move has this player's turn.
+priv fn Line.give_turn(mut l: Line, c: Color) {
+    if l.after.is_empty() {
+        l.start.give_turn(c)
+        return
+    }
+    let last = l.after.len() - 1
+    if l.after[last].turn == c { return }
+    l.after[last].turn = c
+    l.after[last].ko = .None
+    l.seen[last].turn = c
+}
+
+priv fn Line.keep(mut l: Line, plies: u64) {
+    if plies < l.turns.len() {
+        l.turns.truncate(plies)
+        l.after.truncate(plies)
+        l.seen.truncate(plies)
+        l.marks.truncate(plies)
+    }
+}
+
+/// The moves that count: of a game, or of an attempt at a problem. Changed only by a move that the user confirmed and by
+/// the answer of the opponent.
+pub struct MainLine { priv line: Line }
+
+pub fn MainLine.open(start: Position) -> MainLine { MainLine { line: Line { start: start.clone() } } }
+pub fn MainLine.len(m: MainLine) -> u64 { m.line.turns.len() }
+pub fn MainLine.turns(m: MainLine) -> Vec<Turn> { m.line.turns.clone() }
+/// The position after so many moves. 0 is the start.
+pub fn MainLine.at(m: MainLine, ply: u64) -> Position { m.line.at(ply) }
+pub fn MainLine.last(m: MainLine) -> Position { m.line.at(m.len()) }
+/// Identifies the position after `ply` moves within this line, see `PositionId`.
+pub fn MainLine.mark(m: MainLine, ply: u64) -> u64 { m.line.mark(ply) }
+
+/// Plays for the player in turn and returns the captured stones.
+pub fn MainLine.play(mut m: MainLine, mv: Move) -> Points fails { Illegal } {
+    let color = m.last().turn()
+    m.line.push(Turn { color, play: mv })?
+}
+
+/// Plays what a record says, also when the same player moves twice.
+pub fn MainLine.replay(mut m: MainLine, t: Turn) -> Points fails { Illegal } { m.line.push(t)? }
+
+/// Says whose turn it is after the last move, when a record does.
+fn MainLine.give_turn(mut m: MainLine, c: Color) { m.line.give_turn(c) }
+
+/// Takes moves back until only `plies` are left.
+pub fn MainLine.take_back(mut m: MainLine, plies: u64) { m.line.keep(plies) }
+
+/// Research from a position of the main line. Going back to the main line throws it away; nothing in here can change it.
+pub struct Branch {
+    priv fork: u64
+    priv line: Line
+    /// The move of the branch that is on the board, which can be before its last one.
+    priv cursor: u64 = 0
+}
+
+/// Branches off after `ply` moves of the main line.
+pub fn MainLine.branch(m: MainLine, ply: u64) -> Branch { Branch { fork: ply, line: Line { start: m.at(ply) } } }
+
+/// After how many moves of the main line this branches off.
+pub fn Branch.fork(b: Branch) -> u64 { b.fork }
+pub fn Branch.len(b: Branch) -> u64 { b.line.turns.len() }
+pub fn Branch.cursor(b: Branch) -> u64 { b.cursor }
+pub fn Branch.turns(b: Branch) -> Vec<Turn> { b.line.turns.clone() }
+pub fn Branch.at(b: Branch, ply: u64) -> Position { b.line.at(ply) }
+pub fn Branch.current(b: Branch) -> Position { b.line.at(b.cursor) }
+pub fn Branch.mark(b: Branch, ply: u64) -> u64 { b.line.mark(ply) }
+
+/// Plays from the position on the board. Moves that came after it in the branch are dropped.
+pub fn Branch.play(mut b: Branch, mv: Move) -> Points fails { Illegal } {
+    let now = b.current()
+    if now.check(mv) is .Some(why) { fail why }
+    b.line.keep(b.cursor)
+    let taken = b.line.push(Turn { color: now.turn(), play: mv })?
+    b.cursor += 1
+    taken
+}
+
+/// Shows the position after `ply` moves of the branch, or after the last one.
+pub fn Branch.go(mut b: Branch, ply: u64) { b.cursor = std.num.min<u64>(ply, b.len()) }
+
+/// Names a position in a request and in its answer. Equal stones are not enough: rules, komi, ko, turn and the place in
+/// the tree change what an answer means. `session` is a number of the app for the opened problem, game or record.
+@derive(Copy, Eq, Show)
+pub struct PositionId {
+    pub session: u64
+    /// Where the branch starts and which one it is, or nothing in the main line.
+    pub branch: Option<BranchPlace>
+    pub mark: u64
+    /// Of stones, turn, ko, rules, komi and handicap.
+    pub state: u64
+}
+
+@derive(Copy, Eq, Show)
+pub struct BranchPlace { pub number: u64, pub fork_mark: u64 }
+
+/// A number for what is on the board and what decides the next moves, apart from earlier positions.
+pub fn Position.state(p: Position) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for word in p.board.black.bits { h = mixed(h, word) }
+    for word in p.board.white.bits { h = mixed(h, word) }
+    h = mixed(h, match p.turn { .Black => 1, .White => 2 })
+    h = mixed(h, match p.rules { .Chinese => 1, .Korean => 2 })
+    h = mixed(h, p.komi.halves.to_u64())
+    h = mixed(h, p.handicap)
+    h = mixed(h, match p.ko { .Some(at) => at.index() + 1, .None => 0 })
+    mixed(h, p.passes)
+}
+
+@overflow(wrap)
+priv fn mixed(h: u64, word: u64) -> u64 {
+    let x = (h ^ word) * 0x9e3779b97f4a7c15
+    (x ^ (x >> 29)) * 0xbf58476d1ce4e5b9
+}

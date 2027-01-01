@@ -1,0 +1,9 @@
+/// What the user does with Tengen, without a window, an engine, a network or a disk: `update` takes an action or an event
+/// and returns requests for the adapters.
+Package {
+    name: "tengen.app"
+    caps: []
+    deps: [
+        Dep { name: "tengen.core" },
+    ]
+}

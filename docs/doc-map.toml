@@ -33,9 +33,15 @@ code = [
 docs = ["docs/architecture.md"]
 
 [[rule]]
+why = "How the parts of the app that are not our code get there"
+code = ["scripts/release/**"]
+docs = ["docs/release.md"]
+
+[[rule]]
 why = "Hooks, gate, reviews and what each tool reads"
 code = [
-    "scripts/**",
+    "scripts/*",
+    "scripts/agentic/**",
     ".agents/skills/**",
     ".agents/subagents/**",
     ".claude/settings.json",

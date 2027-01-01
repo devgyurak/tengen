@@ -9,7 +9,7 @@ description: The full sequence for a feature, bug fix or refactoring in Tengen, 
 Do every step in the main session.
 
 1. **Scope.** Find the phase and its criteria in `docs/spec.md`, and the open decisions in `docs/decisions.md`. Work of a later phase needs the user's agreement. State in two or three lines what will be true afterwards.
-2. **Place.** Decide which package each part belongs to (`docs/architecture.md#packages`). What needs the host gets a service in `app` and an implementation in an adapter. A new package, dependency or capability is a decision: record it.
+2. **Place.** Decide which package each part belongs to (`docs/architecture.md#packages`). What needs the host is a request that `app` returns and an adapter carries out. A new package, dependency or capability is a decision: record it.
 3. **Facts.** List the features of Blood and KataGo the change relies on. Confirm each one you have not already seen working in this repository (skill `blood`; for KataGo its documents and the installed version).
 4. **Failing check.** Write the test and see it fail for the expected reason. For a bug, reproduce it first. For anything that waits for an answer, write the late and the stale answer first.
 5. **Implement** the smallest change that passes. Use `scripts/blood check` and `scripts/blood test -k` while working.

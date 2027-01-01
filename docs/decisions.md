@@ -2,28 +2,36 @@
 
 What the [spec](spec.md) does not decide. The user can overturn any row.
 
-## Open, for the user
+## Taken for the user
 
-| Question | Recommended | Matters from |
+The user asked on 2027-01-02 to have the app built to the end and to hear about these afterwards. Each row was open. Most are settled by the option that was recommended before; rows marked **changed** are not, and say why. None of them is expensive to change.
+
+| Question | Taken | Reason |
 | --- | --- | --- |
-| Number, names and criteria of the difficulty levels | Four levels by reading depth, as written in the spec. The user asked for levels; the details are a proposal | The first problem |
-| Distribution of the 30 and 100 problems over the levels | 8/10/8/4 and 25/30/30/15 | Phase 1 |
-| Dead stones after two passes against KataGo | KataGo's ownership estimate proposes them, the user confirms or corrects. If the user calls stones dead that KataGo holds alive, the dispute is played out in a branch and the game is counted from the position before it, so that proving a capture costs nothing by Korean rules. The spec says play resumes; this would make that precise | The first count in `core` |
-| Handicap games | Not in the first version. A record with handicap opens for review, and its bonus is counted by its rules | The first SGF that is opened |
-| Rules and komi offered first | Korean rules with 6.5 when the app is in Korean, otherwise Chinese rules with 7.5; then the last choice of the user | The first game screen |
-| A long cycle such as triple ko by Korean rules | End the game without a result, after asking the user. The core needs a third outcome besides win and loss | The first move of `core` |
-| Simplified or Traditional Chinese | Simplified first. Traditional is a fifth set of texts, not a conversion | The first text on a screen |
-| Ko rule of "Chinese rules" in core and engine | Positional superko (`chinese-ogs`): it also ends triple ko, and a game can never repeat forever. KataGo's `chinese` has simple ko only | The first move of `core` |
-| How users get KataGo and its network | Download on first start with a fixed version and checksum. The networks are large and have a license of their own | Phase 0 |
-| Strength of KataGo in a game | One fixed number of visits first. A choice of strength is close to "games by rank", which the spec leaves for later | Phase 1 |
-| TLS for the LLM API | The network API of the system. Blood's own TLS is unaudited at 0.0.28 | Phase 0 |
-| First LLM provider | Not proposed yet | Phase 0 |
+| Distribution of the 30 and 100 problems over the levels | 8/10/8/4 and 25/30/30/15 | As proposed in the spec |
+| Dead stones after two passes (**changed**) | KataGo's ownership estimate proposes them, and the user changes and confirms them. Where the two differ the app says so and offers to play on, or to play it out in a research branch. The user has the last word, and the result notes the difference | In a research branch proving a capture costs nothing, which matters by Korean rules. Without the engine the user marks the stones alone, so a game can always be counted. Before, the recommendation was to count from the position before the dispute; with a branch the main line never leaves it. The spec says play resumes: that stays possible, but nobody is forced to |
+| Handicap games | No new ones. A record with handicap opens for review, and by Chinese rules White gets one point per handicap stone | The stones on the board count, not `HA`, which can say something else |
+| A long cycle by Korean rules | When the same stones with the same turn come back, the app offers to end the game without a result. The user can also play on | Simple ko allows triple ko |
+| Ko by Chinese rules | Positional superko, `chinese-ogs` for KataGo | It also ends triple ko, so a game never repeats |
+| Chinese texts | Simplified | Traditional is a fifth set of texts, not a conversion |
+| How users get KataGo and its network (**changed**) | Inside the app. `scripts/` fetches fixed versions and compares checksums when the app is built | The game needs no network, not even on the first day, and nothing has to be downloaded by the app. The recommendation was a download on first start because of the size and the license: the network is 98 MB, and its license allows passing it on with the notice, which the app includes |
+| Strength of KataGo | One fixed number of visits | A choice of strength is close to "games by rank", which the spec leaves for later |
+| Way to the LLM API (**changed**) | `/usr/bin/curl` of the system as a child process. The key goes through its standard input, never into its arguments | Blood's own TLS is unaudited at 0.0.28. curl of macOS checks certificates against the system, and streams. The network API of the system would need Objective-C code of our own |
+| First LLM provider (**changed**: nothing was proposed) | Claude API of Anthropic | One provider is enough for the first version |
+| Use cases exchange data with adapters | `app` takes actions and events and returns requests, all plain values. The main loop hands requests to the adapters and brings their answers back | A late, double or missing answer is then one line of a test. Services would need a fake for each of them |
+| Problem files | One SGF per problem, with properties of our own for what SGF does not know | Reviewers can open and check them in any Go editor, and the core reads SGF anyway |
+
+| Explanations that name a technique | Only ko, ladder and snapback, and only when the core finds them in the variation. Net, false eye and seki are always left out | Nothing in the app can prove those three yet, and the spec says to show only the refutation then |
+| When a failed problem counts as solved | Only after a clean solution on a later day. Taking a move back counts as help, because the reviewed answer was visible | The number that shows learning must not grow by copying |
 
 ## Made
 
 | Decision | Reason |
 | --- | --- |
 | Problems are sorted by difficulty | The user decided it on 2027-01-02 |
+| Four levels: introductory, elementary, intermediate, advanced, by the criteria in the spec | The user agreed on 2027-01-02 |
+| Chinese rules with 7.5 are offered first, whatever the language of the app; then the last choice of the user | The user decided it on 2027-01-02 |
+| Big features are pushed to `develop` directly after their review | The user asked for it on 2027-01-02, for building the first version |
 | The 19×19 game against KataGo is in every release, from the first demo on | The user decided it on 2027-01-02 |
 | Korean and Chinese rules are both supported | The user decided it on 2027-01-02, which replaces "Chinese rules only" of the first spec |
 | Research inside a problem uses Chinese rules | Playing out a refutation inside territory must not cost points. Results that depend on the rules are not among the first graded problems |

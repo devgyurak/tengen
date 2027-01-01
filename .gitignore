@@ -18,3 +18,6 @@ CLAUDE.local.md
 
 # KataGo networks are hundreds of megabytes and have their own license.
 *.bin.gz
+
+# Downloads and built apps.
+build/

@@ -1,0 +1,57 @@
+namespace tengen.core
+
+test "given the corners and the centre, when they are named for people and for SGF, then letters skip I and rows count from the bottom" {
+    // Given
+    let corner = pt(0, 0)
+    let far = pt(18, 18)
+    let centre = pt(9, 9)
+    let first_after_i = pt(8, 0)
+
+    // When / Then
+    assert corner.name() == "A19" && corner.sgf() == "aa"
+    assert far.name() == "T1" && far.sgf() == "ss"
+    assert centre.name() == "K10" && centre.sgf() == "jj"
+    assert first_after_i.name() == "J19" && first_after_i.sgf() == "ia"
+}
+
+test "given names of points, when they are read, then only points of the board are accepted" {
+    // Given
+    let d4 = pt(3, 15)
+
+    // When / Then
+    assert Point.from_name("D4") == .Some(d4)
+    assert Point.from_name("t19") == .Some(pt(18, 0))
+    assert Point.from_name("I5") is .None
+    assert Point.from_name("A0") is .None
+    assert Point.from_name("A20") is .None
+    assert Point.from_name("A01") is .None
+    assert Point.from_name("pass") is .None
+    assert Point.from_sgf("tt") is .None
+    assert Point.from_sgf("a") is .None
+    assert Point.at(19, 0) is .None
+}
+
+test "given points in a corner, on a side and in the middle, when the neighbours are listed, then none is off the board" {
+    // Given
+    let corner = pt(0, 0)
+    let side = pt(18, 5)
+    let middle = pt(9, 9)
+
+    // When / Then
+    assert corner.neighbours().len() == 2
+    assert side.neighbours().len() == 3
+    assert middle.neighbours().len() == 4
+}
+
+test "given a set of points, when some are added and removed, then it holds the others in order" {
+    // Given
+    let set = Points.of([Point { ix: 360 }, Point { ix: 0 }, Point { ix: 64 }])
+
+    // When
+    set.remove(Point { ix: 64 })
+    set.remove(Point { ix: 65 })
+
+    // Then
+    assert set.len() == 2
+    assert set.list()[0].index() == 0 && set.list()[1].index() == 360
+}

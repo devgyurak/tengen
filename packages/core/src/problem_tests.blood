@@ -1,0 +1,158 @@
+namespace tengen.core
+
+priv const HEAD: str = "TGID[t1]TGVE[2]TGSO[made for a test]TGPE[own work]TGLV[elementary]TGAC[unconditional]TGKE[ba]TGHE[en:Think][zh:Denk][ko:Pense][ja:Piensa]TGRV[machine]"
+/// Black stones in the corner with three points in a row inside; the middle one lives.
+priv const STONES: str = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+priv const TREE: str = "(;B[ba]TGRE[solved])(;B[aa];W[ba]TGRE[failed])(;B[ca];W[ba];B[aa];W[sa]TGRE[failed])"
+
+priv fn text_of(head: str, stones: str, tree: str) -> str { "(;PL[B]$head$stones$tree)" }
+
+priv fn sample() -> Problem fails { BadProblem } {
+    Problem.read(std.bytes.of_str(text_of("${HEAD}TGGO[live]TGTA[ab][bb]", STONES, TREE)))?
+}
+
+priv fn problem_error(text: str) -> Option<BadProblem> {
+    try { let _ = Problem.read(std.bytes.of_str(text))?; .None } catch { e => .Some(e) }
+}
+
+test "given a complete problem, when it is read, then everything about it is known" {
+    // Given
+    let p = sample()?
+
+    // When / Then
+    assert p.id == "t1" && p.version == 2 && p.level == .Elementary && p.goal == .Live
+    assert p.target == Points.of([pt(0, 1), pt(1, 1)]) && p.key == Points.of([pt(1, 0)])
+    assert p.idea.show_in(.Korean) == "Pense" && p.review == .Machine
+    assert p.solution() == [Turn { color: .Black, play: mv(1, 0) }]
+}
+
+test "given an attempt, when the reviewed solution is played, then it is solved" {
+    // Given
+    let a = Attempt.open(sample()?)
+
+    // When
+    let step = a.play(mv(1, 0))?
+
+    // Then
+    assert step == .Reviewed { answer: .None, verdict: .Some(.Solved) }
+    assert a.mistake() is .None
+}
+
+test "given an attempt, when a reviewed mistake is played, then the refutation is played, it failed, and the mistake is known" {
+    // Given
+    let a = Attempt.open(sample()?)
+
+    // When
+    let step = a.play(mv(0, 0))?
+
+    // Then
+    assert step == .Reviewed { answer: .Some(mv(1, 0)), verdict: .Some(.Failed) }
+    assert a.mistake() == .Some(Mistake { ply: 0, played: Turn { color: .Black, play: mv(0, 0) }, solution: [Turn { color: .Black, play: mv(1, 0) }] })
+}
+
+test "given an attempt, when a legal move outside the tree is played, then there is no verdict and nothing is played" {
+    // Given
+    let a = Attempt.open(sample()?)
+
+    // When
+    let step = a.play(mv(10, 10))?
+
+    // Then
+    assert step == .Outside
+    assert a.len() == 0 && a.verdict() is .None
+}
+
+test "given an attempt that has gone wrong but is not over, when a hint for the next move is wanted, then there is none" {
+    // Given
+    let a = Attempt.open(sample()?)
+    let before = a.next_move()
+
+    // When
+    let step = a.play(mv(2, 0))?
+
+    // Then
+    assert before == .Some(mv(1, 0))
+    assert step == .Reviewed { answer: .Some(mv(1, 0)), verdict: .None }
+    assert a.next_move() is .None
+}
+
+test "given an attempt with two moves, when the last one is taken back, then the answer to it goes too" {
+    // Given
+    let a = Attempt.open(sample()?)
+    let _ = a.play(mv(2, 0))?
+
+    // When
+    a.take_back()
+    let step = a.play(mv(1, 0))?
+
+    // Then
+    assert a.len() == 1 && step == .Reviewed { answer: .None, verdict: .Some(.Solved) }
+}
+
+test "given a solved problem, when another move is played, then it is outside" {
+    // Given
+    let a = Attempt.open(sample()?)
+    let _ = a.play(mv(1, 0))?
+
+    // When / Then
+    assert a.play(mv(18, 18))? == .Outside
+}
+
+test "given problems with something missing, when they are read, then none of them opens" {
+    // Given
+    let goal = "TGGO[live]TGTA[ab][bb]"
+
+    // When / Then
+    assert problem_error(text_of("${HEAD}$goal", STONES, TREE)) is .None
+    assert problem_error(text_of("${HEAD.replace("TGLV[elementary]", "")}$goal", STONES, TREE)) == .Some(.Missing { name: "TGLV" })
+    assert problem_error(text_of("${HEAD.replace("TGLV[elementary]", "TGLV[easy]")}$goal", STONES, TREE)) == .Some(.Unreadable { name: "TGLV" })
+    assert problem_error(text_of("${HEAD.replace("[ja:Piensa]", "")}$goal", STONES, TREE)) == .Some(.Missing { name: "TGHE ja:" })
+    assert problem_error(text_of("${HEAD.replace("TGSO[made for a test]", "")}$goal", STONES, TREE)) == .Some(.Missing { name: "TGSO" })
+    assert problem_error(text_of("${HEAD.replace("unconditional", "ko")}$goal", STONES, TREE)) == .Some(.Unreadable { name: "TGAC" })
+}
+
+test "given trees that would grade wrongly, when they are read, then none of them opens" {
+    // Given
+    let head = "${HEAD}TGGO[live]TGTA[ab][bb]"
+
+    // When / Then
+    assert problem_error(text_of(head, STONES, "(;B[ba]TGRE[solved])")) == .Some(.NoRefutation)
+    assert problem_error(text_of(head, STONES, "(;B[aa];W[ba]TGRE[failed])")) == .Some(.NoSolution)
+    assert problem_error(text_of(head, STONES, "(;B[ba])(;B[aa]TGRE[failed])")) == .Some(.OpenEnd { node: 1 })
+    assert problem_error(text_of(head, STONES, "(;B[ba]TGRE[solved])(;B[aa](;W[ba]TGRE[failed])(;W[ca]TGRE[failed]))")) == .Some(.OpenAnswer { node: 2 })
+    assert problem_error(text_of(head, STONES, "(;B[ba]TGRE[solved])(;B[ab]TGRE[failed])")) == .Some(.IllegalMove { node: 2, why: .Occupied })
+}
+
+test "given a goal that does not fit the target, when it is read, then it does not open" {
+    // Given
+    let kill_own = "${HEAD}TGGO[kill]TGTA[ab][bb]"
+    let live_empty = "${HEAD}TGGO[live]TGTA[aa]"
+
+    // When / Then
+    assert problem_error(text_of(kill_own, STONES, TREE)) == .Some(.WrongTarget)
+    assert problem_error(text_of(live_empty, STONES, TREE)) == .Some(.WrongTarget)
+}
+
+test "given a tree that has the same move twice, when it is read, then it does not open, because the order would decide the grade" {
+    // Given
+    let head = "${HEAD}TGGO[live]TGTA[ab][bb]"
+
+    // When / Then
+    assert problem_error(text_of(head, STONES, "(;B[ba]TGRE[failed])(;B[ba]TGRE[solved])")) == .Some(.SameMoveTwice { node: 2 })
+}
+
+test "given a variation that puts stones on the board, when it is read, then it does not open" {
+    // Given
+    let head = "${HEAD}TGGO[live]TGTA[ab][bb]"
+
+    // When / Then
+    assert problem_error(text_of(head, STONES, "(;B[ba]TGRE[solved])(;B[aa];W[ba]AE[ab][bb]TGRE[failed])")) == .Some(.Record(.SetupAfterMove { node: 3 }))
+}
+
+test "given a hint of spaces only, when it is read, then it counts as missing" {
+    // Given
+    let head = HEAD.replace("[zh:Denk]", "[zh:  ]")
+
+    // When / Then
+    assert problem_error(text_of("${head}TGGO[live]TGTA[ab][bb]", STONES, TREE)) == .Some(.Missing { name: "TGHE zh:" })
+}

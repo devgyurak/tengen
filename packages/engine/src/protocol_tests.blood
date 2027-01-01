@@ -1,0 +1,96 @@
+namespace tengen.engine
+
+priv fn point(name: str) -> tengen.core.Point fails { NotFound } { tengen.core.Point.from_name(name).get()? }
+
+priv fn start(rules: tengen.core.Rules) -> tengen.core.Start {
+    tengen.core.Start { rules, komi: rules.usual_komi() }
+}
+
+priv fn read(line: str) -> Line { read_line(std.bytes.of_str(line).view_of()) }
+
+test "given a game by Chinese rules, when KataGo is asked, then the line names board, rules, komi, visits and all moves" {
+    // Given
+    let turns: Vec<tengen.core.Turn> = [
+        tengen.core.Turn { color: .Black, play: .Play(point("Q16")?) },
+        tengen.core.Turn { color: .White, play: .Pass },
+    ]
+    let q = tengen.app.Query { id: 7, start: start(.Chinese), turns, visits: 200, ownership: false, only: .None }
+
+    // When
+    let line = question_line(q)
+
+    // Then
+    assert line == "{\"id\":\"7\",\"boardXSize\":19,\"boardYSize\":19,\"rules\":\"chinese-ogs\",\"whiteHandicapBonus\":\"0\",\"komi\":7.5,\"maxVisits\":200,\"analysisPVLen\":12,\"initialPlayer\":\"B\",\"initialStones\":[],\"moves\":[[\"B\",\"Q16\"],[\"W\",\"pass\"]]}\n"
+}
+
+test "given a local question by Korean rules with stones on the board, when KataGo is asked, then stones, turn, ownership and points are in the line" {
+    // Given
+    let from = start(.Korean)
+    from.board.set(point("A1")?, .Some(.Black))
+    from.turn = .White
+    let only = tengen.core.Points.of([point("B2")?])
+    let q = tengen.app.Query { id: 8, start: from, turns: [], visits: 30, ownership: true, only: .Some(only) }
+
+    // When
+    let line = question_line(q)
+
+    // Then
+    assert line.contains("\"rules\":\"korean\",\"whiteHandicapBonus\":\"0\",\"komi\":6.5,")
+    assert line.contains("\"initialPlayer\":\"W\",\"initialStones\":[[\"B\",\"A1\"]],\"moves\":[],\"includeOwnership\":true")
+    assert line.contains("\"allowMoves\":[{\"player\":\"W\",\"moves\":[\"pass\",\"B2\"],\"untilDepth\":1}]}")
+}
+
+test "given the answer of KataGo 1.19.0, when it is read, then candidates, their lines and the estimate for Black are known" {
+    // Given
+    let line = "{\"id\":\"1\",\"isDuringSearch\":false,\"moveInfos\":[{\"move\":\"Q4\",\"order\":0,\"pv\":[\"Q4\",\"D16\",\"C3\"],\"scoreLead\":-0.895733477,\"visits\":15,\"winrate\":0.372173958},{\"move\":\"pass\",\"order\":1,\"pv\":[\"pass\",\"Q4\"],\"scoreLead\":-0.85,\"visits\":14,\"winrate\":0.37}],\"rootInfo\":{\"currentPlayer\":\"B\",\"scoreLead\":-0.926708529,\"visits\":107,\"winrate\":0.368264462},\"turnNumber\":2}"
+
+    // When
+    let .Analysed { id, analysis } = read(line) else { return assert false }
+
+    // Then
+    assert id == 1 && analysis.lead == -9 && analysis.visits == 107 && analysis.ownership.is_empty()
+    assert analysis.candidates.len() == 2
+    assert analysis.candidates[0].play == .Play(point("Q4")?) && analysis.candidates[0].line.len() == 3
+    assert analysis.candidates[1].play == .Pass
+}
+
+test "given an answer with ownership, when it is read, then it is in percent, and negative for White" {
+    // Given
+    let line = "{\"id\":\"2\",\"isDuringSearch\":false,\"moveInfos\":[],\"ownership\":[-0.063723,0.998,-1.0],\"rootInfo\":{\"currentPlayer\":\"W\",\"scoreLead\":-13.2178653,\"visits\":21,\"winrate\":0.0116768174},\"turnNumber\":0}"
+
+    // When
+    let .Analysed { analysis, .. } = read(line) else { return assert false }
+
+    // Then
+    let want: Vec<i64> = [-6, 100, -100]
+    assert analysis.ownership == want
+}
+
+test "given lines that are no answer, when they are read, then errors name their question and the rest is ignored" {
+    // Given
+    let wrong_move = "{\"id\":\"5\",\"isDuringSearch\":false,\"moveInfos\":[{\"move\":\"Z99\"}],\"rootInfo\":{\"scoreLead\":1,\"visits\":1}}"
+
+    // When / Then
+    assert read(wrong_move) is .Failed { id: 5 }
+    assert read("{\"error\":\"Illegal move 1: Q16\",\"field\":\"moves\",\"id\":\"3\"}") is .Failed { id: 3 }
+    assert read("{\"id\":\"4\",\"isDuringSearch\":false,\"noResults\":true,\"turnNumber\":0}") is .Failed { id: 4 }
+    assert read("{\"id\":\"6\",\"isDuringSearch\":true,\"moveInfos\":[],\"rootInfo\":{\"scoreLead\":1,\"visits\":1}}") is .Other
+    assert read("{\"id\":\"7\",\"warning\":\"unused field\",\"field\":\"x\"}") is .Other
+    assert read("{\"action\":\"query_version\",\"git_hash\":\"<omitted>\",\"id\":\"hello\",\"version\":\"1.19.0\"}") is .Ready
+    assert read("{\"action\":\"terminate\",\"id\":\"stop3\",\"terminateId\":\"3\"}") is .Stopped
+    assert read("{\"error\":\"Could not parse\"}") is .Other
+    assert read("GPU found") is .Other
+}
+
+test "given handicap stones by Chinese rules, when KataGo is asked, then White's points for them are in the komi" {
+    // Given
+    let from = start(.Chinese)
+    from.komi = tengen.core.Komi { halves: 1 }
+    from.handicap = 2
+
+    // When
+    let line = question_line(tengen.app.Query { id: 9, start: from, turns: [], visits: 1, ownership: false, only: .None })
+
+    // Then
+    assert line.contains("\"komi\":2.5,")
+}

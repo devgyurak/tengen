@@ -1,0 +1,193 @@
+namespace tengen.core
+
+test "given a stone in the corner with one liberty, when it is filled, then the stone is captured and counted" {
+    // Given
+    let p = on(["OX", ""], .Black, .Korean)?
+
+    // When
+    let taken = p.play(mv(0, 1))?
+
+    // Then
+    assert taken.list() == [pt(0, 0)]
+    assert p.at(pt(0, 0)) is .None
+    assert p.lost(.White) == 1 && p.lost(.Black) == 0
+    assert p.turn() == .White
+}
+
+test "given three groups that share their last liberty, when it is filled, then all of them are captured at once" {
+    // Given
+    let p = on([
+        ".X.XX",
+        "XO.OX",
+        ".XOX.",
+        "..X..",
+    ], .Black, .Chinese)?
+
+    // When
+    let taken = p.play(mv(2, 1))?
+
+    // Then
+    assert taken.len() == 3
+    assert p.lost(.White) == 3
+}
+
+test "given a point without liberties, when playing there captures nothing, then it is suicide and nothing changes" {
+    // Given
+    let p = on([".O", "O."], .Black, .Chinese)?
+
+    // When
+    let why = p.check(mv(0, 0))
+
+    // Then
+    assert why == .Some(.Suicide)
+    assert p.turn() == .Black && p.at(pt(0, 0)) is .None
+}
+
+test "given a group of two whose last liberty is filled by its own side, when it is played, then it is suicide by both rules" {
+    // Given
+    let rows: Vec<str> = ["X.O", "OO."]
+
+    // When / Then
+    assert on(rows, .Black, .Chinese)?.check(mv(1, 0)) == .Some(.Suicide)
+    assert on(rows, .Black, .Korean)?.check(mv(1, 0)) == .Some(.Suicide)
+}
+
+test "given a snapback, when the thrown-in stone is taken, then the group that took it is taken at once" {
+    // Given
+    let p = on([
+        "..OX",
+        "OOOX",
+        "XXXX",
+    ], .Black, .Korean)?
+    let _ = p.play(mv(1, 0))?
+
+    // When
+    let first = p.play(mv(0, 0))?
+    let second = p.play(mv(1, 0))?
+
+    // Then
+    assert first.len() == 1 && second.len() == 5
+    assert p.lost(.Black) == 1 && p.lost(.White) == 5
+}
+
+test "given a triple ko by Korean rules, when the same stones come back, then the game repeats, which Chinese rules do not allow" {
+    // Given
+    let rows: Vec<str> = [
+        ".XO.....XO.....XO.",
+        "X.XO...XO.O...X.XO",
+        ".XO.....XO.....XO.",
+    ]
+    let korean = on(rows, .White, .Korean)?
+    let chinese = on(rows, .White, .Chinese)?
+    let cycle: Vec<Move> = [mv(1, 1), mv(9, 1), mv(15, 1), mv(2, 1), mv(8, 1)]
+
+    // When
+    play_all(mut korean, cycle)?
+    play_all(mut chinese, cycle)?
+    let before = korean.repeats()
+    let _ = korean.play(mv(16, 1))?
+
+    // Then
+    assert !before && korean.repeats()
+    assert chinese.check(mv(16, 1)) == .Some(.Repetition)
+}
+
+test "given a stone that was just taken in a ko, when it is taken back at once, then it is a ko, and after another move it is allowed" {
+    // Given
+    let p = on([
+        ".XO.",
+        "XO.O",
+        ".XO.",
+    ], .Black, .Korean)?
+    let taken = p.play(mv(2, 1))?
+    assert taken.len() == 1
+
+    // When
+    let at_once = p.check(mv(1, 1))
+    let _ = p.play(mv(10, 10))?
+    let _ = p.play(mv(12, 12))?
+    let later = p.check(mv(1, 1))
+
+    // Then
+    assert at_once == .Some(.Ko)
+    assert later is .None
+}
+
+test "given a ko by Chinese rules, when it is taken back at once, then it is a ko too" {
+    // Given
+    let p = on([
+        ".XO.",
+        "XO.O",
+        ".XO.",
+    ], .Black, .Chinese)?
+    let _ = p.play(mv(2, 1))?
+
+    // When / Then
+    assert p.check(mv(1, 1)) == .Some(.Ko)
+}
+
+test "given one stone that takes two, when one of them is taken back, then it is no ko" {
+    // Given
+    let p = on([
+        ".OOX",
+        "XXXX",
+    ], .Black, .Korean)?
+
+    // When
+    let taken = p.play(mv(0, 0))?
+
+    // Then
+    assert taken.len() == 2
+    assert p.check(mv(1, 0)) is .None
+}
+
+test "given two passes after a capture, when the ko point is played, then only Korean rules allow it" {
+    // Given
+    let rows: Vec<str> = [".XO.", "XO.O", ".XO."]
+    let korean = on(rows, .Black, .Korean)?
+    let chinese = on(rows, .Black, .Chinese)?
+    let _ = korean.play(mv(2, 1))?
+    let _ = chinese.play(mv(2, 1))?
+    let _ = korean.play(.Pass)?
+    let _ = chinese.play(.Pass)?
+    let _ = korean.play(.Pass)?
+    let _ = chinese.play(.Pass)?
+
+    // When / Then
+    assert korean.check(mv(1, 1)) is .None
+    assert chinese.check(mv(1, 1)) == .Some(.Repetition)
+}
+
+test "given moves in turn, when somebody passes twice in a row, then the passes are counted and a move resets them" {
+    // Given
+    let p = Position.empty(.Chinese, Rules.Chinese.usual_komi())
+    let _ = p.play(.Pass)?
+    let _ = p.play(.Pass)?
+    let after_two = p.passes()
+
+    // When
+    let _ = p.play(mv(3, 3))?
+
+    // Then
+    assert after_two == 2 && p.passes() == 0
+    assert p.turn() == .White
+}
+
+test "given an occupied point, when it is played, then it is refused" {
+    // Given
+    let p = on(["X"], .White, .Chinese)?
+
+    // When / Then
+    assert p.check(mv(0, 0)) == .Some(.Occupied)
+}
+
+test "given a board with a group that has no liberty, when it is opened, then it is refused" {
+    // Given
+    let start = Start { rules: .Chinese, komi: Rules.Chinese.usual_komi(), board: Board.from_drawing(["OX", "X."]) }
+
+    // When
+    let refused = try { let _ = Position.open(start)?; Option<Point>.None } catch { NoLiberty { at } => .Some(at) }
+
+    // Then
+    assert refused == .Some(pt(0, 0))
+}

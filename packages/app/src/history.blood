@@ -1,0 +1,112 @@
+/// What the user has solved, and what comes next.
+namespace tengen.app
+
+/// The end of one try at a problem. Undecided tries leave none.
+@derive(Eq)
+pub struct Tried {
+    pub problem: str
+    /// Of the problem: old results say nothing about a changed one.
+    pub version: u64
+    pub level: tengen.core.Level
+    pub day: i64
+    pub solved: bool
+    /// Hints, or a look at an answer before the end.
+    pub helped: bool
+}
+
+pub fn Tried.clean(r: Tried) -> bool { r.solved && !r.helped }
+
+@derive(Copy, Eq, Show)
+pub enum Standing {
+    /// Never tried to the end.
+    New
+    /// Not solved without help on a later day than the last failure, and that was before today.
+    Due
+    /// The same, but today.
+    Later
+    Solved
+}
+
+pub fn standing(results: Vec<Tried>, p: tengen.core.Problem, today: i64) -> Standing {
+    let tried = false
+    let clean: Option<i64> = .None
+    let not_clean: Option<i64> = .None
+    for r in results {
+        if r.problem != p.id || r.version != p.version { continue }
+        tried = true
+        if r.clean() { clean = .Some(r.day) } else { not_clean = .Some(r.day) }
+    }
+    if !tried { return .New }
+    let .Some(failed) = not_clean else { return .Solved }
+    // Repeating on the same day what was just shown proves nothing yet.
+    if clean is .Some(solved) { if solved > failed { return .Solved } }
+    if failed < today { .Due } else { .Later }
+}
+
+/// How far the user is in one level.
+@derive(Copy, Eq, Show)
+pub struct Progress {
+    pub all: u64 = 0
+    pub solved: u64 = 0
+    pub due: u64 = 0
+    pub left: u64 = 0
+}
+
+pub fn progress(problems: Vec<tengen.core.Problem>, results: Vec<Tried>, level: tengen.core.Level, today: i64) -> Progress {
+    let out = Progress {}
+    for p in problems {
+        if p.level != level { continue }
+        out.all += 1
+        match standing(results, p, today) {
+            .Solved => out.solved += 1
+            .Due => out.due += 1
+            .New | .Later => out.left += 1
+        }
+    }
+    out
+}
+
+/// The most important number: of the problems failed at first and tried again on a later day, how many were then solved
+/// without help. Those never tried again are counted next to it.
+@derive(Copy, Eq, Show)
+pub struct Retention {
+    pub tried_again: u64 = 0
+    pub solved_later: u64 = 0
+    pub never_again: u64 = 0
+}
+
+pub fn retention(results: Vec<Tried>, level: tengen.core.Level) -> Retention {
+    let out = Retention {}
+    let seen: Vec<str> = []
+    for first in results {
+        if first.level != level { continue }
+        let name = "${first.problem}/${first.version}"
+        if seen.contains(name) { continue }
+        seen.push(name)
+        if first.solved { continue }
+        let later = false
+        let clean = false
+        for r in results {
+            if r.problem != first.problem || r.version != first.version || r.day <= first.day { continue }
+            later = true
+            if r.clean() { clean = true }
+        }
+        if !later { out.never_again += 1 } else { out.tried_again += 1 }
+        if clean { out.solved_later += 1 }
+    }
+    out
+}
+
+/// The problem to solve after this one: of the same level, first what is due, then what was never solved. Nothing when the
+/// level has no other.
+pub fn next_problem(problems: Vec<tengen.core.Problem>, results: Vec<Tried>, now: tengen.core.Problem, today: i64) -> Option<u64> {
+    let from: u64 = 0
+    for i in 0..problems.len() { if problems[i].id == now.id { from = i } }
+    for wanted in [Standing.Due, Standing.New, Standing.Later, Standing.Solved] {
+        for step in 1..problems.len() {
+            let i = (from + step) % problems.len()
+            if problems[i].level == now.level && standing(results, problems[i], today) == wanted { return .Some(i) }
+        }
+    }
+    .None
+}

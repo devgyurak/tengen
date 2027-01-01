@@ -1,0 +1,164 @@
+namespace tengen.app
+
+priv fn solving() -> State fails { tengen.core.BadProblem } {
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    s
+}
+
+test "given a problem, when the reviewed solution is played, then it is recorded as solved without help" {
+    // Given
+    let s = solving()?
+
+    // When
+    let after = s.act(.Click(at(1, 0)?))
+
+    // Then
+    assert s.results == [Tried { problem: "t1", version: 1, level: .Elementary, day: 100, solved: true, helped: false }]
+    assert after.any { r => r is .SaveResult(_) } && queries(after).is_empty()
+}
+
+test "given a problem, when a move outside the tree is played, then KataGo answers near the stones and nothing is recorded" {
+    // Given
+    let s = solving()?
+
+    // When
+    let asked = queries(s.act(.Click(at(6, 3)?)))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(1, 0)?]) })
+
+    // Then
+    assert s.results.is_empty() && s.solving[0].attempt.len() == 0
+    assert s.research[0].branch.len() == 2
+    assert asked[0].only.get()?.has(at(1, 0)?) && !asked[0].only.get()?.has(at(15, 15)?)
+}
+
+test "given free research in a problem, when KataGo would rather pass, then it is undecided, not failed" {
+    // Given
+    let s = solving()?
+    let asked = queries(s.act(.Click(at(6, 3)?)))
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([.Pass]) })
+
+    // Then
+    assert s.research[0].undecided && s.results.is_empty()
+}
+
+test "given an engine that does not answer in free research, when the time is over, then no failure is recorded" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(6, 3)?))
+
+    // When
+    let _ = s.hear(.Tick { at_ms: 1000 + ENGINE_LIMIT_MS, unix: 0, day: 100 })
+
+    // Then
+    assert s.results.is_empty() && s.notice == .Some(.EngineSlow) && s.research[0].branch.len() == 1
+}
+
+test "given a failed try, when the move is taken back and the problem is solved, then the failure stays the result of this try" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(0, 0)?))
+
+    // When
+    let _ = s.act(.TakeBack)
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // Then
+    assert s.solving[0].attempt.verdict() == .Some(.Solved)
+    assert s.results.len() == 1 && !s.results[0].solved
+}
+
+test "given a hint, when the problem is solved, then it is due again on the next day" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Hint)
+
+    // When
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // Then
+    assert s.results[0].solved && s.results[0].helped
+    assert standing(s.results, corner()?, 100) == .Later && standing(s.results, corner()?, 101) == .Due
+}
+
+test "given a try with hints, when the user starts over, then there are no hints and no moves" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Hint)
+    let _ = s.act(.Click(at(0, 0)?))
+
+    // When
+    let _ = s.act(.TryAgain)
+
+    // Then
+    assert s.solving[0].hints == 0 && s.length() == 0 && !s.solving[0].helped
+}
+
+test "given results of several days, when a level is summed up, then failures solved later and those never tried again are apart" {
+    // Given
+    let base = Tried { problem: "a", version: 1, level: .Elementary, day: 1, solved: false, helped: false }
+    let results: Vec<Tried> = [
+        base.clone(),
+        Tried { day: 1, solved: true, ..base.clone() },
+        Tried { day: 3, solved: true, ..base.clone() },
+        Tried { problem: "b", ..base.clone() },
+        Tried { problem: "c", ..base.clone() },
+        Tried { problem: "c", day: 2, solved: true, helped: true, ..base.clone() },
+        Tried { problem: "d", solved: true, ..base.clone() },
+        Tried { problem: "e", level: .Advanced, ..base.clone() },
+    ]
+
+    // When
+    let r = retention(results, .Elementary)
+
+    // Then
+    assert r == Retention { tried_again: 2, solved_later: 1, never_again: 1 }
+}
+
+test "given a result for an earlier version of a problem, when its standing is asked, then the problem is new" {
+    // Given
+    let old: Vec<Tried> = [Tried { problem: "t1", version: 0, level: .Elementary, day: 1, solved: true, helped: false }]
+
+    // When / Then
+    assert standing(old, corner()?, 5) == .New
+}
+
+test "given a move that was taken back, when the problem is solved, then it was solved with help" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(2, 0)?))
+    let _ = s.act(.TakeBack)
+
+    // When
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // Then
+    assert s.results.len() == 1 && s.results[0].solved && s.results[0].helped
+}
+
+test "given a failure, when the problem is solved on the same day, then it is still due on the next, and solved after that" {
+    // Given
+    let base = Tried { problem: "t1", version: 1, level: .Elementary, day: 1, solved: false, helped: false }
+    let same_day: Vec<Tried> = [base.clone(), Tried { solved: true, ..base.clone() }]
+    let next_day = same_day.clone()
+    next_day.push(Tried { solved: true, day: 2, ..base.clone() })
+
+    // When / Then
+    assert standing(same_day, corner()?, 1) == .Later && standing(same_day, corner()?, 2) == .Due
+    assert standing(next_day, corner()?, 2) == .Solved
+}
+
+test "given free research in a problem, when the user goes back to the fork and plays, then KataGo answers again" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(6, 3)?))
+    let _ = s.act(.BackToFork)
+
+    // When
+    let asked = queries(s.act(.Click(at(7, 3)?)))
+
+    // Then
+    assert asked.len() == 1
+}

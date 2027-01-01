@@ -1,0 +1,172 @@
+/// Counting a finished position by area (Chinese) or territory (Korean). Which stones are dead is for the players to say.
+namespace tengen.core
+
+/// What the players agreed on after both passed.
+@derive(Eq)
+pub struct Agreed {
+    pub dead: Points = Points {}
+    /// Empty points inside a seki. They count for nobody by Korean rules; by Chinese rules this has no effect.
+    pub seki: Points = Points {}
+}
+
+/// How a result came about, in the terms of the rules of the game.
+@derive(Copy, Eq, Show)
+pub enum Count {
+    /// Living stones and the points they surround. `handicap` is what White gets for the stones Black had in advance.
+    Area { black_stones: u64, black_points: u64, white_stones: u64, white_points: u64, handicap: u64, komi: Komi }
+    /// Territory and prisoners; a prisoner counts for the one who took it, a dead stone is a prisoner.
+    Territory { black_points: u64, black_prisoners: u64, white_points: u64, white_prisoners: u64, komi: Komi }
+}
+
+/// How far Black is ahead, in halves of a point. Negative when White is ahead.
+pub fn Count.lead(c: Count) -> i64 {
+    match c {
+        .Area { black_stones, black_points, white_stones, white_points, handicap, komi } => {
+            halves(black_stones + black_points) - halves(white_stones + white_points + handicap) - komi.halves
+        }
+        .Territory { black_points, black_prisoners, white_points, white_prisoners, komi } => {
+            halves(black_points + black_prisoners) - halves(white_points + white_prisoners) - komi.halves
+        }
+    }
+}
+
+priv fn halves(points: u64) -> i64 { (points * 2).to_i64() }
+
+/// How a game ended. An estimate of the engine is never one of these.
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    /// Won by so many halves of a point.
+    Points { winner: Color, halves: u64 }
+    Resigned { winner: Color }
+    /// The same number of points.
+    Draw
+    /// A cycle that nobody wants to leave, by Korean rules.
+    NoResult
+}
+
+pub fn Count.outcome(c: Count) -> Outcome {
+    let lead = c.lead()
+    if lead == 0 { return .Draw }
+    if lead > 0 { .Points { winner: .Black, halves: lead.to_u64() } } else { .Points { winner: .White, halves: (-lead).to_u64() } }
+}
+
+/// Counts the position by its own rules.
+pub fn Position.count(p: Position, agreed: Agreed) -> Count {
+    let board = p.board.clone()
+    let dead_black = take_off(mut board, .Black, agreed.dead)
+    let dead_white = take_off(mut board, .White, agreed.dead)
+    let black: u64 = 0
+    let white: u64 = 0
+    for r in board.regions() {
+        let counted = match p.rules {
+            .Chinese => r.points.len()
+            .Korean => {
+                let rest = r.points
+                rest.remove_all(agreed.seki)
+                rest.len()
+            }
+        }
+        if r.black && !r.white { black += counted }
+        if r.white && !r.black { white += counted }
+    }
+    match p.rules {
+        .Chinese => .Area {
+            black_stones: board.stones(.Black).len()
+            black_points: black
+            white_stones: board.stones(.White).len()
+            white_points: white
+            handicap: p.handicap
+            komi: p.komi
+        }
+        .Korean => .Territory {
+            black_points: black
+            black_prisoners: p.lost_white + dead_white
+            white_points: white
+            white_prisoners: p.lost_black + dead_black
+            komi: p.komi
+        }
+    }
+}
+
+priv fn take_off(mut b: Board, c: Color, dead: Points) -> u64 {
+    let n: u64 = 0
+    for p in b.stones(c).list() {
+        if dead.has(p) {
+            b.set(p, .None)
+            n += 1
+        }
+    }
+    n
+}
+
+/// The stones that are usually decided together with the one on `p`: every group of its colour that can be reached over
+/// empty points without crossing the other colour. It is a first guess: living stones can be among them.
+pub fn Board.cluster(b: Board, p: Point) -> Points {
+    let .Some(color) = b.at(p) else { return Points {} }
+    let out = Points {}
+    let seen = Points {}
+    let todo: Vec<Point> = [p]
+    seen.add(p)
+    while !todo.is_empty() {
+        let from = todo.pop() catch { NotFound => break }
+        if b.at(from) is .Some(_) { out.add(from) }
+        for next in from.neighbours() {
+            if seen.has(next) || b.at(next) == .Some(color.other()) { continue }
+            seen.add(next)
+            todo.push(next)
+        }
+    }
+    out
+}
+
+/// A first guess at the points inside a seki, which the players correct: the only eye, of one or two points, of stones
+/// that also touch a point nobody owns. Such stones live without two eyes, so neither side can move there.
+pub fn Board.likely_seki(b: Board, dead: Points) -> Points {
+    let board = b.clone()
+    let _ = take_off(mut board, .Black, dead)
+    let _ = take_off(mut board, .White, dead)
+    let out = Points {}
+    let done = Points {}
+    for ix in 0..POINTS {
+        let p = Point { ix }
+        if done.has(p) { continue }
+        if board.at(p) is .Some(color) {
+            let (stones, eyes, dame) = surroundings(board, p, color)
+            done.add_all(stones)
+            if eyes.len() == 1 && dame && eyes[0].len() <= 2 { out.add_all(eyes[0]) }
+        }
+    }
+    out
+}
+
+/// The stones connected with `p` through points that only their colour touches, these points by region, and whether the
+/// stones touch a point that both colours do.
+priv fn surroundings(b: Board, p: Point, color: Color) -> (Points, Vec<Points>, bool) {
+    let stones = Points {}
+    let eyes: Vec<Points> = []
+    let dame = false
+    let known = Points {}
+    let todo: Vec<Point> = [p]
+    while !todo.is_empty() {
+        let from = todo.pop() catch { NotFound => break }
+        if stones.has(from) { continue }
+        let .Some(g) = b.group(from) else { continue }
+        stones.add_all(g.stones)
+        for liberty in g.liberties.list() {
+            if known.has(liberty) { continue }
+            let .Some(r) = b.region(liberty) else { continue }
+            known.add_all(r.points)
+            if r.black && r.white {
+                dame = true
+                continue
+            }
+            for point in r.points.list() {
+                for next in point.neighbours() {
+                    if b.at(next) == .Some(color) && !stones.has(next) { todo.push(next) }
+                }
+            }
+            eyes.push(r.points)
+        }
+    }
+    (stones, eyes, dame)
+}

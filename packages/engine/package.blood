@@ -1,0 +1,10 @@
+/// KataGo as a child process that speaks JSON, one line for each question and answer.
+Package {
+    name: "tengen.engine"
+    caps: [.Fs, .Process]
+    deps: [
+        Dep { name: "tengen.app" },
+        Dep { name: "tengen.core" },
+    ]
+    test_caps: [.Clock, .Env, .Fs, .Process]
+}

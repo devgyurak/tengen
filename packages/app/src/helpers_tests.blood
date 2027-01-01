@@ -1,0 +1,56 @@
+/// Shared by the tests of the use cases.
+namespace tengen.app
+
+fn at(col: u64, row: u64) -> tengen.core.Point fails { NotFound } { tengen.core.Point.at(col, row).get()? }
+
+fn stone(col: u64, row: u64) -> tengen.core.Move fails { NotFound } { .Play(at(col, row)?) }
+
+/// An answer of KataGo with these moves as its line, the first of them the best.
+fn says(line: Vec<tengen.core.Move>) -> Analysis {
+    Analysis { candidates: [Candidate { play: line[0], lead: 12, visits: 100, line: line.clone() }], lead: 12, visits: 100, ownership: [] }
+}
+
+/// An empty app that has read its data, with the engine running.
+fn running() -> State fails { tengen.core.BadProblem } {
+    let s = State.new()
+    let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
+    let _ = s.hear(.Started(Stored { problems: [corner()?], results: [], games: [], settings: .None, system_language: .Some(.Korean) }))
+    let _ = s.hear(.EngineReady)
+    s
+}
+
+/// A game in which the user is Black, by Chinese rules.
+fn game() -> State fails { tengen.core.BadProblem } {
+    let s = running()?
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    s
+}
+
+/// Black lives in the corner with B19. A19 and C19 are reviewed mistakes.
+fn corner() -> tengen.core.Problem fails { tengen.core.BadProblem } {
+    let head = "TGID[t1]TGVE[1]TGSO[made for a test]TGPE[own work]TGLV[elementary]TGAC[unconditional]TGKE[ba]TGHE[en:a][zh:b][ko:c][ja:d]TGRV[machine]TGGO[live]TGTA[ab][bb]"
+    let stones = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+    let tree = "(;B[ba]TGRE[solved])(;B[aa];W[ba]TGRE[failed])(;B[ca];W[ba];B[aa];W[sa]TGRE[failed])"
+    tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$head$stones$tree)"))?
+}
+
+/// The analyses among these requests.
+fn queries(requests: Vec<Request>) -> Vec<Query> {
+    let out: Vec<Query> = []
+    for r in requests { if r is .Analyse(q) { out.push(q.clone()) } }
+    move out
+}
+
+fn stopped(requests: Vec<Request>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for r in requests { if r is .StopAnalysis { id } { out.push(id) } }
+    move out
+}
+
+fn questions(requests: Vec<Request>) -> Vec<Question> {
+    let out: Vec<Question> = []
+    for r in requests { if r is .Explain(q) { out.push(q.clone()) } }
+    move out
+}
+
+fn no_claims(sentence: str) -> Claims { Claims {} }

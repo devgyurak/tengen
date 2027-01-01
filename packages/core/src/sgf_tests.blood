@@ -1,0 +1,117 @@
+namespace tengen.core
+
+priv fn read(text: str) -> Sgf fails { BadSgf } { Sgf.read(std.bytes.of_str(text))? }
+
+priv fn why_not(bytes: Vec<u8>) -> Option<BadSgf> {
+    try { let _ = Sgf.read(bytes)?; .None } catch { e => .Some(e) }
+}
+
+test "given variations, unknown properties and escapes, when a record is read and written, then nothing is lost" {
+    // Given
+    let text = "(;GM[1]XX[a\\]b][c\\\\]C[line\\\nbreak: \\] end](;B[pd];W[dd]ZZ[])(;B[dp](;W[pp])(;W[pq]TR[aa][bb])))\n"
+
+    // When
+    let written = read(text)?.write().to_str()?
+
+    // Then
+    assert written == "(;GM[1]XX[a\\]b][c\\\\]C[line\\\nbreak: \\] end](;B[pd];W[dd]ZZ[])\n(;B[dp](;W[pp])\n(;W[pq]TR[aa][bb])\n)\n)\n"
+    assert read(written)?.write().to_str()? == written
+}
+
+test "given text with escapes, when it is put into a record and read again, then it is the same text" {
+    // Given
+    let sgf = Sgf.new()
+    let text = "a ] b \\ c : d"
+
+    // When
+    sgf.put(0, "C", [text.clone()])
+
+    // Then
+    assert Sgf.read(sgf.write())?.text(0, "C") == .Some(text)
+}
+
+test "given a record in Shift_JIS, when a character ends with the byte of a bracket, then it does not end the value" {
+    // Given: 0x83 0x5D is one character, and its second byte is `]`.
+    let bytes = std.bytes.of_str("(;CA[Shift_JIS]C[")
+    bytes.push(0x83)
+    bytes.push(0x5D)
+    bytes.append_copy(std.bytes.of_str("]B[pd])"))
+
+    // When
+    let sgf = Sgf.read(bytes)?
+
+    // Then
+    assert sgf.text(0, "B") == .Some("pd")
+    assert sgf.raw(0, "C") == .Some([[0x83, 0x5D]])
+}
+
+test "given broken records, when they are read, then the error says what is wrong" {
+    // Given
+    let nothing = std.bytes.of_str("hello")
+    let cut = std.bytes.of_str("(;GM[1];B[pd]")
+    let open = std.bytes.of_str("(;GM[1")
+    let stray = std.bytes.of_str("(;GM[1]])")
+    let bare = std.bytes.of_str("(;GM;B[aa])")
+
+    // When / Then
+    assert why_not(nothing) == .Some(.NotSgf)
+    assert why_not(cut) == .Some(.CutOff)
+    assert why_not(open) == .Some(.CutOff)
+    assert why_not(stray) == .Some(.Unexpected { at: 7 })
+    assert why_not(bare) == .Some(.Unexpected { at: 4 })
+}
+
+test "given a rectangle of points, when it is read, then it holds all of them" {
+    // Given
+    let sgf = read("(;AB[aa:bc][ss]AW[ba:aa])")?
+
+    // When / Then
+    assert sgf.points(0, "AB").get()?.len() == 7
+    assert sgf.points(0, "AW") is .None
+}
+
+test "given a tree of ten thousand moves, when it is read and written, then it is the same" {
+    // Given
+    let text = "(;GM[1]${std.text.repeat(";B[aa];W[bb]", 5000)})\n"
+
+    // When
+    let sgf = read(text)?
+
+    // Then
+    assert sgf.len() == 10_001
+    assert sgf.write().to_str()? == text
+}
+
+test "given a property that a node has twice, when its points are read, then all of them count" {
+    // Given
+    let sgf = read("(;AB[aa]AB[cc];W[dd])")?
+
+    // When / Then
+    assert sgf.points(0, "AB").get()?.len() == 2
+    assert sgf.write().to_str()? == "(;AB[aa]AB[cc];W[dd])\n"
+}
+
+test "given Shift_JIS with half-width letters, when the last byte stands before a bracket, then the value ends there" {
+    // Given
+    let bytes = std.bytes.of_str("(;CA[Shift_JIS]PB[")
+    bytes.push(0xB1)
+    bytes.append_copy(std.bytes.of_str("]PW[x])"))
+
+    // When
+    let sgf = Sgf.read(bytes)?
+
+    // Then
+    assert sgf.raw(0, "PB") == .Some([[0xB1]]) && sgf.text(0, "PW") == .Some("x")
+}
+
+test "given names of properties with digits and small letters, when a record is read and written, then they are found and stay as they were" {
+    // Given
+    let text = "(;GaMe[1]K2[x];Black[pd])\n"
+
+    // When
+    let sgf = read(text)?
+
+    // Then
+    assert sgf.text(1, "B") == .Some("pd") && sgf.text(0, "K2") == .Some("x")
+    assert sgf.write().to_str()? == text
+}

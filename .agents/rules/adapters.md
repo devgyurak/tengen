@@ -8,7 +8,7 @@ paths:
 
 # Adapters
 
-An adapter implements a service of `packages/app/` and translates. It decides nothing about Go or learning.
+An adapter carries out requests of `packages/app/` and brings back events. It decides nothing about Go or learning.
 
 ## KataGo (`engine`)
 

@@ -1,0 +1,16 @@
+/// Shared by the tests of the core.
+namespace tengen.core
+
+/// The point in column and row from the top left, both from 0.
+fn pt(col: u64, row: u64) -> Point { Point { ix: row * SIZE + col } }
+
+fn mv(col: u64, row: u64) -> Move { .Play(pt(col, row)) }
+
+/// A position from a drawing of the top left corner.
+fn on(rows: Vec<str>, turn: Color, rules: Rules) -> Position fails { NoLiberty } {
+    Position.open(Start { rules, komi: rules.usual_komi(), board: Board.from_drawing(rows), turn })?
+}
+
+fn play_all(mut p: Position, moves: Vec<Move>) fails { Illegal } {
+    for m in moves { let _ = p.play(m)? }
+}

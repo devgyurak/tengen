@@ -1,0 +1,176 @@
+namespace tengen.core
+
+/// A finished position in which Black owns the left side and White the right, with a border on column 9. `rows` replaces
+/// the top left corner, `right` what comes after column 10 in the first rows.
+priv fn finished(rows: Vec<str>, rules: Rules, moves: Vec<Move>) -> Position fails { NoLiberty, Illegal } {
+    let board = Board.from_drawing(rows)
+    for row in 0..SIZE {
+        board.set(pt(9, row), .Some(.Black))
+        board.set(pt(10, row), .Some(.White))
+    }
+    let p = Position.open(Start { rules, komi: rules.usual_komi(), board })?
+    play_all(mut p, moves)?
+    p
+}
+
+test "given a divided board without prisoners, when it is counted, then both rules give Black the larger side" {
+    // Given
+    let chinese = finished([], .Chinese, [])?
+    let korean = finished([], .Korean, [])?
+
+    // When
+    let area = chinese.count(Agreed {})
+    let territory = korean.count(Agreed {})
+
+    // Then: Black has 9 columns and the border, White 8 and the border.
+    assert area == .Area { black_stones: 19, black_points: 171, white_stones: 19, white_points: 152, handicap: 0, komi: Komi { halves: 15 } }
+    assert territory == .Territory { black_points: 171, black_prisoners: 0, white_points: 152, white_prisoners: 0, komi: Komi { halves: 13 } }
+    assert area.outcome() == .Points { winner: .Black, halves: 23 }
+    assert territory.outcome() == .Points { winner: .Black, halves: 25 }
+}
+
+test "given a dead stone in the territory of Black, when it is counted, then it is one point by area and two by territory" {
+    // Given
+    let rows: Vec<str> = ["", "", "..O"]
+    let agreed = Agreed { dead: Points.of([pt(2, 2)]) }
+
+    // When
+    let area = finished(rows, .Chinese, [])?.count(agreed)
+    let territory = finished(rows, .Korean, [])?.count(agreed)
+
+    // Then: the same lead by area as without the stone, one more by territory.
+    assert area.lead() == 23
+    assert territory.lead() == 27
+    assert territory is .Territory { black_points: 171, black_prisoners: 1, .. }
+}
+
+test "given a stone that is not marked as dead, when it is counted, then it takes the territory around it" {
+    // Given
+    let p = finished(["", "", "..O"], .Korean, [])?
+
+    // When
+    let count = p.count(Agreed {})
+
+    // Then
+    assert count is .Territory { black_points: 0, black_prisoners: 0, .. }
+}
+
+test "given an extra move of Black inside its own territory while White passes, when it is counted, then it costs a point only by Korean rules" {
+    // Given
+    let moves: Vec<Move> = [mv(3, 3), .Pass]
+
+    // When
+    let area = finished([], .Chinese, moves)?.count(Agreed {})
+    let territory = finished([], .Korean, moves)?.count(Agreed {})
+
+    // Then
+    assert area.lead() == 23
+    assert territory.lead() == 23
+}
+
+test "given stones captured during the game, when it is counted, then they count for the one who took them only by Korean rules" {
+    // Given: White has a stone in the corner and Black takes it.
+    let rows: Vec<str> = ["OX"]
+    let moves: Vec<Move> = [mv(0, 1), .Pass]
+
+    // When
+    let area = finished(rows, .Chinese, moves)?.count(Agreed {})
+    let territory = finished(rows, .Korean, moves)?.count(Agreed {})
+
+    // Then: two black stones stand in the territory, and there is one prisoner.
+    assert area.lead() == 23
+    assert territory is .Territory { black_points: 169, black_prisoners: 1, .. }
+}
+
+/// A black group with one eye inside a white group with one eye. They share the liberty A17, and whoever fills it is taken.
+priv fn seki() -> Vec<str> {
+    [
+        ".XO.OX",
+        "XXOOOX",
+        ".OOXXX",
+        "OOXX..",
+        "XXX...",
+    ]
+}
+
+test "given a seki with an eye on each side, when a guess is made, then it is exactly the two eyes" {
+    // Given
+    let board = finished(seki(), .Korean, [])?.board()
+
+    // When
+    let guess = board.likely_seki(Points {})
+
+    // Then
+    assert guess == Points.of([pt(0, 0), pt(3, 0)])
+}
+
+test "given a seki with an eye on each side, when it is counted, then the eyes are points only by Chinese rules" {
+    // Given
+    let agreed = Agreed { seki: Points.of([pt(0, 0), pt(3, 0)]) }
+
+    // When
+    let area = finished(seki(), .Chinese, [])?.count(agreed)
+    let territory = finished(seki(), .Korean, [])?.count(agreed)
+
+    // Then
+    assert area is .Area { black_stones: 32, black_points: 147, white_stones: 28, white_points: 153, .. }
+    assert territory is .Territory { black_points: 146, white_points: 152, black_prisoners: 0, white_prisoners: 0, .. }
+}
+
+test "given points that the players agree are inside a seki, when it is counted, then Korean rules leave them out" {
+    // Given
+    let agreed = Agreed { seki: Points.of([pt(0, 0), pt(1, 0)]) }
+
+    // When
+    let area = finished([], .Chinese, [])?.count(agreed)
+    let territory = finished([], .Korean, [])?.count(agreed)
+
+    // Then
+    assert area.lead() == 23
+    assert territory is .Territory { black_points: 169, .. }
+}
+
+test "given a region that both colours touch, when it is counted, then it belongs to nobody" {
+    // Given
+    let p = finished([], .Chinese, [])?
+    let board = p.board()
+    board.set(pt(9, 0), .None)
+    let open = Position.open(Start { rules: .Chinese, komi: Komi { halves: 15 }, board })?
+
+    // When
+    let count = open.count(Agreed {})
+
+    // Then: White closes the gap on one side, so the region of Black touches both.
+    assert count is .Area { black_points: 0, white_points: 152, .. }
+}
+
+test "given a handicap game by Chinese rules, when it is counted, then White gets a point for each handicap stone" {
+    // Given
+    let rules = Rules.Chinese
+    let start = Start { rules, komi: Komi { halves: 0 }, board: Board.from_drawing(["X"]), turn: .White, handicap: 2 }
+
+    // When
+    let count = Position.open(start)?.count(Agreed {})
+
+    // Then
+    assert count.lead() == 2 * 361 - 4
+}
+
+test "given the same number of points on both sides, when the komi is whole, then it is a draw" {
+    // Given
+    let count = Count.Territory { black_points: 50, black_prisoners: 2, white_points: 46, white_prisoners: 0, komi: Komi { halves: 12 } }
+
+    // When / Then
+    assert count.outcome() == .Draw
+}
+
+test "given dead stones of one colour in one place, when one is chosen, then the others around it are chosen too" {
+    // Given
+    let board = finished(["O.O", "", "O"], .Korean, [])?.board()
+
+    // When
+    let chosen = board.cluster(pt(0, 0))
+
+    // Then
+    assert chosen == Points.of([pt(0, 0), pt(2, 0), pt(0, 2)])
+}

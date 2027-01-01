@@ -1,0 +1,512 @@
+namespace tengen.app
+
+test "given a question of the engine that was taken back, when its late answer arrives, then the board stays" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let after = s.act(.TakeBack)
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(15, 15)?]) })
+
+    // Then
+    assert stopped(after) == [first[0].id]
+    assert s.playing[0].record.len() == 0
+}
+
+test "given the same move played again after taking it back, when the answer to the first one arrives, then it is dropped, and the second counts" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.act(.TakeBack)
+    let second = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(1, 1)?]) })
+    let after_first = s.playing[0].record.len()
+    let _ = s.hear(.Analysed { id: second[0].id, analysis: says([stone(15, 15)?]) })
+
+    // Then
+    assert after_first == 1
+    assert s.playing[0].record.last().at(at(15, 15)?) == .Some(.White)
+}
+
+test "given an answer that comes twice, when the second arrives, then it is not played" {
+    // Given
+    let s = game()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(15, 15)?]) })
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(16, 16)?]) })
+
+    // Then
+    assert s.playing[0].record.len() == 2
+}
+
+test "given a game in which the engine is to move, when a problem is opened, then its answer does not reach the problem" {
+    // Given
+    let s = game()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let after = s.act(.OpenProblem { id: "t1" })
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(15, 15)?]) })
+
+    // Then
+    assert stopped(after) == [asked[0].id]
+    assert s.table == .Problem && s.length() == 0
+}
+
+test "given an engine that does not answer, when the time is over, then the question is stopped, the board stays, and the user can ask again" {
+    // Given
+    let s = game()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let late = s.hear(.Tick { at_ms: 1000 + ENGINE_LIMIT_MS, unix: 1_800_000_060, day: 100 })
+    let notice = s.notice
+    let again = queries(s.act(.RetryEngine))
+
+    // Then
+    assert stopped(late) == [asked[0].id] && queries(late).is_empty()
+    assert notice == .Some(.EngineSlow)
+    assert s.playing[0].record.len() == 1
+    assert again.len() == 1 && again[0].id != asked[0].id
+}
+
+test "given an engine that dies while it thinks, when it runs again, then it is asked about the current moves" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+
+    // When
+    let after = s.hear(.EngineStopped(.Died))
+    let asked = queries(s.hear(.EngineReady))
+
+    // Then
+    assert after.any { r => r is .StartEngine }
+    assert asked.len() == 1 && asked[0].turns.len() == 1
+}
+
+test "given an engine that dies again and again, when it has been started three times, then the user is asked" {
+    // Given
+    let s = game()?
+    let _ = s.hear(.EngineStopped(.Died))
+    let _ = s.hear(.EngineStopped(.Died))
+    let _ = s.hear(.EngineStopped(.Died))
+
+    // When
+    let after = s.hear(.EngineStopped(.Died))
+
+    // Then
+    assert !after.any { r => r is .StartEngine }
+    assert s.notice == .Some(.Engine(.Died))
+}
+
+test "given an engine whose best move is illegal, when it answers, then the next legal one is played, and without one nothing" {
+    // Given
+    let s = game()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+    let answer = says([stone(3, 3)?])
+    answer.candidates.push(Candidate { play: stone(4, 4)?, lead: 0, visits: 1, line: [] })
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: answer })
+    let second = queries(s.act(.Click(at(5, 5)?)))
+    let _ = s.hear(.Analysed { id: second[0].id, analysis: says([stone(5, 5)?]) })
+
+    // Then
+    assert s.playing[0].record.last().at(at(4, 4)?) == .Some(.White)
+    assert s.playing[0].record.len() == 3 && s.notice == .Some(.EngineConfused)
+}
+
+test "given a new game, when the user plays, then the engine is asked with rules, komi, all moves, and the game is saved" {
+    // Given
+    let s = running()?
+    let _ = s.act(.NewGame { me: .Black, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+
+    // When
+    let after = s.act(.Click(at(3, 3)?))
+
+    // Then
+    let asked = queries(after)
+    assert asked.len() == 1 && asked[0].only is .None
+    assert asked[0].start.rules == .Korean && asked[0].start.komi == tengen.core.Komi { halves: 13 }
+    assert asked[0].turns == [tengen.core.Turn { color: .Black, play: stone(3, 3)? }]
+    assert after.any { r => r is .SaveGame(_) }
+}
+
+test "given a game in which the user is White, when it begins, then the engine moves first" {
+    // Given
+    let s = running()?
+
+    // When
+    let asked = queries(s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } }))
+
+    // Then
+    assert asked.len() == 1 && asked[0].turns.is_empty()
+}
+
+test "given the turn of the engine, when the user clicks, then nothing is played for it" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+
+    // When
+    let _ = s.act(.Click(at(4, 4)?))
+
+    // Then
+    assert s.playing[0].record.len() == 1
+}
+
+test "given a game with research open, when moves are played there, then the main line and its turn stay, and the engine waits with its move" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let opened = s.act(.PlayItOut)
+    let _ = s.act(.Click(at(10, 10)?))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(15, 15)?]) })
+    let back = queries(s.act(.BackToMainLine))
+
+    // Then
+    assert stopped(opened) == [first[0].id]
+    assert s.playing[0].record.len() == 1 && s.playing[0].record.last().turn() == .White
+    assert back.len() == 1 && back[0].turns.len() == 1
+}
+
+test "given research, when its answer arrives after another branch was opened, then it is dropped" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(15, 15)?]) })
+    let _ = s.act(.PlayItOut)
+    let asked = queries(s.act(.Click(at(5, 5)?)))
+
+    // When
+    let _ = s.act(.BackToMainLine)
+    let _ = s.act(.PlayItOut)
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(6, 6)?]) })
+
+    // Then
+    assert s.research[0].branch.len() == 0
+}
+
+test "given an earlier position on the board, when the user plays there, then it is research, not a change of the game" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(15, 15)?]) })
+    let _ = s.act(.Show { ply: 0 })
+
+    // When
+    let _ = s.act(.Click(at(9, 9)?))
+
+    // Then
+    assert s.playing[0].record.len() == 2
+    assert s.research.len() == 1 && s.research[0].branch.fork() == 0
+}
+
+test "given two passes, when the user agrees with the dead stones that the engine proposes, then the game is counted and has a result" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Pass)
+    let asked = queries(s.hear(.Tick { at_ms: 1001, unix: 1_800_000_000, day: 100 }))
+    let reply = s.waiting[0].id
+    let counting = queries(s.hear(.Analysed { id: reply, analysis: says([.Pass]) }))
+    let ownership = Analysis { candidates: [], lead: 0, visits: 10, ownership: std.Vec.filled<i64>(361, 0) }
+    let _ = s.hear(.Analysed { id: counting[0].id, analysis: ownership })
+
+    // When
+    let _ = s.act(.AgreeOnCount)
+
+    // Then
+    assert asked.is_empty() && counting[0].ownership
+    assert s.playing[0].phase == .Over
+    assert s.playing[0].outcome == .Some(.Points { winner: .White, halves: 15 })
+    assert s.playing[0].record.result() == s.playing[0].outcome
+}
+
+test "given stones that the user marked while the engine was counting, when its proposal arrives, then the marks of the user stay and the difference is known" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([.Pass]) })
+    let _ = s.act(.Pass)
+    let counting = s.waiting[0].id
+    let _ = s.act(.Click(at(3, 3)?))
+
+    // When
+    let _ = s.hear(.Analysed { id: counting, analysis: Analysis { candidates: [], lead: 0, visits: 10, ownership: std.Vec.filled<i64>(361, 90) } })
+
+    // Then
+    assert s.playing[0].agreed.dead.has(at(3, 3)?)
+    assert s.playing[0].differs()
+}
+
+test "given two passes of which the last was the user's, when they do not agree, then play goes on with the user to move" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([.Pass]) })
+    let _ = s.act(.Pass)
+
+    // When
+    let _ = s.act(.PlayOn)
+
+    // Then
+    assert s.playing[0].phase == .Turns && s.my_turn()
+    assert s.playing[0].record.len() == 2
+}
+
+test "given no engine, when both have passed, then the game can still be counted" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Pass)
+    let _ = s.hear(.Analysed { id: s.waiting[0].id, analysis: says([.Pass]) })
+    let _ = s.hear(.EngineStopped(.Missing))
+
+    // When
+    let _ = s.act(.AgreeOnCount)
+
+    // Then
+    assert s.playing[0].outcome is .Some(_)
+}
+
+test "given a game, when the user resigns, then the other side has won and the record says so" {
+    // Given
+    let s = game()?
+
+    // When
+    let _ = s.act(.Resign)
+
+    // Then
+    assert s.playing[0].record.sgf().text(0, "RE") == .Some("W+R")
+    assert s.playing[0].phase == .Over && !s.my_turn()
+}
+
+test "given a saved game, when it is opened in the next session, then stones, turn, rules and colour are the same" {
+    // Given
+    let s = game()?
+    let after = s.act(.Click(at(3, 3)?))
+    let sgf = s.playing[0].record.sgf().write()
+    let id = s.playing[0].id
+    let next = running()?
+    next.games = s.games.clone()
+
+    // When
+    let _ = next.act(.Continue)
+    let asked = queries(next.hear(.GameOpened { id, sgf }))
+
+    // Then
+    assert !after.is_empty()
+    assert next.playing[0].record.last().board() == s.playing[0].record.last().board()
+    assert next.playing[0].me == .Some(.Black) && asked.len() == 1
+}
+
+test "given a game that is being opened, when another one was started meanwhile, then it does not replace it" {
+    // Given
+    let s = game()?
+    let _ = s.act(.OpenGame { id: 5 })
+    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+
+    // When
+    let _ = s.hear(.GameOpened { id: 5, sgf: std.bytes.of_str("(;GM[1];B[aa])") })
+
+    // Then
+    assert s.playing[0].me == .Some(.White) && s.playing[0].record.len() == 0
+}
+
+test "given a record without rules, when it is opened, then the user is asked, and the choice is used" {
+    // Given
+    let s = running()?
+    let _ = s.hear(.FileOpened { sgf: std.bytes.of_str("(;GM[1]KM[6.5];B[pd];W[dd])") })
+    let asked = s.importing is .Some(_)
+
+    // When
+    let _ = s.act(.ChooseConditions { rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+
+    // Then
+    assert asked && s.importing is .None
+    assert s.playing[0].phase == .Review && s.playing[0].me is .None
+    assert s.playing[0].record.at(0).rules() == .Korean
+}
+
+test "given a record from elsewhere, when the user plays on it, then its main line stays" {
+    // Given
+    let s = running()?
+    let _ = s.hear(.FileOpened { sgf: std.bytes.of_str("(;RU[Chinese]KM[7.5];B[pd];W[dd])") })
+    let _ = s.act(.Show { ply: 2 })
+
+    // When
+    let _ = s.act(.Click(at(9, 9)?))
+
+    // Then
+    assert s.playing[0].record.len() == 2 && s.research[0].branch.len() == 1
+}
+
+test "given a file that is no record, when it is opened, then there is a reason and the table stays" {
+    // Given
+    let s = game()?
+
+    // When
+    let _ = s.hear(.FileOpened { sgf: std.bytes.of_str("hello") })
+
+    // Then
+    assert s.notice == .Some(.BadRecord(.Sgf(.NotSgf))) && s.table == .Game
+}
+
+/// A game against KataGo on this drawing, after both have passed.
+priv fn counting(rows: Vec<str>, rules: tengen.core.Rules) -> State fails { tengen.core.BadProblem, tengen.core.BadRecord } {
+    let s = running()?
+    let _ = s.act(.NewGame { me: .Black, rules, komi: tengen.core.Komi { halves: 0 } })
+    let sgf = tengen.core.Sgf.new()
+    let board = tengen.core.Board.from_drawing(rows)
+    let black: Vec<str> = []
+    for p in board.stones(.Black).list() { black.push(p.sgf()) }
+    let white: Vec<str> = []
+    for p in board.stones(.White).list() { white.push(p.sgf()) }
+    sgf.put(0, "AB", black)
+    sgf.put(0, "AW", white)
+    sgf.put(0, "PL", ["B"])
+    s.playing[0].record = tengen.core.Record.open(move sgf, rules, tengen.core.Komi { halves: 0 })?
+    let _ = s.act(.Pass)
+    let _ = s.hear(.Analysed { id: s.waiting[0].id, analysis: says([.Pass]) })
+    s
+}
+
+test "given a dead stone beside an open border, when it is marked, then the living stones with it can be given back" {
+    // Given
+    let s = counting(["O.X......", "..X......", "X........", "....OO..."], .Chinese)?
+
+    // When
+    let _ = s.act(.Click(at(0, 0)?))
+    let _ = s.act(.Click(at(4, 3)?))
+
+    // Then
+    assert s.playing[0].agreed.dead.has(at(0, 0)?) && !s.playing[0].agreed.dead.has(at(4, 3)?)
+}
+
+test "given a guess at a seki that is none once a stone is dead, when the stone is marked, then the points count" {
+    // Given
+    let s = counting([".X...", "XX...", ".....", "...O."], .Korean)?
+    let guessed = s.playing[0].agreed.seki.has(at(0, 0)?)
+
+    // When
+    let _ = s.act(.Click(at(3, 3)?))
+    let _ = s.act(.AgreeOnCount)
+
+    // Then
+    assert guessed && !s.playing[0].agreed.seki.has(at(0, 0)?)
+    // 361 points without three stones of Black, and one prisoner.
+    assert s.playing[0].outcome == .Some(.Points { winner: .Black, halves: 2 * 359 })
+}
+
+test "given points of a seki that the user marked, when the proposal of the engine arrives, then they stay marked" {
+    // Given
+    let s = counting([".XO.X", "XX.XX", "XXXXX"], .Korean)?
+    let asked = s.waiting[0].id
+    let _ = s.act(.Click(at(9, 9)?))
+    let marked = s.playing[0].agreed.seki.has(at(9, 9)?)
+
+    // When
+    let _ = s.hear(.Analysed { id: asked, analysis: Analysis { candidates: [], lead: 0, visits: 1, ownership: std.Vec.filled<i64>(361, 0) } })
+
+    // Then
+    assert marked && s.playing[0].agreed.seki.has(at(9, 9)?)
+}
+
+test "given a chain that the engine gives to both sides in parts, when it proposes dead stones, then the whole chain is one or the other" {
+    // Given
+    let s = counting(["OO", "XX"], .Chinese)?
+    let ownership = std.Vec.filled<i64>(361, 0)
+    ownership[0] = 52
+    ownership[1] = 49
+
+    // When
+    let _ = s.hear(.Analysed { id: s.waiting[0].id, analysis: Analysis { candidates: [], lead: 0, visits: 1, ownership } })
+
+    // Then
+    assert s.playing[0].agreed.dead.has(at(0, 0)?) == s.playing[0].agreed.dead.has(at(1, 0)?)
+}
+
+test "given a count without ownership, when it arrives, then it is not asked again by itself" {
+    // Given
+    let s = counting(["OO", "XX"], .Chinese)?
+
+    // When
+    let after = queries(s.hear(.Analysed { id: s.waiting[0].id, analysis: says([.Pass]) }))
+
+    // Then
+    assert after.is_empty() && s.engine_gave_up()
+}
+
+test "given research while counting, when play goes on, then the branch is gone" {
+    // Given
+    let s = counting(["OO", "XX"], .Chinese)?
+    let _ = s.act(.PlayItOut)
+
+    // When
+    let _ = s.act(.PlayOn)
+
+    // Then
+    assert s.research.is_empty() && s.my_turn()
+}
+
+test "given an earlier position on the board, when the user passes or marks, then the last position is shown first and nothing else happens" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(15, 15)?]) })
+    let _ = s.act(.Show { ply: 0 })
+
+    // When
+    let _ = s.act(.Pass)
+
+    // Then
+    assert s.playing[0].record.len() == 2 && s.view() == 2
+}
+
+test "given a record in which Black plays twice, when the engine is asked after the first move, then it gets a position with Black to play" {
+    // Given
+    let s = running()?
+    let _ = s.hear(.FileOpened { sgf: std.bytes.of_str("(;RU[Chinese]KM[0.5];B[pd];B[dp];W[qq])") })
+    let _ = s.act(.Show { ply: 1 })
+
+    // When
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+
+    // Then
+    assert asked[0].turns.is_empty() && asked[0].start.turn == .Black
+    assert asked[0].start.board.at(at(15, 3)?) == .Some(.Black)
+}
+
+test "given an engine that misses two answers in a row, when the user tries again, then another one is started" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+    let _ = s.hear(.Tick { at_ms: 100_000, unix: 0, day: 100 })
+    let _ = s.act(.RetryEngine)
+    let _ = s.hear(.Tick { at_ms: 200_000, unix: 0, day: 100 })
+
+    // When
+    let after = s.act(.RetryEngine)
+
+    // Then
+    assert after.any { r => r is .StartEngine } && s.engine == .Starting
+}
+
+test "given a game that is being opened, when it is deleted, then it does not appear" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenGame { id: 5 })
+
+    // When
+    let _ = s.act(.DeleteGame { id: 5 })
+    let _ = s.hear(.GameOpened { id: 5, sgf: std.bytes.of_str("(;B[aa])") })
+
+    // Then
+    assert s.table == .Empty
+}

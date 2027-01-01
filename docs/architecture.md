@@ -1,6 +1,6 @@
 # Architecture
 
-Tengen is a native desktop app in Blood. This page says which part may use what, and which promises hold across parts. There is no product code yet: the packages below are the plan that the [architecture guard](#the-guard) enforces from the first file on. What the app does is in the [spec](spec.md).
+Tengen is a native desktop app in Blood. This page says which part may use what, and which promises hold across parts. The [architecture guard](#the-guard) enforces the table below. What the app does is in the [spec](spec.md).
 
 ## Packages
 
@@ -9,21 +9,21 @@ One workspace member per row. A folder appears with its first file.
 | Folder | Package | Layer | Capabilities at most | Packages of Blood | Content |
 | --- | --- | --- | --- | --- | --- |
 | `packages/core/` | `tengen.core` | core | - | - | Go rules, board, captures, ko, scoring, move tree, SGF, problems with their difficulty, grading |
-| `packages/app/` | `tengen.app` | app | - | - | Use cases: solve a problem, play a game, research branch, ask a question. Declares the services that adapters implement |
+| `packages/app/` | `tengen.app` | app | - | - | Use cases: solve a problem, play a game, research branch, ask a question. Takes actions and events, returns requests for the adapters |
 | `packages/engine/` | `tengen.engine` | adapter | `Clock`, `Env`, `Fs`, `Process` | - | KataGo as a child process, JSON over standard input and output |
 | `packages/coach/` | `tengen.coach` | adapter | `Clock`, `Fs`, `Net`, `Process`, `Random`, `Scheduler` | `http` | The LLM API |
 | `packages/store/` | `tengen.store` | adapter | `Clock`, `Env`, `Fs`, `Random`, `Stdio` | `sql`, `sql.sqlite` | Games and solving history in SQLite, problem files, API keys in the key store of the system |
 | `packages/gui/` | `tengen.gui` | adapter | `Clock`, `Env`, `Fs`, `Process`, `Scheduler`, `Stdio` | `ui`, `ui.app`, `ui.tokens` | Windows, board, study panel |
 | `packages/tengen/` | `tengen` | bin | `Clock`, `Env`, `Fs`, `Net`, `Process`, `Random`, `Scheduler`, `Stdio` | `ui`, `ui.app` | `main`: provides the adapters to the use cases |
 
-Problem data is in `content/`, not in a package. It gets its format together with the first problem.
+Problem data is in `content/`, not in a package.
 
 ### Layers
 
 `core` ← `app` ← `adapter` ← `bin`. A layer uses itself and what is left of it. Two exceptions make it stricter:
 
 - Adapters do not know each other. The screen asks a use case, never KataGo or the LLM.
-- `core` and `app`, their tests included, do not touch the host: no files, processes, network or environment. `app` may ask for `std.sys.Clock` and `std.sys.Random`, which tests can fix; not for `std.perf`, which reads the real clock, or `std.tasks`. Everything else is a service that `app` declares and an adapter implements.
+- `core` and `app`, their tests included, do not touch the host: no files, processes, network or environment. `app` may ask for `std.sys.Clock` and `std.sys.Random`, which tests can fix; not for `std.perf`, which reads the real clock, or `std.tasks`. Everything else is a request that `app` returns as a value, and an event that comes back.
 
 ### The guard
 
@@ -49,9 +49,51 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 - **No verdict without a result.** A timeout, a stopped engine or an unclear local result leaves the board as it is and records no failure.
 - **Engine and core use the same rules.** Every query names rules and komi explicitly. Numbers keep their perspective (black or white) and are shown as estimates.
 
+## The core
+
+| File in `packages/core/src/` | What it knows |
+| --- | --- |
+| `point`, `board` | Points, groups, liberties, captures. The board is always 19×19 |
+| `position` | What may be played: turn, ko, repetition, by the rules of the game. It keeps all earlier positions for that |
+| `score` | Counting by area and territory. Dead stones and points inside a seki come from the players; `likely_seki` only guesses |
+| `sgf` | The file as it is, in bytes. Nothing it does not understand is lost. A file in Shift_JIS, GBK or Big5 must name its encoding, because their second bytes can look like a bracket. Of a file with several games only the first is read |
+| `line` | `MainLine` and `Branch` are two types, so code for explanations cannot change a game. `PositionId` names a position in a request and its answer |
+| `record` | A game: an SGF with rules, komi, moves, result and bookmarks. Rules that it does not name are for the user to choose |
+| `problem` | A problem, its reviewed tree, and attempts at it. A move outside the tree gets no verdict |
+
+## The use cases
+
+`State` holds everything the app knows. It changes only by `act` (what the user does) and `hear` (what an adapter reports), and both return requests. Time is an event too, `Tick`, so tests decide how late it is.
+
+| File in `packages/app/src/` | What it holds |
+| --- | --- |
+| `messages` | Actions, events, requests |
+| `state` | The state, and the position on the board: a problem or a game, with at most one research branch on top |
+| `update` | The use cases |
+| `study` | A question with its evidence, and the check of an explanation |
+| `history` | Results of problems: what is due again, and the number that shows learning |
+
+- **What KataGo calculates is derived, not commanded.** After every change `reconcile` lists what the state needs: the next move of the game, an estimate of dead stones, an answer in the branch, evidence for a question. Requests that are no longer needed are stopped, missing ones are sent. An answer counts only while its request is waiting, so late and double ones fall away in one place.
+- **The game waits** while a branch is open or a question is being calculated.
+- **A question is fixed to its position** when it is asked. Evidence comes from the reviewed tree when it knows the move, without KataGo; otherwise from two analyses with the same search, of the position and of the position after the move.
+- **In a problem that is open nothing is given away.** A question without a point asks for one instead of showing the best move, and the best alternative is not calculated.
+- **Explanations name moves by marker.** The LLM writes `{A2}` for the second move of variation A; `checked_text` puts in the point. A sentence is left out when it has any other number, in digits or in words, an unknown marker, or a technique such as a ladder that `techniques_in` did not find in the evidence. Recognizing words needs the language, so the screen passes a function for it from `packages/gui/src/text/`.
+- **The engine is started again by itself** up to three times without an answer in between; then the user decides. When two answers in a row did not come in time, "try again" starts another one.
+- **Counting:** KataGo proposes whole chains as dead. The first click of the user marks all stones that usually die together, a click on a marked one gives back its chain. The guess at a seki follows the dead stones, except where the user has set it.
+
+## The engine
+
+`packages/engine/` runs KataGo as a child process and translates between its JSON lines and the requests and events of `app`. The main loop calls `Engine.poll` again and again; no call waits.
+
+- All settings are arguments (`OPTIONS` in `engine.blood`), with `/dev/null` as the configuration file. KataGo writes no file.
+- It counts as started when it answers `query_version`, which it does after loading the network. That took 12 to 41 seconds.
+- It counts as dead when it ends, when it has not started after three minutes, or when it does not confirm a stopped question within 20 seconds. Then it is ended and `EngineStopped` goes to `app`, which decides about a new start. How long an answer may take is the business of `app`.
+- It ends with the app. If the app is killed, its input closes, and KataGo ends by itself.
+- Tests with the tag `live_katago` play a whole game by each rule set with the use cases and the real KataGo, and compare the count with KataGo's estimate.
+
 ## Difficulty of problems
 
-Each problem has exactly one level, given by the reviewer. The [spec](spec.md#levels-of-difficulty) proposes four; their number, names and criteria are [open](decisions.md#open-for-the-user), so confirm them with the user before `core` gets the type. The level is part of the problem data in `core`, a filter in the list, and a dimension of the statistics. It is never computed at run time.
+Each problem has exactly one level, given by the reviewer. The [spec](spec.md#levels-of-difficulty) defines the four. The level is part of the problem data in `core`, a filter in the list, and a dimension of the statistics. It is never computed at run time.
 
 ## Languages
 
@@ -70,18 +112,20 @@ A game is played by Korean or Chinese rules ([spec](spec.md#korean-and-chinese-r
 | Differs by rule set | Korean | Chinese |
 | --- | --- | --- |
 | Counting in `core` | Territory and prisoners, so the record keeps the captures of both sides | Area |
-| Rules sent to KataGo | `korean` | `chinese` or `chinese-ogs`, see [the open ko question](decisions.md#open-for-the-user) |
-| Handicap | No bonus | KataGo adds one point per handicap stone for White (`whiteHandicapBonus`); `core` must count the same |
-| A position that repeats in a long cycle | Simple ko allows it, so a game can end without a result | Depends on the same question |
+| Rules sent to KataGo | `korean` | `chinese-ogs` |
+| Ko | Simple ko | Positional superko |
+| Handicap | No bonus | One point per handicap stone for White. `core` counts them, and the query has them in its komi with `whiteHandicapBonus` 0, so the two cannot differ |
+| A position that repeats in a long cycle | Allowed. The app then offers to end the game without a result | Not possible |
 
 Two analyses can be compared only when both used the same rule set. Research inside a problem always uses Chinese rules: a move in one's own territory then costs nothing, so playing out a refutation does not change the score.
 
 ## KataGo facts the code relies on
 
-From the [analysis engine](https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md) and [GTP extension](https://github.com/lightvector/KataGo/blob/master/docs/GTP_Extensions.md) documents, read on 2027-01-02. Confirm them with the installed version before building on them.
+From the [analysis engine](https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md) and [GTP extension](https://github.com/lightvector/KataGo/blob/master/docs/GTP_Extensions.md) documents, read on 2027-01-02. The questions and answers that the app uses were tried with 1.19.0.
 
 - One query or result per line. Results arrive in any order, so match them by `id`.
 - `terminate` stops a query. It is answered at once, but a partial result of the stopped query can still follow.
 - Values are from the perspective set by `reportAnalysisWinratesAs` in the config file. Set it, do not assume it.
 - `chinese` means simple ko. `chinese-ogs` and `chinese-kgs` mean positional superko, with the same area scoring.
+- After a move it takes the other player to be next, whatever `initialPlayer` says. Where a record says something else, `app` sends the stones as a start position.
 - `korean` means territory scoring with simple ko, and is the same as `japanese` for KataGo.

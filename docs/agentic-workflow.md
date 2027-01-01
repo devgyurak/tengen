@@ -60,7 +60,7 @@ Without Blood code the group `blood` has only an empty workspace to check.
 
 ### Tests with KataGo
 
-They carry `@tag("live_katago")`, which only `packages/engine/` and `packages/tengen/` may use. The gate leaves them out, because they need an installed engine and its network, and says how many there are. Run them with `scripts/blood test --tag live_katago`. CI does not run them yet; that is decided together with how KataGo is delivered ([decisions](decisions.md#open-for-the-user)).
+They carry `@tag("live_katago")`, which only `packages/engine/` and `packages/tengen/` may use. The gate leaves them out, because they need an installed engine and its network, and says how many there are. Run them with `scripts/blood test --tag live_katago`. CI does not run them: the engine and its network are large downloads.
 
 ## Doc sync
 
