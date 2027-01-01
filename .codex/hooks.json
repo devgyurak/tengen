@@ -1,0 +1,50 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" codex start",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|.*spawn_agent)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" codex guard",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" codex edit",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" codex stop",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

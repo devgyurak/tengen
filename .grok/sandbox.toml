@@ -1,0 +1,27 @@
+# The sandbox of `scripts/agentic/review.py grok`. Grok may write only to temporary folders, where the copy under review
+# is, and to ~/.grok. On macOS restrict_network does not stop every program, so the credentials of other tools are
+# unreadable too. ~/.grok/auth.json stays readable, because Grok cannot sign in without it.
+# The patterns know no negation: they block up to ".env.e[!x]*" and leave .env.example open.
+[profiles.tengen-review]
+extends = "read-only"
+restrict_network = true
+deny = [
+  "~/**/.env",
+  "~/**/.env.[!e]*",
+  "~/**/.env.e[!x]*",
+  "~/**/secrets/**",
+  "~/**/*.pem",
+  "~/**/*.p8",
+  "~/**/*.p12",
+  "~/**/*.key",
+  "~/.ssh",
+  "~/.aws",
+  "~/.kube",
+  "~/.docker",
+  "~/.netrc",
+  "~/.pgpass",
+  "~/.config/gh",
+  "~/.codex",
+  "~/.local/share/opencode",
+  "~/.claude/.credentials.json",
+]

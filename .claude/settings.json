@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(scripts/blood:*)",
+      "Bash(python3 scripts/agentic/checks.py:*)",
+      "Bash(python3 scripts/agentic/architecture.py:*)",
+      "Bash(python3 scripts/agentic/doc_sync.py:*)",
+      "Bash(python3 scripts/agentic/gen_agents.py:*)",
+      "Bash(python3 scripts/agentic/review.py:*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" claude start",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Grep|Edit|Write|MultiEdit|NotebookEdit|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" claude guard",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" claude edit",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$(git -C \"$CLAUDE_PROJECT_DIR\" rev-parse --show-toplevel)/scripts/agentic/hook.py\"; [ ! -f \"$f\" ] || exec python3 \"$f\" claude stop",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

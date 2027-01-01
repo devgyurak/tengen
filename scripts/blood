@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Runs the Blood compiler that workspace.blood pins, whatever `blood` is on PATH.
+#
+#   scripts/blood check | lint | test | guide <topic> | ...
+#   scripts/blood --toolchain-dir      # where the pinned toolchain is (its share/skill/ holds references and signatures)
+#
+# TENGEN_BLOOD_DIR=<dir> uses the toolchain in that folder. Its version must still be the pinned one.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+version="$(sed -nE 's/^[[:space:]]*toolchain:[[:space:]]*"([0-9.]+)".*/\1/p' "$root/workspace.blood")"
+[ -n "$version" ] || { echo "scripts/blood: workspace.blood pins no toolchain" >&2; exit 3; }
+dir="${TENGEN_BLOOD_DIR:-${BLOOD_HOME:-$HOME/.blood}/toolchains/v$version}"
+if [ ! -x "$dir/blood" ]; then
+  echo "scripts/blood: Blood $version is not installed in $dir. Run scripts/setup_blood.sh" >&2
+  exit 3
+fi
+if [ "$(BLOOD_TOOLCHAIN=local "$dir/blood" --version | cut -d' ' -f2)" != "$version" ]; then
+  echo "scripts/blood: $dir holds $("$dir/blood" --version), but workspace.blood pins $version" >&2
+  exit 3
+fi
+if [ "${1:-}" = --toolchain-dir ]; then echo "$dir"; exit 0; fi
+
+# The sandbox of Codex and of the reviewers lets nobody write to ~/.cache, and Blood refuses to run without its cache.
+cache="${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}"
+if ! { mkdir -p "$cache" && probe="$(mktemp "$cache/.tengen.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
+  cache="$(cd "${TMPDIR:-/tmp}" && pwd -P)/tengen-blood-cache"
+  mkdir -p "$cache"
+fi
+export BLOOD_CACHE_DIR="$cache"
+export BLOOD_DAEMON=0
+export BLOOD_TOOLCHAIN=local  # This binary, also when the variable is set for another project.
+exec "$dir/blood" "$@"

@@ -1,0 +1,49 @@
+# Which document describes which files, read by scripts/agentic/doc_sync.py (docs/agentic-workflow.md#doc-sync).
+# When a file of `code` changes, every document in `docs` changes too or gets an ack with a reason.
+# A watched file without a rule is a violation, so a new package starts with a rule here.
+
+watched = [
+    "packages/**",
+    "workspace.blood",
+    "scripts/**",
+    ".agents/skills/**",
+    ".agents/subagents/**",
+    ".claude/settings.json",
+    ".codex/*",
+    ".opencode/plugins/**",
+    ".grok/**",
+    "opencode.jsonc",
+    ".pre-commit-config.yaml",
+    ".github/**",
+]
+
+[[rule]]
+why = "Packages, layers and the promises between them. Give a package its own page in docs/design/ when its section gets long"
+code = [
+    "packages/core/**",
+    "packages/app/**",
+    "packages/engine/**",
+    "packages/coach/**",
+    "packages/store/**",
+    "packages/gui/**",
+    "packages/tengen/**",
+    "workspace.blood",
+    "scripts/agentic/architecture.py",
+]
+docs = ["docs/architecture.md"]
+
+[[rule]]
+why = "Hooks, gate, reviews and what each tool reads"
+code = [
+    "scripts/**",
+    ".agents/skills/**",
+    ".agents/subagents/**",
+    ".claude/settings.json",
+    ".codex/*",
+    ".opencode/plugins/**",
+    ".grok/**",
+    "opencode.jsonc",
+    ".pre-commit-config.yaml",
+    ".github/**",
+]
+docs = ["docs/agentic-workflow.md"]

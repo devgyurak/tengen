@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer run replaces an older one only in a pull request. Each push is checked, because the next one looks only at its own commits.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Doc sync of the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git checkout -q --detach "$HEAD"
+          python3 scripts/agentic/doc_sync.py check --range "$BASE"
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Doc sync of the pushed commits
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # The first push of a branch has no earlier commit: then the whole history counts, after the commit that adds everything.
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
+          python3 scripts/agentic/doc_sync.py check --range "$BEFORE"
+      - name: Install the pinned Blood compiler
+        run: scripts/setup_blood.sh
+      - name: Fetch locked packages
+        if: hashFiles('package.lock') != ''
+        run: scripts/blood pkg fetch
+      - name: Gate
+        run: python3 scripts/agentic/checks.py

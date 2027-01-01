@@ -1,0 +1,10 @@
+# Codex settings of this project. Personal choices such as the model or the approval policy do not belong here.
+# Hooks: .codex/hooks.json. Subagents: .codex/agents/ (generated). Skills: .agents/skills/.
+
+[sandbox_workspace_write]
+# scripts/setup_blood.sh and `scripts/blood pkg lock` download from GitHub.
+network_access = true
+
+[agents]
+# One reviewer beside the main thread (AGENTS.md#workflow).
+max_concurrent_threads_per_session = 2
