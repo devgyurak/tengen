@@ -1,0 +1,372 @@
+/// Every place where the user writes. The fields of the window library have one line, no secrets, and no choosing by the
+/// pointer. So such a field works unseen: it takes the letters, composes Korean, Chinese and Japanese, copies, pastes and
+/// undoes. The text, the caret and what is chosen are drawn here, and the pointer and the keys that move the caret are taken
+/// from it.
+namespace tengen.gui
+
+/// What is being written in one place.
+pub struct Draft {
+    /// Breaks are `BREAK` in it.
+    field: ui.TextField = ui.TextField {}
+    /// Letters that are not decided yet. They are not in the field.
+    composing: str = ""
+    /// Letters were decided just now. The key that decided them may still be on its way, and is no order to send.
+    settling: bool = false
+    /// The keyboard is on it.
+    active: bool = false
+    /// The pointer chooses letters.
+    held: bool = false
+    /// The first line that is shown, or the first letter where there is one line.
+    from: u64 = 0
+    /// The caret is at the end of a line that was parted there, and not at the beginning of the next one.
+    late: bool = false
+}
+
+/// A question is a few sentences. What is longer was pasted by mistake, and would make every frame slow.
+priv const MOST_WRITTEN: u64 = 2000
+
+/// How long the key that decides letters can take to arrive.
+pub const SETTLE_MS: u64 = 60
+
+@derive(Copy, Eq)
+pub enum Place { Question, Search, Address, Model, Key }
+
+/// What happened in one of them.
+pub enum Edit {
+    /// Typed, pasted, deleted, undone.
+    Change(ui.FieldChange)
+    Compose(str)
+    Active(bool)
+    Press { at: Spot, extend: bool, clicks: u32 }
+    DragTo(Spot)
+    Release
+    Caret { step: Step, extend: bool, spots: Vec<Spot> }
+    NewLine
+    Enter
+}
+
+@derive(Copy, Eq)
+pub enum Step { Left, Right, WordLeft, WordRight, LineStart, LineEnd, Up, Down, Start, End, All }
+
+/// Where a letter is drawn, so that a click finds it. `late` is the end of a line that was parted, where no letter begins.
+@derive(Copy)
+pub struct Spot { at: u64, row: u64, x: f32, late: bool = false }
+
+fn Draft.of(text: str) -> Draft {
+    let d = Draft {}
+    d.field.set(text)
+    d
+}
+
+/// What was written.
+fn Draft.text(d: Draft) -> str { std.text.replace(d.field.value, BREAK, "\n") }
+
+fn Draft.is_blank(d: Draft) -> bool { std.text.trim(d.text()).len == 0 }
+
+/// Takes what happened. Whether `Enter` may do something is for the caller to ask: not while letters are composed, and not
+/// just after.
+fn Draft.take(mut d: Draft, place: Place, move e: Edit) {
+    let was_late = d.late
+    if !(e is .Active(_) | .Release | .Enter) { d.late = false }
+    match move e {
+        .Change(c) => d.change(place, move c)
+        .Compose(text) => d.composing = move text
+        .Active(yes) => {
+            d.active = yes
+            if !yes {
+                d.held = false
+                d.composing = ""
+            }
+        }
+        .Press { at, extend, clicks } => {
+            d.held = clicks < 2
+            if clicks < 2 {
+                d.field.select(if extend { d.field.selection.anchor } else { at.at }, at.at)
+                d.late = at.late
+            } else if clicks == 2 && place is .Question | .Search {
+                let (from, to) = word_at(d.field.value, at.at)
+                d.field.select(from, to)
+            } else {
+                // An address, a name or a key is one thing: two clicks choose all of it.
+                d.field.select_all()
+            }
+        }
+        .DragTo(at) => if d.held {
+            d.field.select(d.field.selection.anchor, at.at)
+            d.late = at.late
+        }
+        .Release => d.held = false
+        .Caret { step, extend, spots } => {
+            let to = step_to(d.field.value, d.field.selection.caret, was_late, step, spots)
+            let anchor = if step == .All { 0 } else if extend { d.field.selection.anchor } else { to.at }
+            d.field.select(anchor, to.at)
+            d.late = to.late
+        }
+        .NewLine => if place == .Question && d.may_enter() { let _ = d.field.commit(BREAK, 0) }
+        .Enter => {}
+    }
+}
+
+fn Draft.may_enter(d: Draft) -> bool { d.composing.len == 0 && !d.settling }
+
+priv fn Draft.change(mut d: Draft, place: Place, move c: ui.FieldChange) {
+    d.settling = c.operation is .Commit
+    d.composing = ""
+    let text = std.text.replace(std.text.replace(std.text.replace(c.text, "\r\n", BREAK), "\n", BREAK), "\r", BREAK)
+    if place != .Question { text = std.text.replace(text, BREAK, if place == .Search { " " } else { "" }) }
+    // A key has nothing but visible characters. Spaces and breaks come along when it is copied.
+    if place == .Key { text = visible_ascii(text) }
+    let chosen = d.field.selected()
+    text = first_letters(text, MOST_WRITTEN - std.num.min<u64>(MOST_WRITTEN, letters(d.field.value).len() - letters(chosen).len()))
+    let _ = d.field.apply_change(ui.FieldChange { text: move text, ..c })
+}
+
+priv fn first_letters(text: str, most: u64) -> str {
+    let all = letters(text)
+    if all.len() <= most { "$text" } else { "${text[0..all[most].0]}" }
+}
+
+priv fn visible_ascii(text: str) -> str {
+    let out = ""
+    for (_, code) in letters(text) { if code > ' ' && code < 0x7f { out.push(std.text.from_scalar(code)) } }
+    out
+}
+
+/// What the user sees: letters that are composed stand where they will be, in place of what was chosen. The caret is behind
+/// them. A key is stars, as many as it has letters.
+fn Draft.shown(d: Draft, place: Place) -> (str, u64) {
+    let caret = d.field.selection.caret
+    let value = if place == .Key { stars(d.field.value) } else { d.field.value.clone() }
+    if d.composing.len == 0 { return (move value, caret) }
+    let composing = if place == .Key { stars(d.composing) } else { d.composing.clone() }
+    let (low, high) = (std.num.min<u64>(d.field.selection.anchor, caret), std.num.max<u64>(d.field.selection.anchor, caret))
+    ("${value[0..low]}$composing${value[high..value.len]}", low + composing.len)
+}
+
+priv fn stars(text: str) -> str {
+    let out = ""
+    for _ in 0..letters(text).len() { out.push("*") }
+    out
+}
+
+/// The place of a letter by its number. Behind the last one is the end.
+priv fn place_at(all: Vec<(u64, u32)>, i: u64, end: u64) -> u64 { if i < all.len() { all[i].0 } else { end } }
+
+priv fn is_gap(code: u32) -> bool { code == ' ' || code == BREAK_CODE }
+
+/// The word around a place, without what stands between words.
+priv fn word_at(text: str, at: u64) -> (u64, u64) {
+    let all = letters(text)
+    let here: u64 = 0
+    while here + 1 < all.len() && all[here + 1].0 <= at { here += 1 }
+    if here >= all.len() { return (0, text.len) }
+    let (from, to) = (here, here + 1)
+    let gap = is_gap(all[here].1)
+    while from > 0 && is_gap(all[from - 1].1) == gap { from -= 1 }
+    while to < all.len() && is_gap(all[to].1) == gap { to += 1 }
+    (place_at(all, from, text.len), place_at(all, to, text.len))
+}
+
+priv const FAR: f32 = 1_000_000.0
+
+/// Where the caret goes. `spots` are the letters as they were drawn.
+fn step_to(text: str, caret: u64, late: bool, step: Step, spots: Vec<Spot>) -> Spot {
+    let all = letters(text)
+    let here: u64 = 0
+    while here < all.len() && all[here].0 < caret { here += 1 }
+    let (row, x) = place_of(spots, caret, late)
+    let (start, end) = (Spot { at: 0, row: 0, x: 0.0 }, Spot { at: text.len, row: 0, x: 0.0 })
+    match step {
+        .Left => here = if here > 0 { here - 1 } else { 0 }
+        .Right => here += 1
+        .WordLeft => {
+            while here > 0 && is_gap(all[here - 1].1) { here -= 1 }
+            while here > 0 && !is_gap(all[here - 1].1) { here -= 1 }
+        }
+        .WordRight => {
+            while here < all.len() && is_gap(all[here].1) { here += 1 }
+            while here < all.len() && !is_gap(all[here].1) { here += 1 }
+        }
+        .LineStart => return nearest(spots, row, -FAR) ?? start
+        .LineEnd => return nearest(spots, row, FAR) ?? end
+        .Up => return if row == 0 { start } else { nearest(spots, row - 1, x) ?? start }
+        .Down => return nearest(spots, row + 1, x) ?? end
+        .Start => return start
+        .End | .All => return end
+    }
+    Spot { at: place_at(all, here, text.len), row: 0, x: 0.0 }
+}
+
+/// The line of a place and how far it is in it. At the end of a line that was parted there are two.
+fn place_of(spots: Vec<Spot>, at: u64, late: bool = false) -> (u64, f32) {
+    let found: (u64, f32) = (0, 0.0)
+    for s in spots { if s.at == at && (!s.late || late) {
+        found = (s.row, s.x)
+        if s.late { break }
+    } }
+    found
+}
+
+/// The place in a line that is nearest to `x`. Nothing when there is no such line.
+fn nearest(spots: Vec<Spot>, row: u64, x: f32) -> Option<Spot> {
+    let found: Option<Spot> = .None
+    for s in spots {
+        if s.row != row { continue }
+        if found is .Some(f) { if (f.x - x).abs() <= (s.x - x).abs() { continue } }
+        found = .Some(s)
+    }
+    found
+}
+
+/// More lines than these are not shown at once.
+const MOST_LINES: u64 = 6
+priv const SIDE_PAD: f32 = 8.0
+
+/// The key as a step of the caret, when it is one. Where there is one line, up and down do nothing.
+priv fn step_of(key: ui.KeyIn, mods: ui.Mods, lines: bool) -> Option<Step> {
+    match key {
+        .Left => .Some(if mods.cmd { .LineStart } else if mods.opt { .WordLeft } else { .Left })
+        .Right => .Some(if mods.cmd { .LineEnd } else if mods.opt { .WordRight } else { .Right })
+        .Up => if lines { .Some(if mods.cmd { .Start } else { .Up }) } else { .None }
+        .Down => if lines { .Some(if mods.cmd { .End } else { .Down }) } else { .None }
+        .Home => .Some(.LineStart)
+        .End => .Some(.LineEnd)
+        .Char { ch } => if mods.cmd && ch == 'a' { .Some(.All) } else if mods.ctrl && ch == 'a' { .Some(.LineStart) } else if mods.ctrl && ch == 'e' { .Some(.LineEnd) } else { .None }
+        _ => .None
+    }
+}
+
+/// How a place to write is drawn. Its frame is for the caller.
+struct Paper { place: Place, hint: str, width: f32, ground: u32, pad: f32 }
+
+/// The lines of a text and where its letters are. A single line begins at the letter `from`.
+priv fn lay_out(text: str, lines: bool, from: u64, width: f32, font: ui.Font, mut v: ui.View<Msg>) -> (Vec<Row>, Vec<Spot>) {
+    let rows = if lines { rows_of(text, width, { t => v.measure_text(t, font) }) } else { [Row { from: 0, to: text.len }].to_vec() }
+    let spots: Vec<Spot> = []
+    let start = if lines || from > text.len { 0.0 } else { v.measure_text("${text[0..from]}", font) }
+    for n in 0..rows.len() {
+        let row = rows[n]
+        let part = "${text[row.from..row.to]}"
+        // The place behind a break or behind a line that was parted belongs to the next one.
+        for (at, _) in letters(part) { spots.push(Spot { at: row.from + at, row: n, x: v.measure_text("${part[0..at]}", font) - start }) }
+        // A line of Chinese or Japanese ends behind a letter, and the caret can stand there too.
+        let parted = n + 1 < rows.len() && !part.ends_with(BREAK) && !part.ends_with(" ")
+        if parted { spots.push(Spot { at: row.to, row: n, x: v.measure_text(part, font), late: true }) }
+        if n + 1 == rows.len() { spots.push(Spot { at: row.to, row: n, x: v.measure_text(part, font) - start }) }
+    }
+    (move rows, move spots)
+}
+
+/// The text with its caret, as high as its lines. `hint` is there while it is empty.
+fn draw_writing(w: Paper, d: Draft, look: Look, key: str, mut v: ui.View<Msg>) {
+    let p = look.p
+    let font = look.font(BODY, false)
+    let place = w.place
+    let lines = place == .Question
+    let room = w.width - 2.0 * SIDE_PAD - 2.0
+    let (text, caret) = d.shown(place)
+    let (rows, spots) = lay_out(text, lines, 0, room, font, mut v)
+    let (caret_row, caret_x) = place_of(spots, caret, d.late && d.composing.len == 0)
+    let shown = std.num.min<u64>(rows.len(), MOST_LINES)
+    // The caret is in sight, and what is shown moves no more than it has to.
+    let first: u64 = 0
+    if lines {
+        first = std.num.min<u64>(d.from, rows.len() - shown)
+        if caret_row < first { first = caret_row }
+        if caret_row >= first + shown { first = caret_row + 1 - shown }
+    } else {
+        let whole = spots[spots.len() - 1].x
+        let wanted = place_of(spots, std.num.min<u64>(d.from, text.len)).1
+        if whole - wanted < room { wanted = std.num.max<f32>(whole - room, 0.0) }
+        if caret_x < wanted { wanted = caret_x }
+        if caret_x - wanted > room { wanted = caret_x - room }
+        for s in spots { if s.x < wanted { first = s.at } }
+        // The first letter is a whole one.
+        if wanted > 0.0 { for s in spots { if s.at > first { first = s.at; break } } }
+        let moved = place_of(spots, first).1
+        let all: Vec<Spot> = []
+        for s in spots { all.push(Spot { x: s.x - moved, ..s }) }
+        spots = move all
+        caret_x -= moved
+    }
+    let top = if lines { first } else { 0 }
+    let height = shown.to_f32() * LINE + 2.0 * w.pad
+    let (low, high) = (std.num.min<u64>(d.field.selection.anchor, d.field.selection.caret), std.num.max<u64>(d.field.selection.anchor, d.field.selection.caret))
+    let chosen = d.active && d.composing.len == 0 && high > low
+    // A field of the library shows its own text, so a key is not in it.
+    let field = d.field.clone()
+    if place == .Key { field.value = stars(field.value) }
+    let pad = ui.Insets { left: SIDE_PAD, right: SIDE_PAD, top: w.pad, bottom: w.pad }
+    v.stack("$key box", ui.Box { h: .Fixed(height), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let unseen = v.style(ui.Style { bg: .Some(color_of(w.ground)), color: .Some(color_of(w.ground)), caret_ink: .Some(color_of(w.ground)), font, pad })
+        v.text_field(key, w.hint, field, ui.FieldSpec { h: .Fixed(height), style: unseen, font: .Some(font) }) { move c => .Write { place, from: first, edit: .Change(move c) } }
+        let held = d.held
+        // What is being composed stands in the text that is seen, and not in that of the field.
+        let begins = low
+        let composed = if d.composing.len == 0 { 0 } else if place == .Key { letters(d.composing).len() } else { d.composing.len }
+        let replaced = if composed > 0 { high - low } else { 0 }
+        let above = w.pad
+        let last = rows.len() - 1
+        v.on_input { move e =>
+            let edit: Edit = match e.kind {
+                .Composing { text, .. } => .Compose(text.clone())
+                .Focus => .Active(true)
+                .Blur => .Active(false)
+                .Down { clicks, .. } => .Press { at: in_field(letter_at(spots, top, last, e.x - SIDE_PAD, e.y - above), begins, composed, replaced), extend: e.mods.shift, clicks }
+                .Move => if held { .DragTo(in_field(letter_at(spots, top, last, e.x - SIDE_PAD, e.y - above), begins, composed, replaced)) } else { return .Pass }
+                .Up { .. } | .Cancel => .Release
+                .Key { key, .. } => if place == .Search && key is .Up | .Down | .Escape {
+                    // The field would take these from the finder.
+                    return .Send(if key is .Escape { .CloseFinder } else { .PickFound(if key is .Up { -1 } else { 1 }) })
+                } else if key is .Enter {
+                    if e.mods.shift || e.mods.opt { .NewLine } else { .Enter }
+                } else if step_of(key, e.mods, lines) is .Some(step) { .Caret { step, extend: e.mods.shift, spots: spots.clone() } } else { return .Pass }
+                _ => return .Pass
+            }
+            .Send(.Write { place, from: first, edit: move edit })
+        }
+        let over = v.style(ui.Style { bg: .Some(color_of(w.ground)), blocks_input: false, clip_children: true })
+        v.stack("lines", ui.Box { h: .Fixed(height), style: over }) { mut v =>
+            for n in top..top + shown {
+                let row = rows[n]
+                let y = w.pad + (n - top).to_f32() * LINE
+                let from = if lines { row.from } else { first }
+                if chosen && low < row.to && high > from {
+                    let left = if low > from { place_of(spots, low).1 } else { 0.0 }
+                    let right = if high < row.to || !lines { place_of(spots, high).1 } else { v.measure_text("${text[from..row.to]}", font) }
+                    v.col_at("chosen", n, ui.Box { w: .Hug, pad: ui.Insets { left: SIDE_PAD + left, top: y } }) { mut v => v.rect("in", ui.Box.fixed(std.num.max<f32>(right - left, 3.0), LINE).with_style(v.style(ui.Style { bg: .Some(color_of(p.chosen)) }))) }
+                }
+                v.col_at("line", n, ui.Box { w: .Hug, pad: ui.Insets { left: SIDE_PAD, top: y } }) { mut v =>
+                    v.row("in", ui.Box { w: .Hug, h: .Fixed(LINE), align: .Center }) { mut v => look.line(mut v, std.text.replace("${text[from..row.to]}", BREAK, ""), .Plain) }
+                }
+            }
+            if text.len == 0 {
+                v.col("hint", ui.Box { pad }) { mut v =>
+                    v.row("in", ui.Box { h: .Fixed(LINE), align: .Center }) { mut v => look.one_line(mut v, "text", w.hint, .Faint) }
+                }
+            }
+            let y = w.pad + (caret_row - top).to_f32() * LINE
+            if d.composing.len > 0 {
+                let (row, x) = place_of(spots, caret - (if place == .Key { letters(d.composing).len() } else { d.composing.len }))
+                if row == caret_row { bar(mut v, "composing", SIDE_PAD + x, y + LINE - 2.0, std.num.max<f32>(caret_x - x, 2.0), 1.0, p.text) }
+            }
+            if d.active && !chosen { bar(mut v, "caret", SIDE_PAD + caret_x, y + 2.0, 1.5, LINE - 4.0, p.text) }
+        }
+        v.decorative()
+    }
+}
+
+priv fn letter_at(spots: Vec<Spot>, top: u64, last: u64, x: f32, y: f32) -> Spot {
+    let row = top + std.num.max<f32>(y / LINE, 0.0).floor().to_u64()
+    nearest(spots, std.num.min<u64>(row, last), x) ?? Spot { at: 0, row: 0, x: 0.0 }
+}
+
+/// A place of the text that is seen, in the text of the field: without what is composed from `begins` on.
+fn in_field(s: Spot, begins: u64, composed: u64, replaced: u64) -> Spot {
+    if composed == 0 || s.at <= begins { return s }
+    Spot { at: if s.at < begins + composed { begins } else { s.at - composed + replaced }, ..s }
+}
+
+priv fn bar(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, ink: u32) {
+    v.col(key, ui.Box { w: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v => v.rect("in", ui.Box.fixed(w, h).with_style(v.style(ui.Style { bg: .Some(color_of(ink)) }))) }
+}

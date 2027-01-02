@@ -75,6 +75,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `update` | The use cases |
 | `study` | A question with its evidence, and the check of an explanation |
 | `history` | Results of problems: what is due again, which problem comes next, and the number that shows learning |
+| `view` | What KataGo can show about a game without being asked: recommended moves, areas and the lead after each move. Nothing of it is there in a problem |
 
 - **What KataGo calculates is derived, not commanded.** After every change `reconcile` lists what the state needs: the next move of the game, an estimate of dead stones, an answer in the branch, evidence for a question. Requests that are no longer needed are stopped, missing ones are sent. An answer counts only while its request is waiting, so late and double ones fall away in one place.
 - **The first start is over when settings are saved.** Without any the app opens with `Welcome`, and nothing is saved there before `Begin`, so that leaving the app in the middle shows it again. Later it opens with `Home`, and the introduction can be opened from the settings, where a new language is saved at once (`State.first_start`).
@@ -104,11 +105,14 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 - **Any service with the protocol of Chat Completions works**: `POST <address>/chat/completions`, answered as a stream. Nothing in the code depends on one provider. The request holds only `model`, `stream` and `messages`, because services disagree about everything else, even about the name for a limit of tokens.
 - The service is an address and the name of a model (`service` in `packages/app/src/`). `clean_address` refuses `http` except for this computer and the private network around it, and everything that could change the configuration of `curl`. Six addresses are offered, every other one can be typed.
-- **A key belongs to one origin** (scheme, host and port), and so does the permission to send. Another address never gets the key of the first one, and asks again.
+- **A key belongs to one origin** (scheme, host and port). Another address never gets the key of the first one. That questions may be sent is one permission for all services: the user chooses them, and the settings name the one that gets the questions now.
+- A well-known service counts as soon as it is picked, with the model that was used there before (`Settings.services`). An address that is typed counts when it is saved.
+- **A key that the system does not hand out is an error of its own** (`KeyLocked`), and nothing is sent. A request without the key would come back as if the key were wrong.
+- "Test the connection" asks the service for one word (`TestService`). Nothing of the user is in the request, and it is sent only when the user presses the button.
 - The request goes through `/usr/bin/curl` with its configuration on standard input. Arguments hold neither the key nor the question, because other programs can see them. `.curlrc` of the user is not read, redirects are not followed, and a server nearby is asked without a proxy.
 - The LLM gets the question, the position, the variations with their moves, the estimates, and the techniques the core found in each variation. Names, comments and the rest of the game are not in `Question`, so they cannot be sent.
 - The answer counts only when the model ended it itself (`finish_reason` is `stop`), HTTP said 200 and `curl` ended without an error. Anything else is a failure, and `app` drops the text so far.
-- Failures are told apart by the status of HTTP, never by their sentences, which differ between services. They become a `CoachTrouble`, and the screen has the words for it.
+- Failures are told apart by the status of HTTP, never by their sentences, which differ between services. They become a `CoachTrouble`, and the screen has the words for it. What the service itself gives as the reason is shown below in its own words (`Answer.reason`), one short line without the key: every word with a star or with eight letters in a row from the key is left out.
 - What a model thinks aloud between `<think>` and `</think>` is not handed on.
 - No test calls a service. A script stands in for `curl`.
 
@@ -127,7 +131,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 - Games, results and settings are in one SQLite file. Each game is saved after every move, as SGF with a few columns for the list.
 - The schema is a list of migrations. A new version is added at the end and tested with a database of the version before. A file of a newer app is refused, not changed; the app then runs without saving and says so.
-- API keys are in the keychain of macOS only, one for each origin of a service. A key is read for a request to the LLM and never kept in the state, which knows only whether there is one.
+- API keys are in the keychain of macOS only, one for each origin of a service. A key is read for a request to the LLM and never kept in the state. Reading can make the system ask the user, so which origins have a key is written in the settings, by name only (`Settings.keys`).
 - Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log. The gate solves every problem again ([problems](problems.md)), so a release cannot contain one.
 - Files of the user are read up to 2 MB, and only when the user picks them in the dialog of the system.
 
@@ -137,10 +141,12 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 | File in `packages/gui/src/` | What it holds |
 | --- | --- |
-| `window` | Messages, what only the window knows (typed text, forms, a question like "really resign?", the finder), the areas of the window, the tabs, the bars above and below the board |
+| `window` | Messages, what only the window knows (typed text, forms, a question like "really resign?", the finder), the areas of the window with their edges, the tabs |
+| `bars` | What is above and below the board: whose turn it is, what can be done, the graph of the lead, and the menus (`menu_rows`) |
 | `sidebar` | The explorer with the problems or the games, the list of moves, and the line at the bottom with the state of KataGo and the coach |
 | `finder` | ⌘K: everything that can be opened or done, found by a few letters (`commands`) |
 | `board` | The board: points to places and back (`Grid`), everything marked on it (`marks`), and the small boards of problems and variations (`draw_diagram`) |
+| `compose`, `flow` | Places to write, and how a text is parted into lines, with the moves in it that can be clicked |
 | `chat` | The chat beside the board: task, hints, result, count, questions with the steps of their answers, and the field for the next one |
 | `start` | The home page (the next problem and the last game as two boards, `going_on`, what is due, a bar for each level) and the introduction of the first start |
 | `pages` | Problems, new game, game records, settings |
@@ -149,7 +155,9 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 - **`marks` is one function from the state to what is drawn**, so tests compare values, not pictures.
 - **`claims_in` finds what a sentence of the LLM claims**: numbers in words, life and death, techniques, and moves without a marker, such as a pass, playing elsewhere or resigning. It searches for the words of all four languages whatever the language of the app, because an LLM can slip into another one. When in doubt it finds a claim, and the sentence is left out.
-- The typed API key is drawn in the color of the field, with the number of characters beside it, and is forgotten when it is saved. `ui` has no field for secrets yet.
+- **Every place to write is the same component** (`compose`). The fields of `ui` have one line, no secrets and no choosing by the pointer, and its editor gets no letters in the loop of `ui.app`. So a field of `ui` works unseen: it takes letters, composes, copies, pastes and undoes. Lines, caret and choice are drawn by the window, which takes the pointer and the keys for the caret. Two clicks choose a word, in an address, a model or a key all of it.
+- A typed API key is stars, also for the field of `ui`, so copying gives stars. It is forgotten when it is saved or another screen is shown.
+- In a question Enter sends and Shift+Enter begins a line. Neither does anything while letters are composed, nor within `SETTLE_MS` after that, when the key that ended the composing can still arrive.
 - It follows the appearance of the system, or the choice in the settings. The program reads the setting of macOS once a second.
 
 ### How it looks
@@ -169,8 +177,11 @@ Like a development environment with agents: Cursor, Orca and killerwhale are the
 - **A button that is only a sign has a name** (`Look.name_it`), which appears inside the window when the pointer has rested there for `TIP_DELAY_MS`, and goes at the next click.
 - **Only stones are round.** States of agents have a tick, an arc that turns, a small dot, a square or a bar (`Look.mark`).
 - **On the board a shape has one meaning**: square for the stones of the problem, triangle for a hint, ring for the move to play, cross for the move that went wrong and for dead stones, tick for the move of the solution, once the user has asked to see it (`Solving.revealed`). Where square and triangle meet, the triangle is inside.
-- **Few frames.** One filled button at most, for the step that comes next. Buttons in bars are plain words. Only choices, fields and the blocks of the chat have an outline, and no frame has another one in it.
-- **Orange means one thing: the app waits for the user.** Blue marks points on the board. Red and green belong to results. Each of them comes with a shape or words.
+- **The board can show what is not played.** While the pointer is on a move of an answer, the board shows the variation up to there, and the bar above it says so. It is in `Ui.peek` only: main line, branch and the view stay as they are, and anything the user does ends it.
+- **What KataGo estimates says whose it is.** Its moves are blue squares with what each costs against the best, areas are small squares that grow with its certainty, and the line below the board names KataGo beside the figure. The line leads to a move with a click or by dragging, also when it shows no lead; a move that KataGo has not looked at is a gap.
+- **An answer begins with what it comes to**: the cost of the move and the figures, then the sentences, then the variations. Moves are clicked inside the sentences (`flow`).
+- **Few frames.** One filled button at most, for the step that comes next. Above the board a button is a sign with its word, and only the sign with a name where there is no room for the words (`names_fit`). What is rarely wanted is behind the three dots. Only choices, fields and the blocks of the chat have an outline, and no frame has another one in it.
+- **Orange means one thing: the app waits for the user.** As a sign it is brighter than as letters (`beacon`), because shapes need less contrast. Blue marks points on the board. Red and green belong to results. Each of them comes with a shape or words.
 - Contrast is tested for both appearances (`too_faint`, `unreadable_stones`), not judged by eye.
 
 ## Difficulty of problems

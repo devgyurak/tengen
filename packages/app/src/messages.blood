@@ -46,6 +46,9 @@ pub enum Action {
     Next
     Bookmark
 
+    /// Shows something that KataGo says beside the game, or hides it.
+    ShowAid(Aid)
+
     /// Starts research from the position on the board.
     PlayItOut
     /// Whether KataGo answers in the research branch.
@@ -56,6 +59,8 @@ pub enum Action {
     /// The next click on the board says which point a question is about.
     PointAt
     ForgetPoint
+    /// A question about a point that is not chosen first, as the one that KataGo recommends.
+    AskAbout { at: tengen.core.Point, text: str }
     Ask { text: str }
     /// Compares the last move on the board with what KataGo would play instead.
     Compare
@@ -80,8 +85,9 @@ pub enum Action {
     SetLanguage(tengen.core.Language)
     SetLevel(tengen.core.Level)
     SetAppearance(Appearance)
-    /// Which service explains. An empty key leaves the one that is there.
-    SetService { address: str, model: str, key: str }
+    /// Which service explains. An empty key leaves the one that is there. `try_it` asks the service for a word at once, to see
+    /// whether it answers.
+    SetService { address: str, model: str, key: str, try_it: bool }
     RemoveKey
     RetryEngine
     CloseNotice
@@ -116,7 +122,8 @@ pub enum Event {
     /// A piece of the explanation, in order.
     Explained { id: u64, text: str }
     ExplanationDone { id: u64 }
-    ExplanationFailed { id: u64, why: CoachTrouble }
+    /// `said` is what the service itself gave as the reason, without the key. It is shown, and nothing is read from it.
+    ExplanationFailed { id: u64, why: CoachTrouble, said: str }
 
     GameOpened { id: u64, sgf: Vec<u8> }
     /// The bytes of a file that the user picked.
@@ -125,7 +132,8 @@ pub enum Event {
     /// The user closed the dialog.
     FileCancelled
     /// Whether there is a key for the service that is chosen.
-    KeyStored(bool)
+    /// Whether the keychain has a key for this origin now.
+    KeyStored { origin: str, there: bool }
     /// The system has changed between light and dark.
     SystemIsDark(bool)
     StoreFailed(StoreTrouble)
@@ -142,6 +150,8 @@ pub enum EngineTrouble {
 @derive(Copy, Eq, Show)
 pub enum CoachTrouble {
     Offline
+    /// There is a key, but the system does not hand it out. Nothing was sent.
+    KeyLocked
     /// The service refuses the key.
     BadKey
     /// It refuses the request. Some services say so for a wrong key too, others for a model that they do not know.
@@ -164,6 +174,8 @@ pub enum Request {
 
     Explain(Question)
     StopExplaining { id: u64 }
+    /// Asks the service for a word. Nothing of the user goes with it.
+    TestService { id: u64, service: Service, with_key: bool }
 
     SaveGame(SavedGame)
     OpenSavedGame { id: u64 }
@@ -174,7 +186,6 @@ pub enum Request {
     /// A key belongs to the service it was entered for, named by its origin. No other service gets it.
     SaveKey { origin: str, key: str }
     RemoveKey { origin: str }
-    FindKey { origin: str }
 
     PickFile
     ExportFile { name: str, sgf: Vec<u8> }
@@ -195,7 +206,9 @@ pub struct Stored {
     pub games: Vec<GameEntry>
     /// Nothing on the first start.
     pub settings: Option<Settings>
-    pub has_key: bool = false
+    /// Whether there is a key for the chosen service. It counts only when the settings do not say which services have one.
+    /// Nothing when the keychain was not asked or did not say.
+    pub has_key: Option<bool> = .None
     /// The language of the system, when it is one of the app.
     pub system_language: Option<tengen.core.Language>
     pub system_is_dark: bool = false
@@ -265,11 +278,42 @@ pub struct Settings {
     /// The user has read what is sent to the LLM and allowed it.
     pub may_send: bool
     pub service: Service
+    /// The services that were used, each with its model, so that changing back needs no typing.
+    pub services: Vec<Service> = []
+    /// The origins that have a key. Looking for one in the keychain can make the system ask the user, so it is written
+    /// down here. Nothing when it was never written.
+    pub keys: Option<Vec<str>> = .Some([])
     pub appearance: Appearance = .System
     /// Where the user wants to begin. The app shows it first when it starts.
     pub level: tengen.core.Level = .Introductory
     /// The colour of the next game is drawn.
     pub by_lot: bool = false
+}
+
+/// The model that was used at this address. Empty when there was none.
+pub fn Settings.model_at(s: Settings, address: str) -> str {
+    for x in s.services { if x.address == address { return x.model.clone() } }
+    ""
+}
+
+/// Whether a key was saved for the service.
+pub fn Settings.has_key(s: Settings) -> bool {
+    let .Some(keys) = s.keys else { return false }
+    let origin = s.service.origin()
+    keys.any({ k => k == origin })
+}
+
+fn Settings.note_key(mut s: Settings, origin: str, there: bool) {
+    let keys: Vec<str> = []
+    if s.keys is .Some(old) { for k in old { if k != origin { keys.push(k.clone()) } } }
+    if there { keys.push("$origin") }
+    s.keys = .Some(move keys)
+}
+
+fn Settings.note_service(mut s: Settings) {
+    let now = s.service.clone()
+    s.services.retain { x => x.address != now.address }
+    if now.model.len > 0 { s.services.push(move now) }
 }
 
 pub fn Settings.first(language: Option<tengen.core.Language>) -> Settings {

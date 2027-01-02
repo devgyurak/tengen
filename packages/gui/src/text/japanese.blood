@@ -150,6 +150,14 @@ fn japanese(t: Text) -> str {
         // Below the board
         .PreviousMove => "前の手"
         .NextMove => "次の手"
+        .More => "その他"
+        .AidName(a) => aid_ja(a)
+        .SwitchAid { aid, on } => "${aid_ja(aid)}を${if on { "表示" } else { "隠す" }}"
+        .BestIsPass => "KataGoの推定：パスが最善"
+        .GraphLabel => "KataGo の推定"
+        .GraphLead { tenths } => if tenths is .Some(n) { "KataGo の推定：${japanese(.LeadOf { tenths: n })}" } else { "KataGo の推定はまだありません" }
+        .Peeking { variation, moves } => "プレビュー · 変化図 ${tengen.app.variation_name(variation)}、${moves} 手目まで"
+        .WhyGood { at } => "${at.name()} はなぜ良い手ですか？"
         .MoveOf { n, all } => "$all手中 $n手目"
         .Latest => "最新の手"
         .Replay => "ここから再生"
@@ -193,6 +201,7 @@ fn japanese(t: Text) -> str {
         .Stopped => "止めました。"
         .NoEvidence => "答えがありませんでした。盤はそのままなので、もう一度質問できます。"
         .CoachFailed(x) => match x {
+            .KeyLocked => "macOS が保存済みの API キーを渡さなかったため、質問は送信していません。設定でキーを保存し直してください。"
             .Offline => "接続がないため、文章の解説はありません。変化図はそのまま有効です。"
             .BadKey => "サービスが API キーを拒否しました。設定で確認してください。"
             .Limit => "サービスの利用上限に達しました。後でもう一度お試しください。"
@@ -234,10 +243,25 @@ fn japanese(t: Text) -> str {
         .KeyTitle => "LLM サービス"
         .KeyNote => "KataGo が見つけたことを文章にします。OpenAI 互換 API のサービスなら、この PC 上のものも含めてどれでも使えます。対局、詰碁、変化図はこれがなくても使えます。キーはサービスごとに macOS のキーチェーンに保管します。"
         .KeyThere => "キーは保存済みです。"
-        .KeyTyped { n } => "$n文字を入力しました。内容は表示しません。"
+        .OtherService => "その他"
+        .TryService => "接続を確認"
+        .NotSaved => "保存していない内容があります。"
+        .Trying { host } => "${host} に問い合わせています。"
+        .TrialAnswered => "接続できました。質問できます。"
+        .TrialFailed(x) => match x {
+            .Offline => "サービスに接続できません。アドレスとネットワーク接続を確認してください。"
+            .KeyLocked => "macOS が保存済みのキーを渡さなかったため、何も送信していません。キーをもう一度入力して保存するか、macOS の確認で許可してください。"
+            .BadKey => "サービスがこのキーを受け付けませんでした。"
+            .Limit => "利用上限に達したか、残高がありません。"
+            .Broken => "サービスでエラーが起きたか、回答を読み取れません。"
+            .TooSlow => "サービスが時間内に応答しませんでした。"
+            .Refused => "サービスがリクエストを受け付けませんでした。アドレスとモデル名を確認してください。"
+        }
+        .ServiceStatus { status } => "サービスの応答：${status}"
+        .ServiceSaid { said } => "サービスが示した理由：${said}"
         .SaveKey => "保存"
         .RemoveKey => "キーを削除"
-        .MaySend { host } => "毎回確認せずに ${host} へ質問を送る"
+        .MaySend { host } => "選んだサービスへ毎回確認せずに質問を送る（現在は ${host}）"
         .EngineState(x) => match x {
             .Starting => "KataGo を起動しています。1分ほどかかることがあります。"
             .Ready => "KataGo の準備ができました。このコンピューターで動いています。"
@@ -248,6 +272,7 @@ fn japanese(t: Text) -> str {
         .Credits => "Tengen には David J. Wu と貢献者による KataGo と、そのネットワークが含まれています。ライセンスはアプリ内にあります。"
         // Agents and the LLM service
         .Explainer => "解説"
+        .AddressExample => "https://…/v1"
         .AddressLabel => "アドレス"
         .ModelLabel => "モデル"
         .KeyLabel => "API キー"
@@ -320,3 +345,5 @@ fn japanese(t: Text) -> str {
         .NoMove => "なし"
     }
 }
+
+priv fn aid_ja(a: tengen.app.Aid) -> str { match a { .Graph => "形勢グラフ", .Moves => "おすすめの手", .Area => "予想される地" } }

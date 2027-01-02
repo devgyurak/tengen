@@ -9,6 +9,8 @@ pub const STUDY_VISITS: u64 = 300
 /// How long KataGo may take for one answer, and the LLM for an explanation.
 pub const ENGINE_LIMIT_MS: u64 = 60_000
 pub const COACH_LIMIT_MS: u64 = 120_000
+/// The same for one word, which is all that a trial asks for.
+pub const TRIAL_LIMIT_MS: u64 = 60_000
 /// How often the engine is started again by itself.
 priv const ENGINE_TRIES: u64 = 3
 priv const MOST_TEXT: u64 = 20_000
@@ -128,6 +130,7 @@ fn State.perform(mut s: State, move a: Action) {
             s.playing[0].record.set_bookmark(ply, on)
             s.save_game()
         }
+        .ShowAid(aid) => s.switch_aid(aid)
         .PlayItOut => if s.research.is_empty() && s.table != .Empty {
             s.branch_off(s.main_view())
             s.research[0].engine = .Some(s.position().turn().other())
@@ -148,6 +151,11 @@ fn State.perform(mut s: State, move a: Action) {
             s.pointing = false
         }
         .Ask { text } => s.ask(.Typed, std.text.trim(text))
+        .AskAbout { at, text } => {
+            s.pointed = .Some(at)
+            s.pointing = false
+            s.ask(.Typed, std.text.trim(text))
+        }
         .Compare => s.compare()
         .StopAnswer => s.stop_answers()
         .ShowVariation { entry, variation, moves } => s.show_variation(entry, variation, moves)
@@ -213,8 +221,11 @@ fn State.perform(mut s: State, move a: Action) {
             s.settings.appearance = chosen
             s.out.push(.SaveSettings(s.settings.clone()))
         }
-        .SetService { address, model, key } => s.set_service(address, model, key)
-        .RemoveKey => s.out.push(.RemoveKey { origin: s.settings.service.origin() })
+        .SetService { address, model, key, try_it } => s.set_service(address, model, key, try_it)
+        .RemoveKey => {
+            s.stop_trial()
+            s.out.push(.RemoveKey { origin: s.settings.service.origin() })
+        }
         .RetryEngine => s.wake_engine()
         .CloseNotice => s.notice = .None
     }
@@ -249,6 +260,7 @@ fn State.take_in(mut s: State, move e: Event) {
             }
         }
         .ExplanationDone { id } => {
+            if s.is_trying(id) { s.trial = .Answered }
             for i in 0..s.entries.len() {
                 if s.entries[i].id != id || s.entries[i].answer != .Explaining { continue }
                 // The LLM says that it does not know which point is meant.
@@ -263,10 +275,13 @@ fn State.take_in(mut s: State, move e: Event) {
                 }
             }
         }
-        .ExplanationFailed { id, why } => {
+        .ExplanationFailed { id, why, said } => {
             for i in 0..s.entries.len() {
-                if s.entries[i].id == id && s.entries[i].answer == .Explaining { s.no_explanation(i, why) }
+                if s.entries[i].id != id || s.entries[i].answer != .Explaining { continue }
+                s.no_explanation(i, why)
+                s.entries[i].said = said.clone()
             }
+            if s.is_trying(id) { s.trial = .Failed { why, said: move said } }
         }
         .GameOpened { id, sgf } => if s.opening == .Some(id) {
             s.opening = .None
@@ -275,7 +290,12 @@ fn State.take_in(mut s: State, move e: Event) {
         .FileOpened { sgf } => s.import(sgf)
         .FileSaved => s.notice = .Some(.FileSaved)
         .FileCancelled => {}
-        .KeyStored(there) => s.has_key = there
+        .KeyStored { origin, there } => {
+            // Another service can be chosen by now.
+            s.settings.note_key(origin, there)
+            s.has_key = s.settings.has_key()
+            s.out.push(.SaveSettings(s.settings.clone()))
+        }
         .SystemIsDark(dark) => s.system_is_dark = dark
         .StoreFailed(why) => {
             s.opening = .None
@@ -290,7 +310,6 @@ fn State.start_with(mut s: State, move stored: Stored) {
     s.problems = stored.problems.clone()
     s.results = stored.results.clone()
     s.games = stored.games.clone()
-    s.has_key = stored.has_key
     if stored.help is .Some(h) {
         // The next tick forgets what is from another day.
         s.helped_today = h.problems.clone()
@@ -307,6 +326,13 @@ fn State.start_with(mut s: State, move stored: Stored) {
         .Some(found) => found.clone()
         .None => Settings.first(stored.system_language)
     }
+    // From before services and keys were written down.
+    s.settings.note_service()
+    if s.settings.keys is .None { if stored.has_key is .Some(there) {
+        s.settings.note_key(s.settings.service.origin(), there)
+        s.out.push(.SaveSettings(s.settings.clone()))
+    } }
+    s.has_key = s.settings.has_key()
     s.start_engine()
 }
 
@@ -330,6 +356,8 @@ fn State.engine_stopped(mut s: State, why: EngineTrouble) {
 }
 
 fn State.tick(mut s: State, at_ms: u64, unix: i64, day: i64) {
+    let passed = at_ms - std.num.min<u64>(at_ms, s.at_ms)
+    s.run_ms += std.num.min<u64>(passed, 2_000)
     s.at_ms = at_ms
     s.unix = unix
     if day != s.helped_on {
@@ -348,21 +376,35 @@ fn State.tick(mut s: State, at_ms: u64, unix: i64, day: i64) {
     for w in s.waiting.clone() {
         if at_ms < w.since_ms + ENGINE_LIMIT_MS { continue }
         let _ = s.no_longer_waiting(w.id)
-        s.slow += 1
+        // What only helps to look at the board says nothing about whether KataGo still plays.
+        if !(w.want.why is .Look | .Graph { .. }) { s.slow += 1 }
         s.out.push(.StopAnalysis { id: w.id })
         s.give_up(w.want, .EngineSlow)
     }
     for i in 0..s.entries.len() {
-        if s.entries[i].answer == .Explaining && at_ms >= s.entries[i].since_ms + COACH_LIMIT_MS {
+        if s.entries[i].answer == .Explaining && s.run_ms >= s.entries[i].since_ms + COACH_LIMIT_MS {
             s.out.push(.StopExplaining { id: s.entries[i].id })
             s.no_explanation(i, .TooSlow)
+        }
+    }
+    if s.trial is .Running { id } {
+        if s.run_ms >= s.trial_since_ms + TRIAL_LIMIT_MS {
+            s.out.push(.StopExplaining { id })
+            s.trial = .Failed { why: .TooSlow, said: "" }
         }
     }
 }
 
 // ---------------------------------------------------------------- what KataGo should calculate
 
+/// What nobody waits for comes last, so that it never holds up a move or an answer.
 fn State.wants(s: State) -> Vec<Want> {
+    let out = s.needed()
+    if out.is_empty() { if s.idle_want() is .Some(want) { out.push(want) } }
+    move out
+}
+
+fn State.needed(s: State) -> Vec<Want> {
     let out: Vec<Want> = []
     let asked = false
     for e in s.entries {
@@ -470,6 +512,8 @@ fn State.no_longer_waiting(mut s: State, id: u64) -> Option<Want> {
 
 fn State.give_up(mut s: State, want: Want, why: Notice) {
     s.given_up.push(want)
+    // The graph has a gap then.
+    if want.why is .Graph { .. } { return }
     s.notice = .Some(why)
     if want.why is .Base { entry } | .After { entry } | .AfterBest { entry } {
         for i in 0..s.entries.len() { if s.entries[i].id == entry { s.entries[i].answer = .NoEvidence } }
@@ -491,7 +535,17 @@ fn State.query(s: State, id: u64, want: Want) -> Query {
                 return Query { id, start: move start, turns: move turns, visits: STUDY_VISITS, ownership: false, only: s.local(LOCAL_LINE) }
             }
         }
-        _ => {}
+        .Look => {
+            let (start, turns) = asked(s.start(), s.turns(), s.position())
+            return Query { id, start: move start, turns: move turns, visits: GAME_VISITS, ownership: true, only: .None }
+        }
+        .Graph { ply } => {
+            let played = s.main_turns()
+            played.truncate(ply)
+            let (start, turns) = asked(s.start(), played, s.playing[0].record.at(ply))
+            return Query { id, start: move start, turns: move turns, visits: GRAPH_VISITS, ownership: false, only: .None }
+        }
+        .Reply | .Count | .ResearchReply => {}
     }
     let in_branch = !s.research.is_empty()
     let position = if in_branch { s.position() } else { s.playing[0].record.last() }
@@ -536,8 +590,16 @@ fn State.analysed(mut s: State, id: u64, move a: Analysis) {
     s.engine_tries = 0
     s.slow = 0
     match want.why {
+        .Look => {
+            s.note_lead(want.place, a.lead)
+            s.seen = .Some(Seen { place: want.place, analysis: move a })
+        }
+        .Graph { .. } => s.note_lead(want.place, a.lead)
         .Reply => match s.first_legal(a) {
-            .Some(m) => s.main_move(m)
+            .Some(m) => {
+                s.note_lead(want.place, a.lead)
+                s.main_move(m)
+            }
             .None => s.give_up(want, .EngineConfused)
         }
         .ResearchReply => match s.first_legal(a) {
@@ -1094,6 +1156,8 @@ fn State.play_on(mut s: State) {
 fn State.end_game(mut s: State, o: tengen.core.Outcome) {
     s.playing[0].phase = .Over
     s.playing[0].cycle = false
+    // Hidden during the game is not hidden after it.
+    s.playing[0].aids.graph = .None
     s.playing[0].outcome = .Some(o)
     s.playing[0].record.finish(o)
     s.research = []
@@ -1144,7 +1208,7 @@ fn State.new_entry(mut s: State, topic: Topic, text: str, point: Option<tengen.c
         base: .None
         after: .None
         after_best: .None
-        since_ms: s.at_ms
+        since_ms: s.run_ms
     }
     s.entries.push(move e)
     s.entries.len() - 1
@@ -1284,28 +1348,54 @@ fn State.no_explanation(mut s: State, i: u64, why: CoachTrouble) {
     s.entries[i].answer = .NoExplanation(why)
 }
 
-/// Another service has its own key, and the user has to agree again before it gets anything.
-fn State.set_service(mut s: State, address: str, model: str, key: str) {
+/// Another service has its own key. That the user lets the app send questions counts for it too: they choose the service
+/// themselves, and the settings say where questions go.
+fn State.set_service(mut s: State, address: str, model: str, key: str, try_it: bool) {
     let .Some(clean) = clean_address(address) else {
         s.notice = .Some(.BadAddress)
         return
     }
     let before = s.settings.service.origin()
-    s.settings.service = Service { address: move clean, model: std.text.trim(model) }
+    s.settings.service = Service { address: move clean, model: plain_line(model) }
+    s.settings.note_service()
     let origin = s.settings.service.origin()
     if origin != before {
-        s.settings.may_send = false
-        s.has_key = false
-        // What is under way belongs to the service of before, and so does a consent that was asked for.
+        s.has_key = s.settings.has_key()
+        // What waits for a permission was asked with the name of the service of before.
         for i in 0..s.entries.len() {
             if s.entries[i].answer == .NeedsPermission { s.entries[i].answer = .Evidence }
         }
-        s.out.push(.FindKey { origin: origin.clone() })
     }
     s.notice = .None
+    s.stop_trial()
     s.out.push(.SaveSettings(s.settings.clone()))
     let typed = std.text.trim(key)
+    let with_key = s.has_key || typed.len > 0
     if typed.len > 0 { s.out.push(.SaveKey { origin: move origin, key: move typed }) }
+    if !try_it || s.settings.service.model.len == 0 || !(with_key || s.settings.service.is_near()) { return }
+    // The service is asked by one process, so an explanation under way ends.
+    s.stop_explaining()
+    let id = s.new_id()
+    s.trial = .Running { id }
+    s.trial_since_ms = s.run_ms
+    s.out.push(.TestService { id, service: s.settings.service.clone(), with_key })
+}
+
+priv fn State.is_trying(s: State, id: u64) -> bool { if s.trial is .Running { id: x } { x == id } else { false } }
+
+priv fn State.stop_trial(mut s: State) {
+    if s.trial is .Running { id } { s.out.push(.StopExplaining { id }) }
+    s.trial = .Untried
+}
+
+/// One line without anything that is not seen.
+priv fn plain_line(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let code: u32 = c
+        if code >= ' ' && code != 0x7f { out.push_char(c) }
+    }
+    std.text.trim(out)
 }
 
 /// The evidence is shown at once. The LLM explains it when there is a question, a key and the permission.
@@ -1318,16 +1408,15 @@ fn State.evidence_is_there(mut s: State, i: u64) {
 
 fn State.explain(mut s: State, i: u64) {
     // One explanation at a time: the service is asked by one process.
-    for k in 0..s.entries.len() {
-        if s.entries[k].answer != .Explaining { continue }
-        s.out.push(.StopExplaining { id: s.entries[k].id })
-        s.entries[k].answer = .Stopped
-    }
+    s.stop_explaining()
+    if s.trial is .Running { .. } { s.stop_trial() }
     s.entries[i].answer = .Explaining
-    s.entries[i].since_ms = s.at_ms
+    s.entries[i].since_ms = s.run_ms
     let goal: Option<tengen.core.Goal> = if s.table == .Problem { .Some(s.solving[0].attempt.problem().goal) } else { .None }
     let level: Option<tengen.core.Level> = if s.table == .Problem { .Some(s.solving[0].attempt.problem().level) } else { .None }
+    s.entries[i].said = ""
     s.out.push(.Explain(Question {
+        with_key: s.has_key
         id: s.entries[i].id
         language: s.settings.language
         service: s.settings.service.clone()
@@ -1337,6 +1426,14 @@ fn State.explain(mut s: State, i: u64) {
         goal
         level
     }))
+}
+
+priv fn State.stop_explaining(mut s: State) {
+    for k in 0..s.entries.len() {
+        if s.entries[k].answer != .Explaining { continue }
+        s.out.push(.StopExplaining { id: s.entries[k].id })
+        s.entries[k].answer = .Stopped
+    }
 }
 
 fn State.stop_answers(mut s: State) {

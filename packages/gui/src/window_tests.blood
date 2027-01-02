@@ -32,7 +32,7 @@ test "given a question of spaces, when it is sent, then nothing is asked" {
     // Given
     let s = with_problem()?
     let u = Ui.new(0)
-    let _ = u.on(s, .Typed("   "))
+    let _ = type_into(mut u, s, .Question, "   ")
 
     // When / Then
     assert u.on(s, .SendQuestion) is .None
@@ -43,14 +43,14 @@ test "given a typed key, when it is saved, then the window forgets it" {
     let s = with_problem()?
     let _ = s.act(.Go(.Settings))
     let u = Ui.new(0)
-    let _ = u.on(s, .KeyTyped("secret"))
+    let _ = type_into(mut u, s, .Key, "secret")
 
     // When
-    let action = u.on(s, .SaveService)
+    let action = u.on(s, .SaveService { try_it: false })
 
     // Then
     let .Some(.SetService { key, .. }) = action else { return assert false }
-    assert key == "secret" && u.key == ""
+    assert key == "secret" && u.key.text() == ""
 }
 
 test "given resigning, when it is only considered, then the game goes on until it is confirmed" {
@@ -117,18 +117,67 @@ test "given another screen, when a question is chosen in the tree, then the boar
     assert action is .Some(.Continue) && u.opened == .Some(7)
 }
 
-test "given the service of the settings, when another is picked, then its address is filled in and the model is not taken along" {
+/// The same in place of everything that is there.
+priv fn retype(mut u: Ui, s: tengen.app.State, place: Place, text: str) -> Option<tengen.app.Action> {
+    let _ = u.on(s, .Write { place, from: 0, edit: .Press { at: Spot { at: 0, row: 0, x: 0.0 }, extend: false, clicks: 3 } })
+    type_into(mut u, s, place, text)
+}
+
+/// The settings with a service that was saved, and the window.
+priv fn in_settings() -> Both fails { NotFound, tengen.core.BadProblem } {
+    let b = Both { app: with_problem()?, window: Ui.new(0) }
+    let _ = b.app.act(.Go(.Settings))
+    let _ = b.app.act(.SetService { address: "https://api.openai.com/v1", model: "a-model", key: "", try_it: false })
+    b
+}
+
+test "given a saved service, when another is picked, then it counts at once with its own address and without the model of the first" {
     // Given
-    let s = with_problem()?
-    let _ = s.act(.SetService { address: "https://api.openai.com/v1", model: "a-model", key: "" })
-    let u = Ui.new(0)
+    let b = in_settings()?
 
     // When
-    let _ = u.on(s, .PickService(4))
+    let _ = on_both(mut b, .PickService(4), ui.Cmds.new())
 
     // Then
-    assert u.typed_address(s) == "http://localhost:11434/v1" && u.typed_model(s) == ""
-    assert s.settings.service.model == "a-model"
+    assert b.app.settings.service == tengen.app.Service { address: "http://localhost:11434/v1", model: "" }
+    assert b.window.typed_address(b.app) == "http://localhost:11434/v1" && b.window.typed_model(b.app) == ""
+}
+
+test "given two services that were used, when the user changes back, then the model of the first is there again" {
+    // Given
+    let b = in_settings()?
+    let _ = on_both(mut b, .PickService(4), ui.Cmds.new())
+
+    // When
+    let _ = on_both(mut b, .PickService(0), ui.Cmds.new())
+
+    // Then
+    assert b.window.typed_address(b.app) == "https://api.openai.com/v1" && b.window.typed_model(b.app) == "a-model"
+}
+
+test "given a well-known service, when the user wants another one, then its address is free to type and nothing is changed yet" {
+    // Given
+    let b = in_settings()?
+
+    // When
+    let _ = on_both(mut b, .PickOther, ui.Cmds.new())
+
+    // Then
+    assert b.window.is_other(b.app) && b.window.typed_address(b.app) == ""
+    assert b.app.settings.service.address == "https://api.openai.com/v1"
+}
+
+test "given a service of the user, when a known one and then the other one is picked, then the one of the user comes back" {
+    // Given
+    let b = in_settings()?
+    let _ = b.app.act(.SetService { address: "https://llm.example.org/v1", model: "mine", key: "", try_it: false })
+    let _ = on_both(mut b, .PickService(0), ui.Cmds.new())
+
+    // When
+    let _ = on_both(mut b, .PickOther, ui.Cmds.new())
+
+    // Then
+    assert b.app.settings.service == tengen.app.Service { address: "https://llm.example.org/v1", model: "mine" }
 }
 
 test "given an address that cannot be used, when it is saved, then it stays in its field and the key does not" {
@@ -136,14 +185,14 @@ test "given an address that cannot be used, when it is saved, then it stays in i
     let s = with_problem()?
     let _ = s.act(.Go(.Settings))
     let u = Ui.new(0)
-    let _ = u.on(s, .AddressTyped("http://other.example/v1"))
-    let _ = u.on(s, .KeyTyped("secret"))
+    let _ = retype(mut u, s, .Address, "http://other.example/v1")
+    let _ = type_into(mut u, s, .Key, "secret")
 
     // When
-    let _ = u.on(s, .SaveService)
+    let _ = u.on(s, .SaveService { try_it: false })
 
     // Then
-    assert u.typed_address(s) == "http://other.example/v1" && u.key == ""
+    assert u.typed_address(s) == "http://other.example/v1" && u.key.text() == ""
 }
 
 test "given a new app, when its agents are shown, then KataGo is idle and the LLM is off until there is a service" {
@@ -152,7 +201,7 @@ test "given a new app, when its agents are shown, then KataGo is idle and the LL
     let before = (engine_doing(s), coach_doing(s))
 
     // When
-    let _ = s.act(.SetService { address: "http://localhost:11434/v1", model: "a-model", key: "" })
+    let _ = s.act(.SetService { address: "http://localhost:11434/v1", model: "a-model", key: "", try_it: false })
 
     // Then
     assert before == (Doing.Idle, Doing.Off) && coach_doing(s) == .Idle
@@ -174,7 +223,7 @@ test "given letters in the finder, when something is run, then it is what these 
     let s = with_problem()?
     let u = Ui.new(0)
     let _ = u.on(s, .OpenFinder)
-    let _ = u.on(s, .Searched("katago"))
+    let _ = type_into(mut u, s, .Search, "katago")
 
     // When
     let action = u.on(s, .RunChosen)
@@ -188,7 +237,7 @@ test "given the finder, when nothing fits its letters, then there is nothing to 
     let s = with_problem()?
     let u = Ui.new(0)
     let _ = u.on(s, .OpenFinder)
-    let _ = u.on(s, .Searched("no such thing"))
+    let _ = type_into(mut u, s, .Search, "no such thing")
 
     // When / Then
     assert commands(s, u, "no such thing").is_empty() && u.on(s, .RunChosen) is .None
@@ -213,7 +262,7 @@ test "given resigning in the finder, when it is run, then the user is asked firs
     let s = with_game(.Chinese)?
     let u = Ui.new(0)
     let _ = u.on(s, .OpenFinder)
-    let _ = u.on(s, .Searched(say(s.settings.language, .Resign)))
+    let _ = type_into(mut u, s, .Search, say(s.settings.language, .Resign))
 
     // When
     let action = u.on(s, .RunChosen)
@@ -352,7 +401,7 @@ test "given other letters than a row was drawn for, when that row is clicked, th
     let s = with_problem()?
     let u = Ui.new(0)
     let _ = u.on(s, .OpenFinder)
-    let _ = u.on(s, .Searched("katago"))
+    let _ = type_into(mut u, s, .Search, "katago")
 
     // When
     let action = u.on(s, .Run { query: "", at: 0 })
@@ -366,7 +415,7 @@ test "given a typed key, when the user leaves the settings through the explorer,
     let s = with_problem()?
     let _ = s.act(.Go(.Settings))
     let u = Ui.new(0)
-    let _ = u.on(s, .KeyTyped("secret"))
+    let _ = type_into(mut u, s, .Key, "secret")
 
     // When
     let _ = u.on(s, .PickLevel(.Advanced))
@@ -374,7 +423,7 @@ test "given a typed key, when the user leaves the settings through the explorer,
     let _ = u.on(s, .Act(.Go(.Settings)))
 
     // Then
-    assert u.key == ""
+    assert u.key.text() == ""
 }
 
 test "given both appearances, when something is pointed at or pressed, then it is seen on its pane" {
@@ -676,10 +725,10 @@ test "given a replay, when the user begins to write a question, then it stops at
     let u = Ui.new(0)
 
     // When
-    let action = u.on(s, .Typed("w"))
+    let action = type_into(mut u, s, .Question, "w")
 
     // Then
-    assert action is .Some(.Halt) && u.question == "w"
+    assert action is .Some(.Halt) && u.question.text() == "w"
 }
 
 /// The field of the question while the board goes through the game again, and the window around it.
@@ -693,7 +742,7 @@ priv fn writing() -> Writing fails { NotFound, tengen.core.BadProblem } {
     let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
     let shell = ui.FakeShell {}
     let _ = scene.step_with(both, mut shell, ui.OutlineText {}, paint_both)
-    let field = ui.key("root").child("frame").child("body").child("area").child("chat").child("ask").child("frame").child("question")
+    let field = ui.key("root").child("frame").child("body").child("area").child("chat").child("ask").child("frame").child("question box").child("question")
     scene.input_with(mut both, .Focus { id: field }, paint_both, on_both)
     Writing { both, scene }
 }
@@ -708,7 +757,7 @@ test "given a replay, when a letter of the question is being composed, then it s
     w.scene.input_with(mut w.both, .Commit { text: "하" }, paint_both, on_both)
 
     // Then
-    assert !alone && w.both.window.question == "하"
+    assert !alone && w.both.window.question.text() == "하"
 }
 
 test "given two games and the question whether to resign, when the front one is closed by its key, then the other is not asked about" {

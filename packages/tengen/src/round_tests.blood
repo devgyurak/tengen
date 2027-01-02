@@ -41,7 +41,7 @@ test "given a key and settings that the user enters, when a round is over, then 
         app.act(.Begin { level: .Introductory })
 
         // When
-        app.act(.SetService { address: "https://llm.example.org/v1", model: "a-model", key: "sk-test" })
+        app.act(.SetService { address: "https://llm.example.org/v1", model: "a-model", key: "sk-test", try_it: false })
         app.act(.SetLanguage(.Japanese))
         let _ = app.round(mut engine, mut coach, 0)
 
@@ -49,6 +49,27 @@ test "given a key and settings that the user enters, when a round is over, then 
         assert tengen.store.key("https://llm.example.org") == .Some("sk-test") && app.state.can_explain()
         let settings = tengen.store.load()?.settings.get()?
         assert settings.language == .Japanese && settings.service.model == "a-model"
+    }
+}
+
+test "given a key that the system does not hand out, when the service is tried, then the user learns that and nothing is sent" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, sql.sqlite.Memory, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        tengen.store.prepare()?
+        let engine = tengen.engine.Engine.new("/nowhere")
+        defer engine.close()
+        let coach = tengen.coach.Coach.new()
+        defer coach.close()
+        let app = an_app()
+        let settings = tengen.app.Settings { service: tengen.app.Service { address: "https://llm.example.org/v1", model: "m" }, keys: .Some(["https://llm.example.org"]), ..tengen.app.Settings.first(.None) }
+        app.hear(.Started(tengen.app.Stored { settings: .Some(settings), ..nothing_stored() }))
+
+        // When
+        app.act(.SetService { address: "https://llm.example.org/v1", model: "m", key: "", try_it: true })
+        let _ = app.round(mut engine, mut coach, 0)
+
+        // Then
+        assert app.state.trial == .Failed { why: .KeyLocked, said: "" }
     }
 }
 

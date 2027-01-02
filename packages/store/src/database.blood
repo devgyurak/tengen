@@ -99,11 +99,17 @@ pub fn save_settings(s: tengen.app.Settings) needs { sql.Db } fails { sql.Error 
             ("may_send", if s.may_send { "yes" } else { "no" }),
             ("service", s.service.address.clone()),
             ("model", s.service.model.clone()),
+            ("services", services_text(s.services)),
             ("appearance", appearance_name(s.appearance)),
             ("level", "${s.level.name()}"),
             ("by_lot", if s.by_lot { "yes" } else { "no" }),
         ] {
             let _ = tx.exec(sql"INSERT OR REPLACE INTO settings(name, value) VALUES($name, $value)")?
+        }
+        // Not known is not the same as none: then the keychain is asked again at the next start.
+        if s.keys is .Some(keys) {
+            let origins = std.text.join(keys, "\n")
+            let _ = tx.exec(sql"INSERT OR REPLACE INTO settings(name, value) VALUES('keys', $origins)")?
         }
     })?
 }
@@ -134,6 +140,7 @@ priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
     let out = tengen.app.Settings.first(.None)
     let found: u64 = 0
     let known = false
+    out.keys = .None
     for r in rows {
         match r.name {
             "language" => match tengen.core.Language.from_code(r.value) { .Some(l) => out.language = l, .None => return .None }
@@ -156,6 +163,14 @@ priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
                 out.service.model = r.value.clone()
                 continue
             }
+            "services" => {
+                out.services = services_of(r.value)
+                continue
+            }
+            "keys" => {
+                out.keys = .Some(std.text.split_whitespace(r.value))
+                continue
+            }
             "appearance" => {
                 out.appearance = appearance_of(r.value)
                 continue
@@ -175,6 +190,23 @@ priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
     // Without an address the permission was given for some other service than the first one.
     if !known { out.may_send = false }
     if found == 5 { .Some(out) } else { .None }
+}
+
+/// A line for each: the address, a space, and the model. An address has no spaces.
+priv fn services_text(services: Vec<tengen.app.Service>) -> str {
+    let out = ""
+    for s in services { out.push("${s.address} ${s.model}\n") }
+    out
+}
+
+priv fn services_of(text: str) -> Vec<tengen.app.Service> {
+    let out: Vec<tengen.app.Service> = []
+    for line in std.text.split(text, "\n") {
+        let at = line.find(" ") ?? continue
+        let .Some(address) = tengen.app.clean_address("${line[0..at]}") else { continue }
+        out.push(tengen.app.Service { address, model: "${line[at + 1..line.len]}" })
+    }
+    move out
 }
 
 priv fn appearance_name(a: tengen.app.Appearance) -> str { match a { .System => "system", .Light => "light", .Dark => "dark" } }

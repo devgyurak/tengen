@@ -46,6 +46,11 @@ fn body(q: tengen.app.Question, glossary: str) -> str {
     "{\"model\":$model,\"stream\":true,\"messages\":[{\"role\":\"system\",\"content\":$system},{\"role\":\"user\",\"content\":$question}]}"
 }
 
+/// A request that holds nothing of the user.
+fn trial_body(service: tengen.app.Service) -> str {
+    "{\"model\":${std.json.encode(service.model)},\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word OK.\"}]}"
+}
+
 @derive(Copy, Eq, Show)
 enum End { Done, Failed(tengen.app.CoachTrouble) }
 
@@ -63,6 +68,79 @@ struct Answer {
     thought: Thought = .Unknown
     /// What has arrived while it is not clear yet whether it is a thought.
     held: str = ""
+    /// The status of HTTP. Nothing when there was no answer.
+    status: u64 = 0
+    /// Lines that are no piece of an answer: the body of an error, as far as it is needed.
+    rest: str = ""
+    /// What an error in the stream said.
+    complaint: str = ""
+}
+
+priv const MOST_REST: u64 = 8000
+priv const MOST_REASON: u64 = 300
+
+/// What the service gave as the reason, in one short line, without the key or anything that looks like a part of it.
+fn Answer.reason(a: Answer, secret: str) -> str {
+    if a.status == 0 { return "" }
+    let said = a.complaint.clone()
+    if said.len == 0 {
+        let body = try std.json.Value.parse_bytes(std.bytes.of_str(a.rest))
+        if body is .Ok(v) { said = complaint_in(v) }
+    }
+    let out = "HTTP ${a.status}"
+    for word in std.text.split_whitespace(without_controls(said)) {
+        if out.len + word.len > MOST_REASON {
+            out.push(" …")
+            break
+        }
+        out.push(if is_secret(word, secret) { " …" } else { " $word" })
+    }
+    out
+}
+
+/// A word with stars in it is how services write a key that they do not show. The beginning or the end of the real one counts
+/// as well.
+priv fn is_secret(word: str, secret: str) -> bool {
+    if word.contains("*") || begins_as_key(word) { return true }
+    if secret.len < 8 { return secret.len > 0 && word.contains(secret) }
+    // Anything that shares eight letters with it, wherever they are.
+    for i in 0..secret.len - 7 { if word.contains("${secret[i..i + 8]}") { return true } }
+    false
+}
+
+/// Whether a part of it begins like a key: `sk-` at the start or after a sign, not inside a name as in "disk-bound".
+priv fn begins_as_key(word: str) -> bool {
+    let before: u32 = ' '
+    let at: u64 = 0
+    for c in word.chars() {
+        let code: u32 = c
+        if code == 's' && !is_letter(before) && word[at..word.len].starts_with("sk-") { return true }
+        before = code
+        at += if code < 0x80 { 1 } else if code < 0x800 { 2 } else if code < 0x10000 { 3 } else { 4 }
+    }
+    false
+}
+
+priv fn is_letter(code: u32) -> bool { (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9') || code >= 0x80 }
+
+priv fn without_controls(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let code: u32 = c
+        // Also what turns the direction of a text around, or takes no room.
+        if code < ' ' || (code >= 0x7f && code < 0xa0) || (code >= 0x200b && code <= 0x200f) || (code >= 0x2028 && code <= 0x202e) || (code >= 0x2060 && code <= 0x206f) || code == 0xfeff { out.push(" ") } else { out.push_char(c) }
+    }
+    out
+}
+
+/// Services put it into `error.message`, `error` or `message`, and some put a list around that.
+priv fn complaint_in(v: std.json.Value) -> str {
+    if v.at_view(0) is .Some(first) { return complaint_in(first) }
+    if v.get_view("error") is .Some(e) {
+        if e.as_str() is .Some(s) { return "$s" }
+        if text_at(e, "message") is .Some(s) { return s }
+    }
+    text_at(v, "message") ?? ""
 }
 
 /// Some open models write their thoughts into the answer, between `<think>` and `</think>`, before anything else.
@@ -77,17 +155,22 @@ fn Answer.read_line(mut a: Answer, line: [u8]) {
         let space = said.find(" ") ?? said.len
         let status = tengen.core.number("${said[0..space]}") ?? 0
         let whole = said.ends_with(" 0")
+        a.status = status
         a.end = .Some(if a.complete && status == 200 && whole {
             if a.spoke { .Done } else { .Failed(.Broken) }
         } else { .Failed(a.trouble ?? trouble_of(status, .Offline)) })
         return
     }
     let data = std.bytes.of_str("data:")
-    if !std.bytes.starts_with(line, data) { return }
+    if !std.bytes.starts_with(line, data) {
+        if a.rest.len + line.len() < MOST_REST { a.rest.push("${std.text.from_utf8_lossy(line)}\n") }
+        return
+    }
     // `[DONE]` is no JSON. The reason why the model stopped came before it.
     let v = std.json.Value.parse_bytes(line[data.len()..line.len()]) catch { std.json.Bad => return }
     // Some services send an empty error with every piece.
     if v.get_view("error") is .Some(e) && !e.is_null() {
+        a.complaint = complaint_in(v)
         a.trouble = .Some(trouble_of(if e.get_view("code") is .Some(code) { code.as_u64() ?? 0 } else { 0 }, .Broken))
         return
     }

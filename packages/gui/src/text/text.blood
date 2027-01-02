@@ -117,6 +117,19 @@ pub enum Text {
     PreviousMove
     NextMove
     MoveOf { n: u64, all: u64 }
+    /// The button with three dots.
+    More
+    AidName(tengen.app.Aid)
+    SwitchAid { aid: tengen.app.Aid, on: bool }
+    GraphLabel
+    /// In place of a mark on the board.
+    BestIsPass
+    /// The lead at the move that is shown, in tenths of a point for Black. Nothing when KataGo has not looked at it.
+    GraphLead { tenths: Option<i64> }
+    /// Above the board while the pointer is on a move of an answer.
+    Peeking { variation: u64, moves: u64 }
+    /// A question about the move that KataGo likes best.
+    WhyGood { at: tengen.core.Point }
     Latest
     PlayItOut
     Replay
@@ -190,7 +203,18 @@ pub enum Text {
     KeyTitle
     KeyNote
     KeyThere
-    KeyTyped { n: u64 }
+    /// A service that is none of those with a name.
+    OtherService
+    /// Asks the service for a word.
+    TryService
+    NotSaved
+    Trying { host: str }
+    TrialAnswered
+    TrialFailed(tengen.app.CoachTrouble)
+    /// The reason in the words of the service, which are not translated.
+    ServiceSaid { said: str }
+    /// It gave no reason, only a number.
+    ServiceStatus { status: str }
     SaveKey
     RemoveKey
     MaySend { host: str }
@@ -201,6 +225,7 @@ pub enum Text {
     // Agents and the LLM service
     Explainer
     AddressLabel
+    AddressExample
     ModelLabel
     KeyLabel
     ModelNote

@@ -51,9 +51,12 @@ priv fn carry_out(r: tengen.app.Request, l: tengen.core.Language, mut engine: te
             []
         }
         .Explain(q) => {
-            // A server nearby may want none. Every other one says itself that it is missing.
-            let key = tengen.store.key(q.service.origin())
+            let .Ok(key) = key_for(q.service, q.with_key) else { return [.ExplanationFailed { id: q.id, why: .KeyLocked, said: "" }] }
             coach.ask(q, tengen.gui.glossary(l), key)
+        }
+        .TestService { id, service, with_key } => {
+            let .Ok(key) = key_for(service, with_key) else { return [.ExplanationFailed { id, why: .KeyLocked, said: "" }] }
+            coach.try_service(id, service, key)
         }
         .StopExplaining { id } => {
             coach.stop(id)
@@ -64,4 +67,11 @@ priv fn carry_out(r: tengen.app.Request, l: tengen.core.Language, mut engine: te
             .None => []
         }
     }
+}
+
+/// A key that should be there and is not handed out is an error of its own. Without this the request would go without it, and
+/// the service would seem to refuse a key that it never got.
+priv fn key_for(service: tengen.app.Service, with_key: bool) -> std.Result<Option<str>, ()> needs { ui.desktop.CredentialHost } {
+    if !with_key { return .Ok(.None) }
+    match tengen.store.key(service.origin()) { .Some(k) => .Ok(.Some(k.clone())), .None => .Err(()) }
 }

@@ -4,14 +4,28 @@ namespace tengen.gui
 pub enum Msg {
     Act(tengen.app.Action)
     Hover(Option<tengen.core.Point>)
-    Typed(str)
+    /// While the pointer is on a move of an answer, the board shows it. `PeekEnd` only counts for the one that is shown.
+    Peek(Peek)
+    PeekEnd(Peek)
+    /// The pointer went down on the line of the moves, moved there, or let go of it.
+    Scrub(Option<u64>)
+    /// `x` and `y` are where its upper left corner shall be.
+    OpenMenu { kind: MenuKind, x: f32, y: f32 }
+    CloseMenu
+    MoveInMenu(i64)
+    /// Nothing is the row that the keyboard is on.
+    ChooseInMenu(Option<u64>)
+    /// Something happened where the user writes. `from` is what was shown first.
+    Write { place: Place, from: u64, edit: Edit }
+    /// The key that decided letters has arrived by now. Of several only the latest counts.
+    Settled(u64)
     SendQuestion
-    /// The LLM service as it is typed. Nothing counts before it is saved.
+    /// One of the well-known services. It counts at once, with the model and the key that were used there before.
     PickService(u64)
-    AddressTyped(str)
-    ModelTyped(str)
-    KeyTyped(str)
-    SaveService
+    /// Any other service: the one that was used before, or an address to fill in.
+    PickOther
+    /// What is typed for a service counts from here on. `try_it` also asks it whether it answers.
+    SaveService { try_it: bool }
     /// Shows an earlier question again.
     OpenEntry(u64)
     PickLevel(tengen.core.Level)
@@ -49,7 +63,6 @@ pub enum Msg {
     Name(u64)
     OpenFinder
     CloseFinder
-    Searched(str)
     /// Up or down in what was found.
     PickFound(i64)
     /// Does the chosen one of the things that were found.
@@ -58,11 +71,16 @@ pub enum Msg {
     Run { query: str, at: u64 }
 }
 
+/// So many moves of a variation, shown on the board without being played there.
+@derive(Copy, Eq)
+pub struct Peek { entry: u64, variation: u64, moves: u64 }
+
 @derive(Copy, Eq)
 pub enum Side { Problems, Games }
 
 /// The search for something to open or to do.
 struct Finder {
+    field: Draft
     query: str
     at: u64
     /// What was found when the query was typed. It stays while KataGo plays, so that what is run is what was chosen.
@@ -93,11 +111,17 @@ struct Form { me: Option<tengen.core.Color>, rules: tengen.core.Rules, komi: ten
 /// What only the window knows. The app goes on without it.
 pub struct Ui {
     hover: Option<tengen.core.Point> = .None
-    question: str = ""
+    question: Draft = Draft {}
     /// Nothing until the user changes it; then the settings no longer fill it in.
-    address: Option<str> = .None
-    model: Option<str> = .None
-    key: str = ""
+    address: Option<Draft> = .None
+    model: Option<Draft> = .None
+    key: Draft = Draft {}
+    /// Where the keyboard is in the settings. The draft there can be a new one at any time.
+    writing: Option<Place> = .None
+    /// The user wants to type the address of a service.
+    other: bool = false
+    /// How many times letters were decided.
+    settles: u64 = 0
     /// The question whose answer is open. Without one it is the newest.
     opened: Option<u64> = .None
     level: tengen.core.Level = .Introductory
@@ -116,6 +140,10 @@ pub struct Ui {
     /// The page of the introduction.
     step: u64 = 0
     finder: Option<Finder> = .None
+    menu: Option<Menu> = .None
+    peek: Option<Peek> = .None
+    /// The pointer holds the line of the moves.
+    scrubbing: bool = false
     tip: Option<Tip> = .None
     /// How many controls the pointer came to.
     tips: u64 = 0
@@ -142,17 +170,83 @@ fn Ui.conditions(u: Ui, s: tengen.app.State) -> Form {
     first
 }
 
-fn Ui.typed_address(u: Ui, s: tengen.app.State) -> str {
-    match u.address { .Some(a) => a.clone(), .None => s.settings.service.address.clone() }
+fn Ui.typed_address(u: Ui, s: tengen.app.State) -> str { u.draft(.Address, s).text() }
+fn Ui.typed_model(u: Ui, s: tengen.app.State) -> str { u.draft(.Model, s).text() }
+
+/// What is written in a place.
+fn Ui.draft(u: Ui, place: Place, s: tengen.app.State) -> Draft {
+    match place {
+        .Question => u.question.clone()
+        .Search => if u.finder is .Some(f) { f.field.clone() } else { Draft {} }
+        .Address => if u.address is .Some(d) { d.clone() } else { Draft { active: u.writing == .Some(.Address), ..Draft.of(s.settings.service.address) } }
+        .Model => if u.model is .Some(d) { d.clone() } else { Draft { active: u.writing == .Some(.Model), ..Draft.of(s.settings.service.model) } }
+        .Key => u.key.clone()
+    }
 }
-fn Ui.typed_model(u: Ui, s: tengen.app.State) -> str {
-    match u.model { .Some(m) => m.clone(), .None => s.settings.service.model.clone() }
+
+/// Something typed for the service is not saved yet.
+fn Ui.is_changed(u: Ui, s: tengen.app.State) -> bool {
+    !u.key.is_blank() || u.typed_address(s) != s.settings.service.address || u.typed_model(s) != s.settings.service.model
+}
+
+/// Whether the service is none of the well-known ones.
+fn Ui.is_other(u: Ui, s: tengen.app.State) -> bool { u.other || !is_known(s.settings.service.address) }
+
+fn is_known(address: str) -> bool {
+    for (_, at) in tengen.app.SERVICES { if at == address { return true } }
+    false
 }
 
 priv fn Ui.forget_service(mut u: Ui) {
     u.address = .None
     u.model = .None
-    u.key = ""
+    u.key = Draft { active: u.key.active }
+    u.other = false
+}
+
+/// Takes what happened where the user writes.
+priv fn Ui.write(mut u: Ui, s: tengen.app.State, place: Place, from: u64, move e: Edit) -> Option<tengen.app.Action> {
+    let enters = e is .Enter
+    let begins = e is .Change(_) | .Compose(_) | .NewLine
+    if e is .Active(yes) { u.writing = if yes { .Some(place) } else if u.writing == .Some(place) { .None } else { u.writing } }
+    let d = u.draft(place, s)
+    // A syllable that is being composed is no order to do anything yet.
+    if enters && !d.may_enter() { return .None }
+    let before = d.text()
+    d.from = from
+    d.take(place, move e)
+    if d.settling { u.settles += 1 }
+    let text = d.text()
+    match place {
+        .Question => u.question = move d
+        .Search => if u.finder is .Some(f) {
+            let same = text == before
+            let found = if same { f.found.clone() } else { commands(s, u, text) }
+            u.finder = .Some(Finder { field: move d, query: text.clone(), at: if same { f.at } else { 0 }, found: move found })
+        }
+        .Address => u.address = .Some(move d)
+        .Model => u.model = .Some(move d)
+        .Key => u.key = move d
+    }
+    if enters { return u.on(s, match place { .Question => .SendQuestion, .Search => .RunChosen, .Address | .Model | .Key => .SaveService { try_it: false } }) }
+    // The question is about the position that the user sees while writing it.
+    if place == .Question && begins && s.runs_alone() { return .Some(.Halt) }
+    .None
+}
+
+priv fn Ui.settle(mut u: Ui) {
+    u.question.settling = false
+    u.key.settling = false
+    if u.address is .Some(d) { u.address = .Some(Draft { settling: false, ..d.clone() }) }
+    if u.model is .Some(d) { u.model = .Some(Draft { settling: false, ..d.clone() }) }
+    if u.finder is .Some(f) { u.finder = .Some(Finder { field: Draft { settling: false, ..f.field.clone() }, query: f.query.clone(), at: f.at, found: f.found.clone() }) }
+}
+
+/// Changes to a service that is known or was used before.
+priv fn Ui.change_to(mut u: Ui, s: tengen.app.State, address: str) -> Option<tengen.app.Action> {
+    u.forget_service()
+    if address == s.settings.service.address { return .None }
+    .Some(.SetService { address: "$address", model: s.settings.model_at(address), key: "", try_it: false })
 }
 
 /// The explorer shows the list in which the thing that is opened stands.
@@ -183,15 +277,25 @@ priv fn Ui.follow(mut u: Ui, s: tengen.app.State, a: tengen.app.Action) {
 pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.Action> {
     if s.screen != .Board { u.page = s.screen }
     // What was typed for a service, the key above all, is forgotten on every other screen.
-    if s.screen != .Settings { u.forget_service() }
+    if s.screen != .Settings {
+        u.forget_service()
+        u.key.active = false
+        u.writing = .None
+    }
+    // A click on a board that shows something else than the position would play where nobody meant to.
+    if u.peek is .Some(_) { if m is .Act(.Click(_)) { u.peek = .None; return .None } }
     // Whoever does something does not need the name any more.
-    if !(m is .Hover(_) | .Over(_) | .Left(_) | .Name(_)) { u.tip_over = true }
+    if !(m is .Hover(_) | .Over(_) | .Left(_) | .Name(_) | .Settled(_) | .Peek(_) | .PeekEnd(_)) {
+        u.tip_over = true
+        u.peek = .None
+    }
     match move m {
         .Act(a) => {
             u.doubt = .None
+            u.menu = .None
             if a is .Import | .CancelImport { u.form = .None }
             // A new question is the one to look at.
-            if a is .Ask { .. } | .Compare { u.opened = .None }
+            if a is .Ask { .. } | .AskAbout { .. } | .Compare { u.opened = .None }
             if a is .Go(_) { u.forget_service() }
             if a is .SetLevel(l) {
                 u.level = l
@@ -204,33 +308,65 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
             u.follow(s, a)
             return .Some(move a)
         }
-        .Hover(p) => u.hover = p
-        .Typed(text) => {
-            u.question = move text
-            // The question is about the position that the user sees while writing it.
-            if s.runs_alone() { return .Some(.Halt) }
+        .Hover(p) => {
+            u.hover = p
+            // The link that began it can be gone without a word.
+            u.peek = .None
         }
+        .Peek(k) => u.peek = .Some(k)
+        .PeekEnd(k) => if u.peek == .Some(k) { u.peek = .None }
+        .Scrub(to) => {
+            u.scrubbing = to is .Some(_)
+            if to is .Some(ply) { return .Some(.Show { ply }) }
+        }
+        .OpenMenu { kind, x, y } => {
+            // The button keeps the keyboard, so Enter comes here while the menu is open.
+            if u.menu is .Some(_) { return u.on(s, .ChooseInMenu(.None)) }
+            u.menu = .Some(Menu { kind, x, y })
+        }
+        .CloseMenu => u.menu = .None
+        .MoveInMenu(by) => if u.menu is .Some(m) {
+            let all = menu_rows(s, Look.of(s), m.kind).len().to_i64()
+            let first: i64 = if m.at is .Some(at) { at.to_i64() } else if by > 0 { -1 } else { 0 }
+            if all > 0 { u.menu = .Some(Menu { at: .Some(((first + by + all) % all).to_u64()), ..m }) }
+        }
+        .ChooseInMenu(row) => if u.menu is .Some(m) {
+            let rows = menu_rows(s, Look.of(s), m.kind)
+            let at = if row is .Some(_) { row } else { m.at }
+            if at is .Some(i) {
+                u.menu = .None
+                if i < rows.len() { return u.on(s, rows[i].msg.clone()) }
+            }
+        }
+        .Write { place, from, edit } => return u.write(s, place, from, move edit)
+        .Settled(n) => if n == u.settles { u.settle() }
         .SendQuestion => {
-            let text = std.mem.take(mut u.question)
+            let text = u.question.text()
+            u.question = Draft { active: u.question.active }
             u.opened = .None
             if std.text.trim(text).len > 0 { return .Some(.Ask { text: move text }) }
         }
-        .KeyTyped(text) => u.key = move text
-        .PickService(i) => {
-            let (_, address) = tengen.app.SERVICES[i]
-            // The model of one service means nothing to another.
-            u.model = if address == s.settings.service.address { .None } else { .Some("") }
-            u.address = .Some("$address")
-            u.key = ""
+        .PickService(i) => return u.change_to(s, tengen.app.SERVICES[i].1)
+        .PickOther => {
+            if !is_known(s.settings.service.address) {
+                u.forget_service()
+                return .None
+            }
+            for i in 0..s.settings.services.len() {
+                let x = s.settings.services[s.settings.services.len() - 1 - i].clone()
+                if !is_known(x.address) { return u.change_to(s, x.address) }
+            }
+            u.forget_service()
+            u.other = true
+            u.address = .Some(Draft.of(""))
+            u.model = .Some(Draft.of(""))
         }
-        .AddressTyped(text) => u.address = .Some(move text)
-        .ModelTyped(text) => u.model = .Some(move text)
-        .SaveService => {
-            let (address, model) = (u.typed_address(s), u.typed_model(s))
-            let key = std.mem.take(mut u.key)
+        .SaveService { try_it } => {
+            let (address, model, key) = (u.typed_address(s), u.typed_model(s), u.key.text())
+            u.key = Draft { active: u.key.active }
             // A wrong address stays in its field, so that it can be corrected.
             if tengen.app.clean_address(address) is .Some(_) { u.forget_service() }
-            return .Some(.SetService { address: move address, model: move model, key: move key })
+            return .Some(.SetService { address: move address, model: move model, key: move key, try_it })
         }
         .OpenEntry(id) => {
             u.opened = .Some(id)
@@ -307,15 +443,11 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
         }
         .Left(id) => if u.tip is .Some(t) { if t.id == id { u.tip = .None } }
         .Name(n) => if n == u.tips { u.tip_shows = true }
-        .OpenFinder => u.finder = .Some(Finder { query: "", at: 0, found: commands(s, u, "") })
+        .OpenFinder => u.finder = .Some(Finder { field: Draft {}, query: "", at: 0, found: commands(s, u, "") })
         .CloseFinder => u.finder = .None
-        .Searched(query) => {
-            let found = commands(s, u, query)
-            u.finder = .Some(Finder { query: move query, at: 0, found: move found })
-        }
         .PickFound(by) => if u.finder is .Some(f) {
             let all = f.found.len().to_i64()
-            if all > 0 { u.finder = .Some(Finder { query: f.query.clone(), at: ((f.at.to_i64() + by + all) % all).to_u64(), found: f.found.clone() }) }
+            if all > 0 { u.finder = .Some(Finder { field: f.field.clone(), query: f.query.clone(), at: ((f.at.to_i64() + by + all) % all).to_u64(), found: f.found.clone() }) }
         }
         .RunChosen => if u.finder is .Some(f) { return u.on(s, .Run { query: f.query.clone(), at: f.at }) }
         .Run { query, at } => if u.finder is .Some(f) {
@@ -330,6 +462,9 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
 
 /// Whether the field of the finder is open and has to get the keyboard.
 pub fn Ui.is_finding(u: Ui) -> bool { u.finder is .Some(_) }
+
+/// How many times letters were decided by now. `Settled` with this number follows after `SETTLE_MS`.
+pub fn Ui.decided(u: Ui) -> u64 { u.settles }
 
 /// The name that will be shown when the pointer stays where it is, by its number.
 pub fn Ui.next_name(u: Ui) -> Option<u64> { if u.tip is .Some(_) && !u.tip_shows && !u.tip_over { .Some(u.tips) } else { .None } }
@@ -363,11 +498,14 @@ priv const WIDE: f32 = 1160.0
 /// What the three buttons of the window take on the left. Their middle is 16 points below the edge.
 priv const WINDOW_BUTTONS: f32 = 78.0
 priv const SMALLEST_BOARD: f32 = 290.0
+priv const LEAST_STRIP: f32 = 540.0
+
+priv fn bar_box(w: f32) -> ui.Box { ui.Box { w: .Fixed(w), h: .Fixed(BAR), gap: 2.0, align: .Center, pad: ui.Insets { left: 2.0 } } }
 
 /// The side of the board in a window of this size. What is above and below it always has its place, so the board stays
 /// where it is.
 fn board_side(w: f32, h: f32, left: f32, chat: f32) -> f32 {
-    std.num.max<f32>(std.num.min<f32>(w - left - chat - 2.0 * GAP - 2.0 * MARGIN, h - TITLE_BAR - STATUS_BAR - TABS - 2.0 * BAR - 2.0 - 2.0 * MARGIN), SMALLEST_BOARD).floor()
+    std.num.max<f32>(std.num.min<f32>(w - left - chat - 2.0 * GAP - 2.0 * MARGIN, h - TITLE_BAR - STATUS_BAR - TABS - 2.0 * BAR - GRAPH - 2.0 * MARGIN), SMALLEST_BOARD).floor()
 }
 
 pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
@@ -376,6 +514,7 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
         look.named = t.id
         look.named_at = t.at
     }
+    look.peek = u.peek
     let p = look.p
     let size = v.vp()
     let explorer = (size.w >= WIDE) != u.turned
@@ -398,14 +537,17 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
                     if on_board || s.screen == .NewGame {
                         let g = Grid { side: board_side(size.w, size.h, left, chat) }
                         let middle = size.w - left - chat - 2.0 * GAP
+                        // The bars are as wide as the board, and wider only where that is too little for them.
+                        let strip = std.num.max<f32>(g.side, std.num.min<f32>(middle - 2.0 * MARGIN, if on_board && !s.research.is_empty() { middle } else { LEAST_STRIP }))
+                        let corner = (left + (middle - strip) / 2.0, TITLE_BAR + TABS)
                         v.col("middle", ui.Box { h: .Fill, align: .Center, style: pane(p.ground, mut v) }) { mut v =>
                             draw_tabs(s, u, look, on_board, middle, mut v)
-                            look.bar(mut v, "above") { mut v => if on_board { draw_above(s, u, look, mut v) } else { draw_players(u.conditions(s), look, mut v) } }
+                            v.row("above", bar_box(strip)) { mut v => if on_board { draw_above(s, u, look, strip, corner, mut v) } else { draw_players(u.conditions(s), look, mut v) } }
                             v.spacer("over", .Fixed(1.0), .Fill)
                             if on_board { draw_board(s, u, look, g, mut v) } else { draw_empty_board(look, g, mut v) }
                             v.spacer("under", .Fixed(1.0), .Fill)
-                            draw_progress(s, look, on_board, g.side, mut v)
-                            look.bar(mut v, "below") { mut v => if on_board { draw_below(s, look, mut v) } }
+                            draw_graph(s, u, look, on_board, g.side, mut v)
+                            v.row("below", bar_box(strip)) { mut v => if on_board { draw_below(s, look, strip, mut v) } }
                         }
                         v.col(if on_board { "chat" } else { "page" }, ui.Box { w: .Fixed(chat), h: .Fill, style: pane(p.panel, mut v) }) { mut v =>
                             if on_board { draw_chat(s, u, look, chat, mut v) } else { draw_new_game(s, u, look, mut v) }
@@ -426,10 +568,12 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
             }
             draw_status(s, look, on_board, mut v)
         }
+        if u.menu is .Some(m) { draw_menu(s, m, look, size, mut v) }
         if u.finder is .Some(f) { draw_finder(f, look, size, mut v) }
         if u.tip is .Some(t) { if u.tip_shows && !u.tip_over && v.is_hovered(t.id) { draw_tip(t, look, size, mut v) } }
     }
     if u.finder is .Some(_) { return }
+    if u.menu is .Some(_) { return }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenFinder)
     v.key(.Char { ch: 'b' }, ui.Mods { cmd: true }, .Explorer)
     v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .Act(.Go(.NewGame)))
@@ -439,7 +583,6 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
     if s.screen == .Board {
         v.key(.Left, ui.Mods {}, .Act(.Previous))
         v.key(.Right, ui.Mods {}, .Act(.Next))
-        if std.text.trim(u.question).len > 0 { v.key(.Enter, ui.Mods {}, .SendQuestion) }
     }
 }
 
@@ -631,15 +774,6 @@ fn problem_name(look: Look, s: tengen.app.State, p: tengen.core.Problem) -> str 
 
 // ---------------------------------------------------------------- around the board
 
-/// How far the board is in the moves, as a line under the board.
-priv fn draw_progress(s: tengen.app.State, look: Look, on_board: bool, width: f32, mut v: ui.View<Msg>) {
-    let part = if on_board && s.length() > 0 { s.view().to_f32() / s.length().to_f32() } else { 0.0 }
-    v.row("progress", ui.Box { w: .Fixed(width), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(color_of(look.p.line)) }) }) { mut v =>
-        v.rect("done", ui.Box { w: .Fixed(width * part), h: .Fill, style: v.style(ui.Style { bg: .Some(color_of(look.p.faint)) }) })
-    }
-    v.decorative()
-}
-
 fn notice_text(n: tengen.app.Notice) -> Text {
     match n {
         .Illegal(why) => .Refused(why)
@@ -670,79 +804,4 @@ fn draw_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
         look.sign_button(mut v, "close", "xmark", .Close, .Act(.CloseNotice))
     }
     look.hairline(mut v, "notice line")
-}
-
-/// Whose turn it is, and what can be done with the position. In a branch: where it began, and the way back.
-priv fn draw_above(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
-    if !s.research.is_empty() {
-        let r = s.research[0].clone()
-        look.sign(mut v, "arrow.triangle.branch", 12.0, look.p.text)
-        look.one_line(mut v, "where", look.say(.ResearchFrom { n: r.branch.fork() }), .Strong)
-        // While it plays both colours, answering is no choice.
-        if !r.watch { look.check(mut v, "engine", look.say(.EngineAnswers), r.engine is .Some(_), .Act(.EngineAnswers(r.engine is .None))) }
-        look.button(mut v, "fork", .BackToFork, .Quiet, .Act(.BackToFork))
-        v.spacer("gap", .Fixed(4.0), .Fixed(1.0))
-        look.button(mut v, "main", if s.table == .Problem { .BackToProblem } else { .BackToGame }, .Normal, .Act(.BackToMainLine))
-        return
-    }
-    let in_turns = s.table == .Game && s.playing[0].phase == .Turns
-    if in_turns && u.doubt == .Some(.Resign) {
-        look.one_line(mut v, "sure", look.say(.ResignSure), .Strong)
-        look.button(mut v, "yes", .Resign, .Danger, .Act(.Resign))
-        look.button(mut v, "no", .KeepPlaying, .Normal, .Act(.CloseNotice))
-        return
-    }
-    // What is over has nobody's turn. Further back in a game it is still of interest who was to play.
-    let outcome: Option<tengen.core.Outcome> = if s.table == .Game && s.playing[0].phase == .Over && s.view() == s.length() { s.playing[0].outcome } else { .None }
-    let counting = s.table == .Game && s.playing[0].phase == .Counting
-    let verdict: Option<tengen.core.Verdict> = if s.table == .Problem { s.solving[0].attempt.verdict() } else { .None }
-    v.row("turn", ui.Box { gap: 7.0, align: .Center }) { mut v =>
-        if in_turns && s.my_turn() {
-            look.mark(mut v, .NeedsYou)
-            look.one_line(mut v, "text", look.say(.YourTurn), .Signal)
-        } else if s.table == .Game && s.engine_thinks() {
-            look.mark(mut v, .Working)
-            look.one_line(mut v, "text", look.say(.EngineThinks), .Soft)
-        } else if outcome is .Some(o) {
-            look.sign(mut v, "flag.checkered", 12.0, look.p.text)
-            look.one_line(mut v, "text", look.say(.OutcomeOf(o)), .Plain)
-        } else if counting {
-            look.sign(mut v, "checklist", 12.0, look.p.text)
-            look.one_line(mut v, "text", look.say(.CountTitle), .Plain)
-        } else if verdict is .Some(x) {
-            look.sign(mut v, if x == .Solved { "checkmark" } else { "xmark" }, 12.0, if x == .Solved { look.p.good } else { look.p.danger })
-            look.one_line(mut v, "text", look.say(.VerdictName(x)), if x == .Solved { .Good } else { .Bad })
-        } else {
-            let turn = s.position().turn()
-            v.rect("stone", ui.Box.fixed(12.0, 12.0).with_style(v.style(look.stone(turn, 12.0, 1.0))))
-            look.one_line(mut v, "text", look.say(.ToPlay(turn)), .Plain)
-        }
-    }
-    v.describe_live_polite()
-    if in_turns && s.my_turn() { look.button(mut v, "pass", .Pass, .Quiet, .Act(.Pass)) }
-    if s.length() > 0 && ((s.table == .Problem && !s.is_solved()) || in_turns) { look.button(mut v, "back", .TakeBack, .Quiet, .Act(.TakeBack)) }
-    if s.table == .Problem { look.button(mut v, "again", .TryAgain, .Quiet, .Act(.TryAgain)) } else if s.view() > 0 { look.button(mut v, "compare", .Compare, .Quiet, .Act(.Compare)) }
-    look.button(mut v, "out", .PlayItOut, .Quiet, .Act(.PlayItOut))
-    if in_turns { look.button(mut v, "resign", .Resign, .Quiet, .Consider(.Resign)) }
-}
-
-/// The way through the moves.
-priv fn draw_below(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
-    v.row("left", ui.Box { align: .Center }) { mut v =>
-        if s.can_watch() { look.button(mut v, "watch", if s.is_watching() { .StopWatching } else { .WatchEngine }, .Quiet, .Act(if s.is_watching() { .Halt } else { .WatchEngine })) }
-    }
-    look.sign_button(mut v, "first", "chevron.left.to.line", .FirstMove, .Act(.Show { ply: 0 }))
-    look.sign_button(mut v, "previous", "chevron.left", .PreviousMove, .Act(.Previous))
-    let style = v.style(ui.Style { font: ui.Font { align: .Center, line_height: CODE * 1.5, ..ui.Font.sized(CODE, ui.FACE_MONO) }, color: .Some(color_of(look.p.dim)) })
-    v.text_box("count", "${s.view()} / ${s.length()}", .Fixed(84.0), .Hug, style)
-    v.describe_label(look.say(.MoveOf { n: s.view(), all: s.length() }))
-    look.sign_button(mut v, "next", "chevron.right", .NextMove, .Act(.Next))
-    look.sign_button(mut v, "last", "chevron.right.to.line", .LastMove, .Act(.Show { ply: s.length() }))
-    let playing = s.replaying is .Some(_)
-    look.sign_button(mut v, "replay", if playing { "pause.fill" } else { "play.fill" }, if playing { .PauseReplay } else { .Replay }, .Act(if playing { .Halt } else { .Replay }))
-    v.row("right", ui.Box { justify: .End }) { mut v =>
-        if s.table != .Game || !s.research.is_empty() { return }
-        let marked = s.playing[0].record.is_bookmarked(s.playing[0].view)
-        look.sign_button(mut v, "bookmark", if marked { "bookmark.fill" } else { "bookmark" }, if marked { .DropBookmark } else { .SetBookmark }, .Act(.Bookmark))
-    }
 }

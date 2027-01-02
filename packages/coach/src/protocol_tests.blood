@@ -6,7 +6,7 @@ fn question(id: u64, text: str) -> tengen.app.Question {
     let moves: Vec<tengen.core.Move> = []
     for name in ["Q16", "D4"] { if tengen.core.Point.from_name(name) is .Some(p) { moves.push(.Play(p)) } }
     let variation = tengen.app.Variation { origin: .Asked, turns: tengen.app.legal_part(position, moves), lead: .Some(-15), win: .Some(380), first_sight: .Some(120), visits: 100, techniques: [.Ko] }
-    tengen.app.Question { id, service: tengen.app.Service { address: "https://llm.example/v1", model: "a-model" }, language: .Korean, text: "$text", position, variations: [variation], goal: .None, level: .None }
+    tengen.app.Question { id, with_key: true, service: tengen.app.Service { address: "https://llm.example/v1", model: "a-model" }, language: .Korean, text: "$text", position, variations: [variation], goal: .None, level: .None }
 }
 
 priv fn read(lines: [str]) -> Answer {
@@ -165,4 +165,54 @@ test "given estimates for both players, when the model is told, then the one who
     // When / Then
     assert win_text(even) == "B 50%" && win_text(0) == "W >99%" && win_text(996) == "B >99%"
     assert lead_text(0) == "B+0.0" && lead_text(-27) == "W+2.7" && lead_text(35) == "B+3.5"
+}
+
+test "given errors on several lines, in a list or in the stream, when they are read, then the reason of the service is known" {
+    // Given
+    let lines = read(["{", "  \"error\": {", "    \"message\": \"This key needs a workspace.\",", "    \"code\": \"x\"", "  }", "}", "tengen-status 400 0"])
+    let list = read(["[{\"error\":{\"code\":404,\"message\":\"No such model\"}}]", "tengen-status 404 0"])
+    let stream = read(["data: {\"error\":{\"code\":503,\"message\":\"Too busy\"}}", "tengen-status 200 0"])
+
+    // When / Then
+    assert lines.reason("") == "HTTP 400 This key needs a workspace." && list.reason("") == "HTTP 404 No such model"
+    assert stream.reason("") == "HTTP 200 Too busy"
+}
+
+test "given a service that repeats the key or a part of it, when its reason is shown, then no part of the key is in it" {
+    // Given
+    let masked = read(["{\"error\":{\"message\":\"Incorrect key provided: abcd****wxyz. Look\"}}", "tengen-status 401 0"])
+    let whole = read(["{\"error\":{\"message\":\"bad key 'abcd-efgh-ijkl-mnop'\"}}", "tengen-status 401 0"])
+    let part = read(["{\"error\":\"bad key …gh-ijkl-mnop\"}", "tengen-status 401 0"])
+    let key = "abcd-efgh-ijkl-mnop"
+
+    // When / Then
+    assert masked.reason(key) == "HTTP 401 Incorrect key provided: … Look"
+    assert whole.reason(key) == "HTTP 401 bad key …" && part.reason(key) == "HTTP 401 bad key …"
+}
+
+test "given no answer at all or one without words, when the reason is asked for, then nothing is made up" {
+    // Given
+    let offline = read(["tengen-status 000 7"])
+    let page = read(["<html>gateway</html>", "tengen-status 502 0"])
+
+    // When / Then
+    assert offline.reason("") == "" && page.reason("") == "HTTP 502"
+}
+
+test "given a service, when it is tried, then the request holds its model and nothing of the user" {
+    // Given
+    let service = tengen.app.Service { address: "https://llm.example/v1", model: "a-model" }
+
+    // When / Then
+    assert trial_body(service) == "{\"model\":\"a-model\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the word OK.\"}]}"
+}
+
+test "given a reason with words that only look like a key, when it is shown, then they stay and a real key does not" {
+    // Given
+    let harmless = Answer { status: 400, rest: "{\"error\":\"Model task-router is disk-bound\"}" }
+    let key = Answer { status: 401, rest: "{\"error\":\"bad key=sk-abc (sk-def)\"}" }
+
+    // When / Then
+    assert harmless.reason("") == "HTTP 400 Model task-router is disk-bound"
+    assert key.reason("") == "HTTP 401 bad … …"
 }

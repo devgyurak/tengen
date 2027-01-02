@@ -18,6 +18,8 @@ struct Palette {
     selected: u32
     /// While it is pressed, and while the keyboard is on it, where the window library adds a ring.
     pressed: u32
+    /// Behind letters that are chosen.
+    chosen: u32
     /// Hairlines between areas.
     line: u32
     text: u32
@@ -25,6 +27,8 @@ struct Palette {
     faint: u32
     /// Something needs the user. Nothing else has this colour.
     signal: u32
+    /// The same as a sign, which needs less contrast than letters and may be brighter.
+    beacon: u32
     /// Behind what needs the user: a breath of the signal.
     waiting: u32
     danger: u32
@@ -35,13 +39,13 @@ struct Palette {
 
 /// Warm graphite, as killerwhale has it: it lets the wood of the board belong to the window.
 const DARK: Palette = Palette {
-    dark: true, sunken: 0x0f0e0d, ground: 0x171614, panel: 0x1f1d1a, raised: 0x2a2723, hover: 0x332f2a, selected: 0x38342e, pressed: 0x413c35, line: 0x36322c
-    text: 0xeae5db, dim: 0xc4bdb0, faint: 0xafa89b, signal: 0xff7a1a, waiting: 0x3a210f, danger: 0xf5887e, good: 0x93b37c
+    dark: true, sunken: 0x0f0e0d, ground: 0x171614, panel: 0x1f1d1a, raised: 0x2a2723, hover: 0x332f2a, selected: 0x38342e, pressed: 0x413c35, chosen: 0x24466b, line: 0x36322c
+    text: 0xeae5db, dim: 0xc4bdb0, faint: 0xafa89b, signal: 0xff7a1a, beacon: 0xff7a1a, waiting: 0x3a210f, danger: 0xf5887e, good: 0x93b37c
     mark: 0x7ab8ff
 }
 const LIGHT: Palette = Palette {
-    dark: false, sunken: 0xe9e7e3, ground: 0xffffff, panel: 0xf8f7f5, raised: 0xeeece8, hover: 0xe3e0da, selected: 0xd9d5cd, pressed: 0xccc8bf, line: 0xdedbd5
-    text: 0x1f1d1a, dim: 0x46423b, faint: 0x57534b, signal: 0x943700, waiting: 0xfbe9db, danger: 0xa0201b, good: 0x126b3c
+    dark: false, sunken: 0xe9e7e3, ground: 0xffffff, panel: 0xf8f7f5, raised: 0xeeece8, hover: 0xe3e0da, selected: 0xd9d5cd, pressed: 0xccc8bf, chosen: 0xb9d6fb, line: 0xdedbd5
+    text: 0x1f1d1a, dim: 0x46423b, faint: 0x57534b, signal: 0x943700, beacon: 0xdd5a00, waiting: 0xffe0c4, danger: 0xa0201b, good: 0x126b3c
     mark: 0x0d55ad
 }
 
@@ -84,6 +88,8 @@ struct Look {
     p: Palette
     /// The control whose name is shown or about to be.
     named: ui.Id = ui.NO_KEY
+    /// What of an answer the board shows while the pointer is on it.
+    peek: Option<Peek> = .None
     named_at: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 }
 
@@ -282,23 +288,16 @@ fn Look.part(l: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| ->
     v.col(key, ui.Box { gap: 8.0, pad: ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 12.0 } }, body)
 }
 
-/// A field for one line of text. The window library shows `name` in it while it is empty.
-fn Look.field(l: Look, mut v: ui.View<Msg>, key: str, name: str, value: str, hidden: bool, send: (move str) -> Msg) {
-    // The library has no field for secrets, so hidden letters have the colour of the field they are in.
-    let ink = if value.len == 0 { l.p.faint } else if hidden { l.p.ground } else { l.p.text }
-    let style = v.style(ui.Style {
-        focus_for: v.scope_id().child(key)
-        bg: .Some(color_of(l.p.ground)), color: .Some(color_of(ink)), caret_ink: .Some(color_of(l.p.text)), border: .Some(color_of(l.p.line)), hover_border: .Some(color_of(l.p.faint)), border_w: 1.0
-        radius: ROUND, pad: ui.Insets { left: 10.0, right: 10.0, top: 4.0, bottom: 4.0 }, font: l.font(BODY, false)
-    })
-    v.field(key, name, value, ui.FieldSpec { h: .Fixed(30.0), style, font: .Some(l.font(BODY, false)) }, send)
+/// A field for one line of text, with its frame. `hint` is in it while it is empty.
+fn Look.field(l: Look, mut v: ui.View<Msg>, place: Place, hint: str, d: Draft) {
+    let frame = v.style(ui.Style { focus_for: v.scope_id().child("frame").child("text box").child("text"), bg: .Some(color_of(l.p.ground)), border: .Some(color_of(if d.active { l.p.dim } else { l.p.line })), hover_border: .Some(color_of(l.p.faint)), border_w: 1.0, radius: ROUND, clip_children: true })
+    v.col("frame", ui.Box { w: .Fixed(FIELD), style: frame, pad: ui.Insets.all(1.0) }) { mut v =>
+        draw_writing(Paper { place, hint: "$hint", width: FIELD - 2.0, ground: l.p.ground, pad: 4.0 }, d, l, "text", mut v)
+    }
 }
 
-/// The same without a frame of its own, for a field that shares one with its buttons. That frame shows the focus.
-fn Look.bare_field(l: Look, mut v: ui.View<Msg>, key: str, name: str, value: str, ground: u32, send: (move str) -> Msg) {
-    let style = v.style(ui.Style { bg: .Some(color_of(ground)), color: .Some(color_of(if value.len == 0 { l.p.faint } else { l.p.text })), caret_ink: .Some(color_of(l.p.text)), pad: ui.Insets { left: 8.0, right: 8.0, top: 5.0, bottom: 4.0 }, font: l.font(BODY, false) })
-    v.field(key, name, value, ui.FieldSpec { h: .Fixed(32.0), style, font: .Some(l.font(BODY, false)) }, send)
-}
+/// As wide as an address needs and the smallest window has.
+priv const FIELD: f32 = 440.0
 
 /// What an agent does. Each state has its own shape, so that nobody needs to tell colours apart, and none is a disc or a
 /// ring: those are stones.
@@ -310,7 +309,7 @@ priv const MARK: f32 = 10.0
 fn Look.mark(l: Look, mut v: ui.View<Msg>, d: Doing) {
     v.row("mark", ui.Box.fixed(MARK, MARK).with_align(.Center).with_justify(.Center)) { mut v =>
         match d {
-            .NeedsYou => v.rect("m", ui.Box.fixed(MARK - 1.0, MARK - 1.0).with_style(v.style(ui.Style { bg: .Some(color_of(l.p.signal)), radius: 2.0 })))
+            .NeedsYou => v.rect("m", ui.Box.fixed(MARK - 1.0, MARK - 1.0).with_style(v.style(ui.Style { bg: .Some(color_of(l.p.beacon)), radius: 2.0 })))
             // An arc that turns by itself, without another frame of the whole window.
             .Working | .Starting => v.canvas("m", ui.Size { w: MARK, h: MARK }) { mut c, _ =>
                 c.arc(ui.canvas.Pt { x: MARK / 2.0, y: MARK / 2.0 }, 3.9, 0.0, 4.2, ui.canvas.StrokeStyle { width: 1.6, ink: color_of(l.p.text), drift: .Spin { rad_per_s: 4.0 } })

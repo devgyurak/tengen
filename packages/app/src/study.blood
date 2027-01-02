@@ -165,11 +165,14 @@ pub struct Entry {
     priv base: Option<Analysis>
     priv after: Option<Analysis>
     priv after_best: Option<Analysis>
+    /// By `State.run_ms`.
     priv since_ms: u64
     pub answer: Answer
     pub variations: Vec<Variation>
     /// What the LLM has written so far. Show `checked_text` of it, never this.
     pub raw: str
+    /// What the service gave as the reason when it did not explain.
+    pub said: str = ""
 }
 
 /// Tenths of a point that the move in question costs its player against the best one, when both were searched. Nothing in
@@ -197,6 +200,8 @@ fn Entry.best_move(e: Entry) -> Option<tengen.core.Move> {
 
 /// A question for the LLM: what the user wrote, the position, and the evidence. Nothing else about the user or the game.
 pub struct Question {
+    /// There is a key for the service.
+    pub with_key: bool
     pub id: u64
     pub service: Service
     pub language: tengen.core.Language

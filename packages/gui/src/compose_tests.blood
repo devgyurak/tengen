@@ -1,0 +1,260 @@
+namespace tengen.gui
+
+/// Ten for a letter of the alphabet, twenty for every other one.
+priv fn widths(text: str) -> f32 {
+    let out: f32 = 0.0
+    for (_, code) in letters(text) { out += if code < 0x80 { 10.0 } else { 20.0 } }
+    out
+}
+
+priv fn lines(text: str, width: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in rows_of(text, width, { t => widths(t) }) { out.push("${text[r.from..r.to]}") }
+    move out
+}
+
+test "given words, when they do not fit into a line, then it ends between words and a long word is parted" {
+    // Given
+    let width: f32 = 60.0
+
+    // When / Then
+    assert lines("one two six", width) == ["one ", "two ", "six"]
+    assert lines("abcdefghij", width) == ["abcdef", "ghij"]
+    assert lines("흑이 산다", width) == ["흑이 ", "산다"]
+}
+
+test "given Chinese text, when it is parted, then it is parted anywhere but not before what closes a sentence" {
+    // Given
+    let text = "黑棋已活。"
+
+    // When / Then
+    assert lines(text, 80.0) == ["黑棋已", "活。"]
+}
+
+test "given breaks, when a text is laid out, then each ends a line and the last one begins another" {
+    // Given
+    let text = "a$BREAK${BREAK}b$BREAK"
+
+    // When / Then
+    assert lines(text, 60.0) == ["a$BREAK", "$BREAK", "b$BREAK", ""]
+}
+
+/// The settings with an address, drawn, with the keyboard on the field of `place`.
+priv struct Typing { both: Both, scene: ui.Scene<Msg>, field: ui.Id, at: ui.Rect }
+
+priv fn typing(place: str) -> Typing fails { NotFound, tengen.core.BadProblem } {
+    let app = with_problem()?
+    let _ = app.act(.Go(.Settings))
+    let _ = app.act(.SetService { address: "https://llm.example.org/v1", model: "a-model", key: "", try_it: false })
+    let both = Both { app, window: Ui.new(0) }
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 1400.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(both, mut shell, ui.OutlineText {}, paint_both)
+    let field = ui.key("root").child("frame").child("body").child("area").child("page").child("all").child("rows").child(place).child("do").child("frame").child("text box").child("text")
+    let at = scene.rect_of(field).get()?
+    Typing { both, scene, field, at }
+}
+
+priv fn Typing.click(mut t: Typing, x: f32, times: u64) {
+    for _ in 0..times {
+        t.scene.input_with(mut t.both, .Down { x: t.at.x + x, y: t.at.y + t.at.h / 2.0 }, paint_both, on_both)
+        t.scene.input_with(mut t.both, .Up { x: t.at.x + x, y: t.at.y + t.at.h / 2.0 }, paint_both, on_both)
+    }
+}
+
+priv fn Typing.letters(mut t: Typing, text: str) { t.scene.input_with(mut t.both, .Commit { text: "$text" }, paint_both, on_both) }
+
+test "given an address, when it is clicked twice and something is typed, then that takes its place" {
+    // Given
+    let t = typing("address")?
+
+    // When
+    t.click(40.0, 2)
+    t.letters("x")
+
+    // Then
+    assert t.both.window.typed_address(t.both.app) == "x"
+}
+
+test "given a name of a model, when the pointer is dragged over all of it and something is typed, then that takes its place" {
+    // Given
+    let t = typing("model")?
+
+    // When
+    t.scene.input_with(mut t.both, .Down { x: t.at.x + 2.0, y: t.at.y + 10.0 }, paint_both, on_both)
+    t.scene.input_with(mut t.both, .Move { x: t.at.x + 400.0, y: t.at.y + 10.0 }, paint_both, on_both)
+    t.scene.input_with(mut t.both, .Up { x: t.at.x + 400.0, y: t.at.y + 10.0 }, paint_both, on_both)
+    t.letters("new")
+
+    // Then
+    assert t.both.window.typed_model(t.both.app) == "new"
+}
+
+test "given a name of a model, when it is clicked once behind its end, then what is typed is added" {
+    // Given
+    let t = typing("model")?
+
+    // When
+    t.click(400.0, 1)
+    t.letters("-2")
+
+    // Then
+    assert t.both.window.typed_model(t.both.app) == "a-model-2"
+}
+
+test "given a key that is pasted with spaces and a break, when it is typed on, then the key is whole and only stars are seen" {
+    // Given
+    let t = typing("secret")?
+    t.click(40.0, 1)
+
+    // When
+    t.letters(" abc\ndef ")
+    t.scene.input_with(mut t.both, .Key { key: .Left }, paint_both, on_both)
+    t.letters("X")
+
+    // Then
+    assert t.both.window.key.text() == "abcdeXf" && t.both.window.key.shown(.Key).0 == "*******"
+}
+
+test "given a question, when it is written on two lines, then shift and enter break it and both lines are asked" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+
+    // When
+    let _ = type_into(mut u, s, .Question, "why")
+    let _ = u.on(s, .Write { place: .Question, from: 0, edit: .NewLine })
+    let _ = type_into(mut u, s, .Question, "not")
+    let asked = u.on(s, .Write { place: .Question, from: 0, edit: .Enter })
+
+    // Then
+    assert asked is .Some(.Ask { text: "why\nnot" }) && u.question.text() == ""
+}
+
+test "given a syllable that is being composed, when enter is pressed then and just after, then nothing is sent" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+    let _ = u.on(s, .Write { place: .Question, from: 0, edit: .Compose("하") })
+
+    // When
+    let during = u.on(s, .Write { place: .Question, from: 0, edit: .Enter })
+    let _ = type_into(mut u, s, .Question, "하", .Commit)
+    let just_after = u.on(s, .Write { place: .Question, from: 0, edit: .Enter })
+    let _ = u.on(s, .Settled(u.decided()))
+    let later = u.on(s, .Write { place: .Question, from: 0, edit: .Enter })
+
+    // Then
+    assert during is .None && just_after is .None && later is .Some(.Ask { text: "하" })
+}
+
+/// A window with the keyboard on its field for the search.
+fn with_finder() -> Both fails { tengen.core.BadProblem } {
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let _ = b.window.on(b.app, .OpenFinder)
+    b
+}
+
+test "given the keyboard in the finder, when down is pressed, then the next thing is chosen" {
+    // Given
+    let b = with_finder()?
+    let scene = opened(b)
+    give_keyboard(mut b, mut scene)?
+
+    // When
+    scene.input_with(mut b, .Key { key: .Down }, paint_both, on_both)
+
+    // Then
+    assert b.window.finder.get()?.at == 1
+}
+
+test "given the keyboard in the finder, when Escape is pressed, then it closes" {
+    // Given
+    let b = with_finder()?
+    let scene = opened(b)
+    give_keyboard(mut b, mut scene)?
+
+    // When
+    scene.input_with(mut b, .Key { key: .Escape }, paint_both, on_both)
+
+    // Then
+    assert b.window.finder is .None
+}
+
+test "given the keyboard in the name of the model, when Enter saves it, then the caret is still there" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.Go(.Settings))
+    let u = Ui.new(0)
+    let _ = u.on(s, .Write { place: .Model, from: 0, edit: .Active(true) })
+    let _ = type_into(mut u, s, .Model, "m")
+
+    // When
+    let _ = u.on(s, .Write { place: .Model, from: 0, edit: .Enter })
+
+    // Then
+    assert u.draft(.Model, s).active
+}
+
+/// Two lines of five letters, parted without a space, each letter ten points wide.
+fn parted() -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for i in 0..5u64 { out.push(Spot { at: i, row: 0, x: i.to_f32() * 10.0 }) }
+    out.push(Spot { at: 5, row: 0, x: 50.0, late: true })
+    for i in 5..11u64 { out.push(Spot { at: i, row: 1, x: (i - 5).to_f32() * 10.0 }) }
+    move out
+}
+
+test "given a line that was parted inside a word, when the caret goes to its end, then it stays in that line" {
+    // Given
+    let spots = parted()
+
+    // When
+    let end = step_to("abcdefghij", 2, false, .LineEnd, spots)
+
+    // Then
+    assert end.at == 5 && end.late && place_of(spots, end.at, end.late) == (0, 50.0)
+}
+
+test "given the caret at the end of a parted line, when it goes to the beginning of the line, then it is the same line" {
+    // Given
+    let spots = parted()
+
+    // When
+    let start = step_to("abcdefghij", 5, true, .LineStart, spots)
+
+    // Then
+    assert start.at == 0
+}
+
+test "given letters that are being composed, when the user clicks behind them, then the place is one of the written text" {
+    // Given
+    let (begins, composed): (u64, u64) = (2, 3)
+
+    // When
+    let behind = in_field(Spot { at: 9, row: 0, x: 0.0 }, begins, composed, 0)
+    let inside = in_field(Spot { at: 4, row: 0, x: 0.0 }, begins, composed, 0)
+
+    // Then
+    assert behind.at == 6 && inside.at == 2
+}
+
+test "given a whole file on the clipboard, when it is pasted into the question, then only its beginning is kept" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+
+    // When
+    let _ = type_into(mut u, s, .Question, "a".repeat(5000), .Paste)
+
+    // Then
+    assert u.question.text().len == MOST_WRITTEN
+}
+
+/// A click into the field, as the program sends the keyboard there.
+fn give_keyboard(mut b: Both, mut scene: ui.Scene<Msg>) fails { NotFound } {
+    let at = scene.rect_of(finder_field()).get()?
+    scene.input_with(mut b, .Down { x: at.x + 20.0, y: at.y + 10.0 }, paint_both, on_both)
+    scene.input_with(mut b, .Up { x: at.x + 20.0, y: at.y + 10.0 }, paint_both, on_both)
+    redraw(b, mut scene)
+}

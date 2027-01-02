@@ -9,6 +9,8 @@ pub linear struct Coach {
     /// The question that the process is about.
     priv id: u64 = 0
     priv answer: Answer
+    /// The key of this request, to keep it out of what the service says.
+    priv secret: str = ""
     priv outgoing: std.bytes.Bytes
     priv incoming: std.bytes.Bytes
 }
@@ -21,21 +23,32 @@ fn Coach.with_program(program: str) -> Coach {
 
 /// Asks for an explanation. One that is under way ends. `glossary` has the Go terms of the language of the question.
 pub fn Coach.ask(mut c: Coach, q: tengen.app.Question, glossary: str, key: Option<str>) -> Vec<tengen.app.Event> needs { std.sys.Process } {
+    c.send(q.id, q.service, key, body(q, glossary))
+}
+
+/// Asks the service for a word, to see whether address, model and key are right. Nothing of the user is in it.
+pub fn Coach.try_service(mut c: Coach, id: u64, service: tengen.app.Service, key: Option<str>) -> Vec<tengen.app.Event> needs { std.sys.Process } {
+    c.send(id, service, key, trial_body(service))
+}
+
+priv fn Coach.send(mut c: Coach, id: u64, service: tengen.app.Service, key: Option<str>, body: str) -> Vec<tengen.app.Event> needs { std.sys.Process } {
     c.end()
     // The key becomes a line of a configuration, so anything else than plain characters could become another line.
-    if key is .Some(k) { if !is_key(k) { return [.ExplanationFailed { id: q.id, why: .BadKey }] } }
+    if key is .Some(k) { if !is_key(k) { return [.ExplanationFailed { id, why: .BadKey, said: "" }] } }
     let command = std.sys.command(c.program)
     // The first argument keeps a .curlrc of the user out. Everything else comes through standard input, because other
     // programs can see the arguments of a process.
     command.args = ["--disable", "--config", "-"]
     let options = std.sys.SpawnOptions.piped()
     options.own_group = true
-    let child = std.sys.spawn_io(command, options) catch { std.sys.IoError => return [.ExplanationFailed { id: q.id, why: .Broken }] }
+    let child = std.sys.spawn_io(command, options) catch { std.sys.IoError => return [.ExplanationFailed { id, why: .Broken, said: "" }] }
     c.hold(move child)
-    c.id = q.id
+    c.id = id
     c.answer = Answer {}
-    let text = configuration(q.service, key, body(q, glossary))
+    let text = configuration(service, key, body)
     c.outgoing.push_str_range(text, 0, text.len)
+    // Services repeat parts of a key when they refuse it.
+    if key is .Some(k) { c.secret = k.clone() }
     []
 }
 
@@ -59,12 +72,12 @@ pub fn Coach.poll(mut c: Coach) -> Vec<tengen.app.Event> needs { std.sys.Process
     if c.answer.end is .Some(end) {
         out.push(match end {
             .Done => .ExplanationDone { id: c.id }
-            .Failed(why) => .ExplanationFailed { id: c.id, why }
+            .Failed(why) => .ExplanationFailed { id: c.id, why, said: c.answer.reason(c.secret) }
         })
         c.end()
     } else if !open {
         // It ended without saying how.
-        out.push(.ExplanationFailed { id: c.id, why: .Broken })
+        out.push(.ExplanationFailed { id: c.id, why: .Broken, said: "" })
         c.end()
     }
     move out
@@ -81,6 +94,7 @@ priv fn Coach.hold(mut c: Coach, move child: std.sys.IoChild) needs { std.sys.Pr
 
 priv fn Coach.end(mut c: Coach) needs { std.sys.Process } {
     if c.child.take() is .Some(child) { child.abort() }
+    c.secret = ""
     c.outgoing.clear()
     c.incoming.clear()
 }

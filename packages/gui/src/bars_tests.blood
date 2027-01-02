@@ -1,0 +1,311 @@
+namespace tengen.gui
+
+/// The middle column of the window, in which the board stands.
+fn in_middle(name: str) -> ui.Id { ui.key("root").child("frame").child("body").child("area").child("middle").child(name) }
+
+/// A window of 1280 by 820 that was drawn once.
+fn opened(b: Both) -> ui.Scene<Msg> {
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    redraw(b, mut scene)
+    move scene
+}
+
+fn redraw(b: Both, mut scene: ui.Scene<Msg>) {
+    let shell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+}
+
+/// A game of some moves that was resigned, so that its line of moves can be walked along.
+fn with_moves() -> tengen.app.State fails { NotFound, tengen.core.BadProblem } {
+    let s = with_game(.Chinese)?
+    for (mine, its) in [("D4", "Q16"), ("Q4", "D16"), ("K4", "K16")] {
+        let asked = s.act(.Click(spot(mine)?))
+        reply(mut s, asked, .Play(spot(its)?))
+    }
+    let _ = s.act(.Resign)
+    s
+}
+
+/// An answer with one variation that begins at K10.
+fn with_answer() -> Both fails { NotFound, tengen.core.BadProblem } {
+    let s = with_moves()?
+    let asked = s.act(.Ask { text: "what now?" })
+    reply(mut s, asked, .Play(spot("K10")?))
+    Both { app: move s, window: Ui.new(0) }
+}
+
+test "given a place on the line of moves, when it is clicked, then the nearest move is meant" {
+    // Given
+    let (width, length): (f32, u64) = (600.0, 6)
+
+    // When / Then
+    assert ply_at(149.0, width, length) == 1 && ply_at(151.0, width, length) == 2
+    assert ply_at(-20.0, width, length) == 0 && ply_at(900.0, width, length) == 6
+}
+
+test "given the line of moves, when it is dragged along, then the board follows until the button is let go" {
+    // Given
+    let b = Both { app: with_moves()?, window: Ui.new(0) }
+    let scene = opened(b)
+    let line = scene.rect_of(in_middle("progress").child("line")).get()?
+    let y = line.y + line.h / 2.0
+
+    // When
+    scene.input_with(mut b, .Down { x: line.x + 2.0, y }, paint_both, on_both)
+    let first = b.app.view()
+    redraw(b, mut scene)
+    scene.input_with(mut b, .Move { x: line.x + line.w / 2.0, y }, paint_both, on_both)
+    let second = b.app.view()
+    redraw(b, mut scene)
+    scene.input_with(mut b, .Up { x: line.x + line.w / 2.0, y }, paint_both, on_both)
+    redraw(b, mut scene)
+    scene.input_with(mut b, .Move { x: line.x + 2.0, y }, paint_both, on_both)
+
+    // Then
+    assert first == 0 && second == 3 && b.app.view() == 3
+}
+
+test "given a variation, when the pointer is on one of its moves, then the board shows it and nothing is played" {
+    // Given
+    let b = with_answer()?
+    let before = b.app.position().state()
+    let entry = b.app.entries[0].id
+
+    // When
+    let asked = b.window.on(b.app, .Peek(Peek { entry, variation: 0, moves: 1 }))
+
+    // Then
+    let (position, m) = peeked(b.app, b.window.peek).get()?
+    assert position.at(spot("K10")?) is .Some(_) && m.numbers == [(spot("K10")?, 1)]
+    assert asked is .None && b.app.research.is_empty() && b.app.position().state() == before
+}
+
+test "given the pointer that went from one move to the next, when it leaves the first, then the second stays on the board" {
+    // Given
+    let b = with_answer()?
+    let (first, second) = (Peek { entry: 1, variation: 0, moves: 1 }, Peek { entry: 1, variation: 0, moves: 2 })
+    let _ = b.window.on(b.app, .Peek(first))
+    let _ = b.window.on(b.app, .Peek(second))
+
+    // When
+    let _ = b.window.on(b.app, .PeekEnd(first))
+
+    // Then
+    assert b.window.peek == .Some(second)
+}
+
+test "given a move that is shown while the pointer is on it, when the user does something, then the board is the real one again" {
+    // Given
+    let b = with_answer()?
+    let _ = b.window.on(b.app, .Peek(Peek { entry: b.app.entries[0].id, variation: 0, moves: 1 }))
+
+    // When
+    let _ = b.window.on(b.app, .Act(.Previous))
+
+    // Then
+    assert peeked(b.app, b.window.peek) is .None
+}
+
+test "given an answer that is gone, when its move would be shown, then the board stays as it is" {
+    // Given
+    let s = with_moves()?
+
+    // When / Then
+    assert peeked(s, .Some(Peek { entry: 99, variation: 0, moves: 1 })) is .None
+}
+
+test "given the menu that a click has opened, when the arrows go down twice and Enter is pressed, then the second thing is switched on" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = opened(b)
+    let sign = scene.rect_of(in_middle("above").child("menu")).get()?
+    scene.input_with(mut b, .Down { x: sign.x + 5.0, y: sign.y + 5.0 }, paint_both, on_both)
+    scene.input_with(mut b, .Up { x: sign.x + 5.0, y: sign.y + 5.0 }, paint_both, on_both)
+    redraw(b, mut scene)
+
+    // When
+    scene.input_with(mut b, .Key { key: .Down }, paint_both, on_both)
+    redraw(b, mut scene)
+    scene.input_with(mut b, .Key { key: .Down }, paint_both, on_both)
+    redraw(b, mut scene)
+    scene.input_with(mut b, .Key { key: .Enter }, paint_both, on_both)
+
+    // Then
+    assert b.app.shows(.Area) && !b.app.shows(.Moves) && b.window.menu is .None
+}
+
+test "given a menu, when the user clicks beside it, then it closes and no stone is played" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let _ = b.window.on(b.app, .OpenMenu { kind: .Game, x: 600.0, y: 100.0 })
+    let scene = opened(b)
+    let board = scene.rect_of(in_middle("board")).get()?
+    let (x, y) = Grid { side: board.w }.centre(spot("D4")?)
+
+    // When
+    scene.input_with(mut b, .Down { x: board.x + x, y: board.y + y }, paint_both, on_both)
+    scene.input_with(mut b, .Up { x: board.x + x, y: board.y + y }, paint_both, on_both)
+
+    // Then
+    assert b.window.menu is .None && b.app.length() == 0
+}
+
+test "given a menu near the corner of the window, when it is drawn, then all of it is inside" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let _ = b.window.on(b.app, .OpenMenu { kind: .Game, x: 1270.0, y: 810.0 })
+
+    // When
+    let scene = opened(b)
+
+    // Then
+    let panel = scene.rect_of(ui.key("root").child("menu").child("place").child("panel")).get()?
+    assert panel.x + panel.w <= 1280.0 && panel.y + panel.h <= 820.0
+}
+
+test "given resigning in the menu, when it is chosen, then the user is asked first" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenMenu { kind: .Game, x: 0.0, y: 0.0 })
+    let last = menu_rows(s, Look.of(s), .Game).len() - 1
+
+    // When
+    let asked = u.on(s, .ChooseInMenu(.Some(last)))
+
+    // Then
+    assert asked is .None && u.doubt == .Some(.Resign)
+}
+
+test "given a wide window, when a game is drawn, then the bar above the board is as wide as the board" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+
+    // When
+    let scene = opened(b)
+
+    // Then
+    assert scene.rect_of(in_middle("above")).get()?.w == scene.rect_of(in_middle("board")).get()?.w
+}
+
+test "given an answer, when it is drawn, then its figures are above its variations" {
+    // Given
+    let b = with_answer()?
+    let scene = opened(b)
+    let entry = ui.key("root").child("frame").child("body").child("area").child("chat").child("talk").child("questions").index(b.app.entries[0].id).child("entry")
+
+    // When
+    let figures = scene.rect_of(entry.child("estimates")).get()?
+    let first = scene.rect_of(entry.child("variation").index(0)).get()?
+
+    // Then
+    assert figures.y < first.y
+}
+
+test "given the sign that waits for the user, when it stands on any ground, then it is seen" {
+    // Given
+    let light = [LIGHT.panel, LIGHT.ground, LIGHT.waiting]
+    let dark = [DARK.panel, DARK.ground, DARK.waiting]
+
+    // When / Then
+    assert light.all({ ground => contrast(LIGHT.beacon, ground) >= 3.0 }) && dark.all({ ground => contrast(DARK.beacon, ground) >= 3.0 })
+}
+
+test "given a move that KataGo recommends, when its cost stands on its square, then it can be read" {
+    // Given
+    let (ink, ground) = (WHITE_STONE, BEST)
+
+    // When / Then
+    assert contrast(ink, ground) >= 4.5
+}
+
+test "given a preview whose link went away, when the pointer comes to the board, then the board shows the position again" {
+    // Given
+    let b = with_answer()?
+    let _ = b.window.on(b.app, .Peek(Peek { entry: b.app.entries[0].id, variation: 0, moves: 1 }))
+    let scene = opened(b)
+    let board = scene.rect_of(in_middle("board")).get()?
+    let (x, y) = Grid { side: board.w }.centre(spot("D4")?)
+
+    // When
+    scene.input_with(mut b, .Move { x: board.x + x, y: board.y + y }, paint_both, on_both)
+
+    // Then
+    assert b.window.peek is .None
+}
+
+test "given a board that shows a preview, when it is clicked, then only the preview ends and no stone is played" {
+    // Given
+    let s = with_answer()?.app.clone()
+    let u = Ui.new(0)
+    let _ = u.on(s, .Peek(Peek { entry: s.entries[0].id, variation: 0, moves: 1 }))
+
+    // When
+    let done = u.on(s, .Act(.Click(spot("D4")?)))
+
+    // Then
+    assert done is .None && u.peek is .None
+}
+
+test "given an older question that is open, when the user asks why a move is good, then the new answer is the open one" {
+    // Given
+    let b = with_answer()?
+    let _ = b.window.on(b.app, .OpenEntry(b.app.entries[0].id))
+
+    // When
+    let _ = on_both(mut b, .Act(.AskAbout { at: spot("C3")?, text: "why?" }), ui.Cmds.new())
+
+    // Then
+    assert b.app.entries.len() == 2 && open_entry(b.app, b.window) == .Some(1)
+}
+
+test "given the smallest window, when a branch is drawn in each language, then it says from which move it began" {
+    // Given
+    let closed = cut_off_places(false)?
+    let open = cut_off_places(true)?
+
+    // When / Then
+    assert closed.is_empty() && open.is_empty()
+}
+
+/// The languages in which the bar above a branch has too little room for the move where it began, in the smallest window.
+fn cut_off_places(explorer: bool) -> Vec<str> fails { tengen.core.BadProblem, NotFound } {
+    let out: Vec<str> = []
+    for l in tengen.core.LANGUAGES {
+        let b = with_answer()?
+        let _ = b.app.act(.SetLanguage(l))
+        b.window.turned = explorer
+        let _ = b.app.act(.PlayItOut)
+        let scene = ui.Scene.open<Msg>(2048, 960.0, 640.0)
+        redraw(b, mut scene)
+        // Letters of the system font are about half as wide as high, those of Chinese and Japanese as wide.
+        let needed: f32 = 0.0
+        for c in say(l, .ResearchFrom { n: 47 }).chars() {
+            let code: u32 = c
+            needed += if code < 0x1100 { 7.0 } else { 12.5 }
+        }
+        let place = scene.rect_of(in_middle("above").child("where")).get()?
+        let bar = scene.rect_of(in_middle("above")).get()?
+        let last = scene.rect_of(in_middle("above").child("main")).get()?
+        if place.w < needed || last.x + last.w > bar.x + bar.w + 0.5 { out.push("${l.code()}: ${place.w} of $needed, ${last.x + last.w} of ${bar.x + bar.w}") }
+    }
+    move out
+}
+
+test "given an answer about a position that was taken back, when the pointer is on its move, then the board stays as it is" {
+    // Given
+    let s = with_game(.Chinese)?
+    let played = s.act(.Click(spot("D4")?))
+    reply(mut s, played, .Play(spot("Q16")?))
+    let asked = s.act(.Ask { text: "what now?" })
+    reply(mut s, asked, .Play(spot("K10")?))
+    let peek = Peek { entry: s.entries[0].id, variation: 0, moves: 1 }
+    let before = peeked(s, .Some(peek)) is .Some(_)
+
+    // When
+    let _ = s.act(.TakeBack)
+
+    // Then
+    assert before && peeked(s, .Some(peek)) is .None
+}

@@ -1,0 +1,334 @@
+/// What is above and below the board: whose turn it is, what can be done, the menu, and the way through the moves with the
+/// graph of the lead.
+namespace tengen.gui
+
+// ---------------------------------------------------------------- above
+
+/// Something that can be done with the board: a sign and a word. Where there is no room for the words only the signs stay,
+/// and the word is the name that shows when the pointer rests there.
+priv struct Tool { key: str, sign: str, name: Text, msg: Msg }
+
+/// What belongs to the game or the problem, and what looks into it.
+priv fn tools(s: tengen.app.State) -> (Vec<Tool>, Vec<Tool>) {
+    let play: Vec<Tool> = []
+    let study: Vec<Tool> = []
+    let in_turns = s.table == .Game && s.playing[0].phase == .Turns
+    if in_turns && s.my_turn() { play.push(Tool { key: "pass", sign: "hand.raised", name: .Pass, msg: .Act(.Pass) }) }
+    if s.length() > 0 && ((s.table == .Problem && !s.is_solved()) || in_turns) { play.push(Tool { key: "back", sign: "arrow.uturn.backward", name: .TakeBack, msg: .Act(.TakeBack) }) }
+    if s.table == .Problem {
+        play.push(Tool { key: "again", sign: "arrow.counterclockwise", name: .TryAgain, msg: .Act(.TryAgain) })
+    } else if s.view() > 0 {
+        study.push(Tool { key: "compare", sign: "arrow.left.arrow.right", name: .Compare, msg: .Act(.Compare) })
+    }
+    study.push(Tool { key: "out", sign: "arrow.triangle.branch", name: .PlayItOut, msg: .Act(.PlayItOut) })
+    (move play, move study)
+}
+
+priv const TOOL_SIGN: f32 = 18.0
+priv const TOOL_PAD: f32 = 6.0
+priv const GROUP_GAP: f32 = 13.0
+
+/// Whether the names of the tools fit beside what is said on the left.
+priv fn names_fit(look: Look, status: str, all: Vec<Tool>, width: f32, mut v: ui.View<Msg>) -> bool {
+    let font = look.font(BODY, false)
+    let needed = v.measure_text(status, look.font(BODY, true)) + 40.0 + 2.0 * GROUP_GAP + CONTROL
+    for t in all { needed += v.measure_text(look.say(t.name), font) + TOOL_SIGN + 2.0 * TOOL_PAD + 6.0 }
+    needed <= width
+}
+
+priv fn draw_tool(look: Look, mut v: ui.View<Msg>, t: Tool, named: bool) {
+    if !named {
+        look.sign_button(mut v, t.key, t.sign, t.name, t.msg.clone())
+        return
+    }
+    let style = v.style(look.live(false, v.scope_id().child(t.key)))
+    v.row(t.key, ui.Box { w: .Hug, h: .Fixed(CONTROL), gap: 3.0, style, align: .Center, pad: ui.Insets { left: TOOL_PAD - 2.0, right: TOOL_PAD + 2.0 } }) { mut v =>
+        look.sign(mut v, t.sign, 12.0, look.p.dim)
+        look.line(mut v, look.say(t.name), .Soft)
+    }
+    v.on_click(t.msg.clone())
+    v.describe_label(look.say(t.name))
+}
+
+/// A short line between groups in a bar.
+priv fn draw_gap(look: Look, mut v: ui.View<Msg>, key: str) {
+    v.row(key, ui.Box { w: .Fixed(GROUP_GAP), h: .Fixed(CONTROL), align: .Center, justify: .Center }) { mut v => v.rect("line", ui.Box.fixed(1.0, 14.0).with_style(v.style(ui.Style { bg: .Some(color_of(look.p.line)) }))) }
+}
+
+/// As wide as the board. What is shown is on the left, and what can be done on the right.
+fn draw_above(s: tengen.app.State, u: Ui, look: Look, width: f32, corner: (f32, f32), mut v: ui.View<Msg>) {
+    if u.peek is .Some(k) {
+        look.sign(mut v, "eye", 12.0, look.p.text)
+        look.one_line(mut v, "peek", look.say(.Peeking { variation: k.variation, moves: k.moves }), .Strong)
+        return
+    }
+    if !s.research.is_empty() {
+        let r = s.research[0].clone()
+        look.sign(mut v, "arrow.triangle.branch", 12.0, look.p.text)
+        let place = look.say(.ResearchFrom { n: r.branch.fork() })
+        let back: Text = if s.table == .Problem { .BackToProblem } else { .BackToGame }
+        look.one_line(mut v, "where", place, .Strong)
+        // Where the branch began is said first. What does not fit beside it becomes a sign with a name.
+        let font = look.font(BODY, false)
+        let words = v.measure_text(place, look.font(BODY, true)) + 26.0
+        let (answers, fork, main) = (if r.watch { 0.0 } else { v.measure_text(look.say(.EngineAnswers), font) + 36.0 }, v.measure_text(look.say(.BackToFork), font) + 18.0, v.measure_text(look.say(back), font) + 32.0)
+        let least = if r.watch { 0.0 } else { CONTROL + 2.0 }
+        let all_named = words + answers + fork + main <= width
+        let main_named = words + least + CONTROL + main <= width
+        // While it plays both colours, answering is no choice.
+        let on = r.engine is .Some(_)
+        if !r.watch { if all_named { look.check(mut v, "engine", look.say(.EngineAnswers), on, .Act(.EngineAnswers(!on))) } else { look.sign_button(mut v, "engine", if on { "checkmark.square" } else { "square" }, .EngineAnswers, .Act(.EngineAnswers(!on))) } }
+        if all_named { look.button(mut v, "fork", .BackToFork, .Quiet, .Act(.BackToFork)) } else { look.sign_button(mut v, "fork", "arrow.uturn.backward", .BackToFork, .Act(.BackToFork)) }
+        if main_named { look.button(mut v, "main", back, .Normal, .Act(.BackToMainLine)) } else { look.sign_button(mut v, "main", "xmark", back, .Act(.BackToMainLine)) }
+        return
+    }
+    if s.table == .Game && s.playing[0].phase == .Turns && u.doubt == .Some(.Resign) {
+        look.one_line(mut v, "sure", look.say(.ResignSure), .Strong)
+        look.button(mut v, "yes", .Resign, .Danger, .Act(.Resign))
+        look.button(mut v, "no", .KeepPlaying, .Normal, .Act(.CloseNotice))
+        return
+    }
+    let status = status_of(s)
+    v.row("turn", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+        match status.sign {
+            .Agent(d) => look.mark(mut v, d)
+            .Sign(name) => look.sign(mut v, name, 12.0, if status.tone == .Good { look.p.good } else if status.tone == .Bad { look.p.danger } else { look.p.text })
+            .Stone(c) => v.rect("stone", ui.Box.fixed(12.0, 12.0).with_style(v.style(look.stone(c, 12.0, 1.0))))
+        }
+        look.one_line(mut v, "text", look.say(status.text), status.tone)
+    }
+    v.describe_live_polite()
+    let (play, study) = tools(s)
+    let all = play.clone()
+    for t in study { all.push(t.clone()) }
+    let named = names_fit(look, look.say(status.text), all, width, mut v)
+    for t in play { draw_tool(look, mut v, t, named) }
+    if !play.is_empty() { draw_gap(look, mut v, "groups") }
+    for t in study { draw_tool(look, mut v, t, named) }
+    if s.table == .Game {
+        draw_gap(look, mut v, "more")
+        look.sign_button(mut v, "menu", "ellipsis", .More, .OpenMenu { kind: .Game, x: corner.0 + width - MENU, y: corner.1 + BAR - 4.0 })
+    }
+}
+
+priv enum StatusSign { Agent(Doing), Sign(str), Stone(tengen.core.Color) }
+priv struct Status { sign: StatusSign, text: Text, tone: Tone }
+
+/// Whose turn it is, or what came of it. What is over has nobody's turn. Further back in a game it is still of interest who
+/// was to play.
+priv fn status_of(s: tengen.app.State) -> Status {
+    let in_turns = s.table == .Game && s.playing[0].phase == .Turns
+    if in_turns && s.my_turn() { return Status { sign: .Agent(.NeedsYou), text: .YourTurn, tone: .Signal } }
+    if s.table == .Game && s.engine_thinks() { return Status { sign: .Agent(.Working), text: .EngineThinks, tone: .Soft } }
+    if s.table == .Game && s.playing[0].phase == .Over && s.view() == s.length() {
+        if s.playing[0].outcome is .Some(o) { return Status { sign: .Sign("flag.checkered"), text: .OutcomeOf(o), tone: .Plain } }
+    }
+    if s.table == .Game && s.playing[0].phase == .Counting { return Status { sign: .Sign("checklist"), text: .CountTitle, tone: .Plain } }
+    if s.table == .Problem {
+        if s.solving[0].attempt.verdict() is .Some(x) {
+            let good = x == .Solved
+            return Status { sign: .Sign(if good { "checkmark" } else { "xmark" }), text: .VerdictName(x), tone: if good { .Good } else { .Bad } }
+        }
+    }
+    let turn = s.position().turn()
+    Status { sign: .Stone(turn), text: .ToPlay(turn), tone: .Plain }
+}
+
+// ---------------------------------------------------------------- a menu
+
+@derive(Copy, Eq)
+pub enum MenuKind { Game }
+
+/// A menu that is open, with its upper left corner in the window, and the row that the keyboard is on once an arrow was pressed.
+@derive(Copy)
+pub struct Menu { kind: MenuKind, x: f32, y: f32, at: Option<u64> = .None }
+
+struct MenuRow {
+    name: str
+    sign: str = ""
+    /// For what can be on or off.
+    on: Option<bool> = .None
+    msg: Msg
+    danger: bool = false
+    /// A line above it.
+    apart: bool = false
+}
+
+fn menu_rows(s: tengen.app.State, look: Look, kind: MenuKind) -> Vec<MenuRow> {
+    let out: Vec<MenuRow> = []
+    match kind {
+        .Game => {
+            if s.table != .Game { return move out }
+            for aid in [tengen.app.Aid.Moves, tengen.app.Aid.Area, tengen.app.Aid.Graph] { out.push(MenuRow { name: look.say(.AidName(aid)), on: .Some(s.shows(aid)), msg: .Act(.ShowAid(aid)) }) }
+            out.push(MenuRow { name: look.say(.SaveFile), sign: "square.and.arrow.down", msg: .Act(.Export), apart: true })
+            if s.playing[0].phase == .Turns && s.research.is_empty() { out.push(MenuRow { name: look.say(.Resign), sign: "flag", msg: .Consider(.Resign), danger: true, apart: true }) }
+        }
+    }
+    move out
+}
+
+priv const MENU: f32 = 220.0
+priv const MENU_ROW: f32 = 28.0
+priv const MENU_LINE: f32 = 9.0
+
+/// Over everything, until something is chosen or the user clicks beside it.
+fn draw_menu(s: tengen.app.State, m: Menu, look: Look, window: ui.Size, mut v: ui.View<Msg>) {
+    let p = look.p
+    let rows = menu_rows(s, look, m.kind)
+    let height: f32 = 10.0
+    for r in rows { height += MENU_ROW + (if r.apart { MENU_LINE } else { 0.0 }) }
+    let x = std.num.max<f32>(std.num.min<f32>(m.x, window.w - MENU - GAP), GAP)
+    let y = std.num.max<f32>(std.num.min<f32>(m.y, window.h - height - GAP), GAP)
+    let layer = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.clear()) })
+    v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+        v.rect("behind", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.CloseMenu)
+        v.decorative()
+        let style = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(color_of(p.panel)), border: .Some(color_of(p.selected)), border_w: 1.0, radius: 8.0, shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.6 } else { 0.22 } })
+        v.col("place", ui.Box { w: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(MENU), h: .Fixed(height), style, pad: ui.Insets.all(5.0) }) { mut v =>
+                v.key(.Escape, ui.Mods {}, .CloseMenu)
+                v.key(.Up, ui.Mods {}, .MoveInMenu(-1))
+                v.key(.Down, ui.Mods {}, .MoveInMenu(1))
+                v.key(.Enter, ui.Mods {}, .ChooseInMenu(.None))
+                for i in 0..rows.len() {
+                    let r = rows[i].clone()
+                    if r.apart { v.col_at("line", i, ui.Box { h: .Fixed(MENU_LINE), pad: ui.Insets { top: 4.0 } }) { mut v => look.hairline(mut v, "in") } }
+                    let ground = ui.Style { radius: 5.0, ..look.live(m.at == .Some(i), v.id_at("row", i)) }
+                    v.row_at("row", i, ui.Box { h: .Fixed(MENU_ROW), gap: 6.0, align: .Center, style: v.style(ground), pad: ui.Insets { left: 6.0, right: 8.0 } }) { mut v =>
+                        let sign = match r.on { .Some(on) => if on { "checkmark" } else { "" }, .None => r.sign.clone() }
+                        if sign.len > 0 { look.sign(mut v, sign, 11.0, if r.danger { p.danger } else { p.dim }) } else { v.spacer("sign", .Fixed(17.0), .Fixed(1.0)) }
+                        look.one_line(mut v, "name", r.name, if r.danger { .Bad } else { .Plain })
+                    }
+                    v.on_click(.ChooseInMenu(.Some(i)))
+                    v.describe_label(r.name)
+                    if r.on is .Some(on) { v.describe_switch(on) }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- below
+
+/// What the graph takes between the board and the bar below it, also when it does not show: switching it on moves nothing.
+const GRAPH: f32 = 30.0
+
+/// Beside the line, in the margin of the board.
+priv const SIDES: f32 = 11.0
+
+/// The graph shows no less than this lead on each side, in tenths of a point, so that a quiet game looks quiet.
+priv const LEAST_LEAD: i64 = 100
+
+/// The move that is meant by a place on the line below the board.
+fn ply_at(x: f32, width: f32, length: u64) -> u64 {
+    if length == 0 || width <= 0.0 { return 0 }
+    std.num.clamp<f32>((x / width * length.to_f32()).round(), 0.0, length.to_f32()).to_u64()
+}
+
+/// Black's lead is above the middle.
+priv fn height_of(lead: i64, most: i64) -> f32 { GRAPH / 2.0 - lead.to_f32() / most.to_f32() * (GRAPH / 2.0 - 2.0) }
+
+/// The lead after each move as a line, or only how far the board is in the moves. Both lead to a move with a click or by
+/// dragging. What KataGo has not looked at is a gap.
+fn draw_graph(s: tengen.app.State, u: Ui, look: Look, on_board: bool, width: f32, mut v: ui.View<Msg>) {
+    let p = look.p
+    let length = if on_board { s.length() } else { 0 }
+    let view = if on_board { s.view() } else { 0 }
+    let shows = on_board && s.shows(.Graph) && s.research.is_empty()
+    let leads: Vec<Option<i64>> = if shows { s.leads() } else { [] }
+    let step = if length > 0 { width / length.to_f32() } else { 0.0 }
+    let here = step * view.to_f32()
+    v.row("progress", ui.Box { w: .Fixed(width + 2.0 * SIDES), h: .Fixed(GRAPH) }) { mut v =>
+        v.col("sides", ui.Box { w: .Fixed(SIDES), h: .Fill, justify: .SpaceBetween, pad: ui.Insets { top: 2.0, bottom: 2.0 } }) { mut v =>
+            if !shows { return }
+            // Who is ahead above the middle, and who below it.
+            look.stone_sign(mut v, .Black, 7.0)
+            look.stone_sign(mut v, .White, 7.0)
+        }
+        v.row("line", ui.Box.fixed(width, GRAPH)) { mut v =>
+            v.canvas_static("in", ui.Size { w: width, h: GRAPH }) { mut c =>
+                let middle = GRAPH / 2.0
+                let thin = ui.canvas.StrokeStyle { width: 1.0, ink: color_of(p.line) }
+                if !shows {
+                    c.line(ui.canvas.Pt { x: 0.0, y: middle }, ui.canvas.Pt { x: width, y: middle }, ui.canvas.StrokeStyle { width: 2.0, ..thin })
+                    if here > 0.0 { c.line(ui.canvas.Pt { x: 0.0, y: middle }, ui.canvas.Pt { x: here, y: middle }, ui.canvas.StrokeStyle { width: 2.0, ink: color_of(p.faint) }) }
+                } else {
+                    c.line(ui.canvas.Pt { x: 0.0, y: middle }, ui.canvas.Pt { x: width, y: middle }, thin)
+                    let most = LEAST_LEAD
+                    for l in leads { if l is .Some(n) { most = std.num.max<i64>(most, if n < 0 { -n } else { n }) } }
+                    let style = ui.canvas.StrokeStyle { width: 1.6, ink: color_of(p.dim) }
+                    for i in 0..leads.len() {
+                        let .Some(n) = leads[i] else { continue }
+                        let at = ui.canvas.Pt { x: i.to_f32() * step, y: height_of(n, most) }
+                        let next: Option<i64> = if i + 1 < leads.len() { leads[i + 1] } else { .None }
+                        let before: Option<i64> = if i > 0 { leads[i - 1] } else { .None }
+                        if next is .Some(m) { c.line(at, ui.canvas.Pt { x: (i + 1).to_f32() * step, y: height_of(m, most) }, style) } else if before is .None { c.line(ui.canvas.Pt { x: at.x - 1.0, y: at.y }, ui.canvas.Pt { x: at.x + 1.0, y: at.y }, ui.canvas.StrokeStyle { width: 2.0, ..style }) }
+                    }
+                }
+                if length > 0 { c.line(ui.canvas.Pt { x: std.num.clamp<f32>(here, 1.0, width - 1.0), y: if shows { 0.0 } else { middle - 5.0 } }, ui.canvas.Pt { x: std.num.clamp<f32>(here, 1.0, width - 1.0), y: if shows { GRAPH } else { middle + 5.0 } }, ui.canvas.StrokeStyle { width: 2.0, ink: color_of(p.text) }) }
+            }
+        }
+        if length == 0 {
+            v.decorative()
+            return
+        }
+        let held = u.scrubbing
+        v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel)) { move e =>
+            match e.kind {
+                .Down { button, .. } => if button is .Left { .Send(.Scrub(.Some(ply_at(e.x, width, length)))) } else { .Pass }
+                .Move => {
+                    let to = ply_at(e.x, width, length)
+                    if held && to != view { .Send(.Scrub(.Some(to))) } else { .Pass }
+                }
+                .Up { .. } | .Cancel => if held { .Send(.Scrub(.None)) } else { .Pass }
+                _ => .Pass
+            }
+        }
+        v.describe_label(if shows { lead_here(s, look) } else { look.say(.MoveOf { n: view, all: length }) })
+    }
+}
+
+/// What KataGo expects at the move that is shown.
+priv fn lead_here(s: tengen.app.State, look: Look) -> str {
+    look.say(.GraphLead { tenths: s.lead_at(s.view()) })
+}
+
+/// The way through the moves.
+fn draw_below(s: tengen.app.State, look: Look, width: f32, mut v: ui.View<Msg>) {
+    v.row("left", ui.Box { align: .Center }) { mut v =>
+        if s.can_watch() { look.button(mut v, "watch", if s.is_watching() { .StopWatching } else { .WatchEngine }, .Quiet, .Act(if s.is_watching() { .Halt } else { .WatchEngine })) }
+    }
+    look.sign_button(mut v, "first", "chevron.left.to.line", .FirstMove, .Act(.Show { ply: 0 }))
+    look.sign_button(mut v, "previous", "chevron.left", .PreviousMove, .Act(.Previous))
+    let style = v.style(ui.Style { font: ui.Font { align: .Center, line_height: CODE * 1.5, ..ui.Font.sized(CODE, ui.FACE_MONO) }, color: .Some(color_of(look.p.dim)) })
+    v.text_box("count", "${s.view()} / ${s.length()}", .Fixed(84.0), .Hug, style)
+    v.describe_label(look.say(.MoveOf { n: s.view(), all: s.length() }))
+    look.sign_button(mut v, "next", "chevron.right", .NextMove, .Act(.Next))
+    look.sign_button(mut v, "last", "chevron.right.to.line", .LastMove, .Act(.Show { ply: s.length() }))
+    let playing = s.replaying is .Some(_)
+    look.sign_button(mut v, "replay", if playing { "pause.fill" } else { "play.fill" }, if playing { .PauseReplay } else { .Replay }, .Act(if playing { .Halt } else { .Replay }))
+    v.row("right", ui.Box { gap: 6.0, justify: .End, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        if s.table != .Game || !s.research.is_empty() { return }
+        if s.shows(.Graph) || s.shows(.Moves) || s.shows(.Area) {
+            // Half of what the way through the moves leaves, without the sign for the bookmark.
+            let room = (width - 5.0 * CONTROL - 84.0) / 2.0 - CONTROL - 14.0
+            let font = look.font(SMALL, false)
+            // Whatever of KataGo is shown, it says here whose estimate that is.
+            let whole = if s.recommends_pass() { look.say(.BestIsPass) } else if s.shows(.Graph) { lead_here(s, look) } else { look.say(.GraphLabel) }
+            if room < 60.0 { } else if v.measure_text(whole, font) <= room {
+                look.small(mut v, whole, look.p.faint)
+            } else if !s.shows(.Graph) || s.recommends_pass() {
+                look.small(mut v, look.say(.GraphLabel), look.p.faint)
+            } else if s.lead_at(s.view()) is .Some(tenths) {
+                // Whose figure it is stays there, also where there is little room.
+                v.col("lead", ui.Box { w: .Hug, gap: 5.0, align: .End }) { mut v =>
+                    look.small(mut v, look.say(.GraphLabel), look.p.faint)
+                    look.small(mut v, look.say(.LeadOf { tenths }), look.p.faint)
+                }
+            }
+        }
+        let marked = s.playing[0].record.is_bookmarked(s.playing[0].view)
+        look.sign_button(mut v, "bookmark", if marked { "bookmark.fill" } else { "bookmark" }, if marked { .DropBookmark } else { .SetBookmark }, .Act(.Bookmark))
+    }
+}

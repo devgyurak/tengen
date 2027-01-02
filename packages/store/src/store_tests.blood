@@ -22,7 +22,7 @@ test "given a saved game, result and settings, when the app starts again, then a
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         // Given
         prepare()?
-        let settings = tengen.app.Settings { language: .Japanese, rules: .Korean, komi: tengen.core.Komi { halves: -13 }, me: .White, may_send: true, appearance: .Dark, level: .Advanced, by_lot: true, service: tengen.app.Service { address: "https://llm.example.org/v1", model: "a-model" } }
+        let settings = tengen.app.Settings { language: .Japanese, rules: .Korean, komi: tengen.core.Komi { halves: -13 }, me: .White, may_send: true, appearance: .Dark, level: .Advanced, by_lot: true, service: tengen.app.Service { address: "https://llm.example.org/v1", model: "a-model" }, services: [tengen.app.Service { address: "http://localhost:11434/v1", model: "a model" }], keys: .Some(["https://llm.example.org", "https://b.example"]) }
         save_game(a_game(7))?
         save_result(a_result())?
         save_settings(settings)?
@@ -60,14 +60,14 @@ test "given settings from before there was a choice of services, when they are r
         // Given
         prepare()?
         save_settings(tengen.app.Settings { language: .Korean, appearance: .Dark, may_send: true, service: tengen.app.Service { address: "https://llm.example.org/v1", model: "a-model" }, ..tengen.app.Settings.first(.None) })?
-        let _ = sql"DELETE FROM settings WHERE name IN ('service', 'model', 'appearance')".exec()?
+        let _ = sql"DELETE FROM settings WHERE name IN ('service', 'model', 'services', 'keys', 'appearance')".exec()?
 
         // When
         let found = load()?.settings.get()?
 
         // Then
         assert found.language == .Korean && found.appearance == .System && found.service == tengen.app.Service.first()
-        assert !found.may_send
+        assert !found.may_send && found.keys is .None && found.services.is_empty()
     }
 }
 
@@ -133,8 +133,8 @@ test "given the keychain, when a key is saved, used and removed, then the state 
         let again = carry_out(.RemoveKey { origin: "https://llm.example.org" })
 
         // Then
-        assert saved is .Some(.KeyStored(true)) && used == .Some("secret") && elsewhere is .None
-        assert removed is .Some(.KeyStored(false)) && again is .Some(.KeyStored(false)) && key("https://llm.example.org") is .None
+        assert saved is .Some(.KeyStored { origin: "https://llm.example.org", there: true }) && used == .Some("secret") && elsewhere is .None
+        assert removed is .Some(.KeyStored { there: false, .. }) && again is .Some(.KeyStored { there: false, .. }) && key("https://llm.example.org") is .None
     }
 }
 

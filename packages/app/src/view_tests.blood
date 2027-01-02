@@ -1,0 +1,236 @@
+/// What is shown beside a game.
+namespace tengen.app
+
+/// Says for the only query among these what the lead is.
+fn leads_by(mut s: State, requests: Vec<Request>, lead: i64) -> Vec<Request> fails { NotFound } {
+    let asked = queries(requests)
+    let answer = says([stone(3, 3)?])
+    answer.lead = lead
+    s.hear(.Analysed { id: asked[0].id, analysis: answer })
+}
+
+test "given a game, when it is the user's turn, then the graph is off and nothing is calculated" {
+    // Given
+    let s = game()?
+    let requests = s.act(.Click(at(3, 3)?))
+
+    // When
+    let after = leads_by(mut s, requests, 12)?
+
+    // Then
+    assert !s.shows(.Graph) && queries(after).is_empty()
+}
+
+test "given a game that is over, when nothing else is to be done, then the graph is filled move by move" {
+    // Given
+    let s = game()?
+    let _ = leads_by(mut s, s.act(.Click(at(15, 15)?)), 12)?
+    let first = s.act(.Resign)
+
+    // When
+    let second = leads_by(mut s, first, 5)?
+    let third = leads_by(mut s, second, -7)?
+
+    // Then
+    assert queries(first)[0].turns.is_empty() && queries(first)[0].visits == GRAPH_VISITS && queries(second)[0].turns.len() == 2
+    assert queries(third).is_empty() && s.leads() == [.Some(5), .Some(12), .Some(-7)]
+}
+
+test "given a graph that is being filled, when a question is asked, then the question comes first" {
+    // Given
+    let s = game()?
+    let _ = leads_by(mut s, s.act(.Click(at(15, 15)?)), 12)?
+    let filling = s.act(.Resign)
+
+    // When
+    let asked = s.act(.Ask { text: "what now?" })
+
+    // Then
+    assert stopped(asked) == [queries(filling)[0].id] && queries(asked).len() == 1 && queries(asked)[0].visits == STUDY_VISITS
+}
+
+test "given a graph that is being filled, when KataGo fails at a move, then it stays empty and no notice appears" {
+    // Given
+    let s = game()?
+    let _ = leads_by(mut s, s.act(.Click(at(15, 15)?)), 12)?
+    let filling = queries(s.act(.Resign))
+
+    // When
+    let next = s.hear(.AnalysisFailed { id: filling[0].id })
+
+    // Then
+    assert s.leads()[0] is .None && s.notice is .None && queries(next)[0].turns.len() == 2
+}
+
+test "given the moves of KataGo, when they are switched on, then they belong to the position on the board only" {
+    // Given
+    let s = game()?
+    let _ = leads_by(mut s, s.act(.Click(at(15, 15)?)), 12)?
+    let asked = s.act(.ShowAid(.Moves))
+    let _ = leads_by(mut s, asked, 3)?
+    let here = s.advice() is .Some(_)
+
+    // When
+    let _ = s.act(.Previous)
+
+    // Then
+    assert queries(asked)[0].ownership && here && s.advice() is .None
+}
+
+test "given moves that are being calculated, when the user plays, then the late answer is not shown" {
+    // Given
+    let s = game()?
+    let _ = leads_by(mut s, s.act(.Click(at(15, 15)?)), 12)?
+    let asked = queries(s.act(.ShowAid(.Moves)))
+
+    // When
+    let played = s.act(.Click(at(9, 9)?))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(2, 2)?]) })
+
+    // Then
+    assert stopped(played) == [asked[0].id] && s.advice() is .None && s.playing[0].record.len() == 3
+}
+
+test "given a problem, when the moves of KataGo are asked for, then nothing is calculated and nothing shows" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let requests = s.act(.ShowAid(.Moves))
+
+    // Then
+    assert queries(requests).is_empty() && !s.shows(.Moves) && !s.shows(.Graph) && s.leads().is_empty()
+}
+
+test "given candidates for White, when they are listed, then each has what it costs White and what is not legal is missing" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+    let a = says([stone(3, 3)?])
+    a.candidates = [
+        Candidate { play: stone(15, 15)?, lead: -10, visits: 60, line: [] }, Candidate { play: stone(3, 3)?, lead: -9, visits: 20, line: [] },
+        Candidate { play: stone(2, 2)?, lead: -2, visits: 19, line: [] }, Candidate { play: stone(0, 0)?, lead: 90, visits: 1, line: [] },
+    ]
+
+    // When
+    let moves = s.best_moves(a, 5)
+
+    // Then
+    assert moves == [(at(15, 15)?, 0), (at(2, 2)?, 8)]
+}
+
+test "given a graph that was switched off during the game, when the game ends, then it shows" {
+    // Given
+    let s = game()?
+    let _ = s.act(.ShowAid(.Graph))
+    let _ = s.act(.ShowAid(.Graph))
+    let before = s.shows(.Graph)
+
+    // When
+    let _ = s.act(.Resign)
+
+    // Then
+    assert !before && s.shows(.Graph)
+}
+
+test "given areas that KataGo expects, when they are listed, then open points and stones of their owner are left out" {
+    // Given
+    let s = game()?
+    let _ = leads_by(mut s, s.act(.Click(at(15, 15)?)), 12)?
+    let asked = queries(s.act(.ShowAid(.Area)))
+    let ownership = std.Vec.filled<i64>(361, 0)
+    ownership[0] = 80
+    ownership[1] = -29
+    ownership[15 * 19 + 15] = 90
+    ownership[3 * 19 + 3] = 70
+    let answer = says([stone(3, 3)?])
+    answer.ownership = ownership
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: answer })
+
+    // Then
+    // KataGo's own stone at D16 stands where Black is expected to get the point.
+    assert s.expected() == [(at(0, 0)?, 80i64), (at(3, 3)?, 70i64)]
+}
+
+test "given a move that KataGo recommends, when the user asks why, then the question is about that point" {
+    // Given
+    let s = game()?
+    let _ = leads_by(mut s, s.act(.Click(at(15, 15)?)), 12)?
+
+    // When
+    let asked = s.act(.AskAbout { at: at(9, 9)?, text: "why?" })
+
+    // Then
+    assert s.entries[0].point == .Some(at(9, 9)?) && s.pointed is .None && !queries(asked).is_empty()
+}
+
+/// What KataGo says with these moves: the point, its lead and its visits. An empty name is a pass.
+fn saying(moves: [(str, i64, u64)]) -> Analysis fails { std.NotFound } {
+    let out: Vec<Candidate> = []
+    for (name, lead, visits) in moves {
+        let m: tengen.core.Move = if name.len == 0 { .Pass } else { .Play(tengen.core.Point.from_name(name).get()?) }
+        out.push(Candidate { play: m, lead, visits, line: [m] })
+    }
+    Analysis { candidates: out, lead: 0, visits: 200, ownership: [] }
+}
+
+test "given KataGo would pass, when the best moves are shown, then no point is called good" {
+    // Given
+    let s = game()?
+    let a = saying([("", 0, 199), ("A1", -20, 30)])?
+
+    // When
+    let best = s.best_moves(a, 5)
+
+    // Then
+    assert best.is_empty()
+}
+
+test "given a move that was hardly searched and seems better, when the best moves are shown, then it is not among them" {
+    // Given
+    let s = game()?
+    let a = saying([("D4", 0, 180), ("Q16", 30, 4), ("C3", 2, 40)])?
+
+    // When
+    let best = s.best_moves(a, 5)
+
+    // Then
+    assert best == [(tengen.core.Point.from_name("D4").get()?, 0), (tengen.core.Point.from_name("C3").get()?, 0)]
+}
+
+test "given recommended moves that never came, when they are switched off and on, then KataGo is asked again" {
+    // Given
+    let s = game()?
+    let asked = s.act(.ShowAid(.Moves))
+    let _ = s.hear(.Tick { at_ms: s.at_ms + ENGINE_LIMIT_MS, unix: 0, day: 1 })
+    let _ = s.act(.ShowAid(.Moves))
+
+    // When
+    let again = s.act(.ShowAid(.Moves))
+
+    // Then
+    assert queries(asked).len() == 1 && queries(again).len() == 1
+}
+
+test "given recommended moves that come too late again and again, when the user asks again, then KataGo is not started anew" {
+    // Given
+    let s = game()?
+    let _ = too_late(mut s)
+    let _ = too_late(mut s)
+
+    // When
+    let asked = s.act(.RetryEngine)
+
+    // Then
+    assert !asked.any({ r => r is .StartEngine }) && s.engine == .Ready
+}
+
+/// Switches the recommended moves on, and nothing comes.
+fn too_late(mut s: State) {
+    if s.shows(.Moves) { let _ = s.act(.ShowAid(.Moves)) }
+    let _ = s.act(.ShowAid(.Moves))
+    let _ = s.hear(.Tick { at_ms: s.at_ms + ENGINE_LIMIT_MS, unix: 0, day: 1 })
+}

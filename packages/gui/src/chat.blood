@@ -16,7 +16,7 @@ fn draw_chat(s: tengen.app.State, u: Ui, look: Look, width: f32, mut v: ui.View<
         if s.table == .Problem { draw_task(s, look, width, mut v) } else { draw_game(s, look, mut v) }
         draw_talk(s, u, look, width, mut v)
     }
-    draw_composer(s, u, look, mut v)
+    draw_composer(s, u, look, width, mut v)
 }
 
 // ---------------------------------------------------------------- a problem
@@ -290,9 +290,10 @@ priv fn draw_entry(s: tengen.app.State, e: tengen.app.Entry, look: Look, width: 
             draw_steps(s, e, look, mut v)
         }
         v.describe_live_polite()
+        // What one wants to know first, then why, then what it is based on.
+        draw_estimates(e, look, mut v)
         draw_explanation(e, look, width, mut v)
         for i in 0..e.variations.len() { v.col_at("variation", i, ui.Box {}) { mut v => draw_variation(s, e, i, look, width, mut v) } }
-        draw_estimates(e, look, mut v)
     }
 }
 
@@ -315,7 +316,10 @@ priv fn draw_steps(s: tengen.app.State, e: tengen.app.Entry, look: Look, mut v: 
             v.spacer("apart", .Fixed(1.0), .Fixed(4.0))
             draw_consent(s, e, look, mut v)
         }
-        .NoExplanation(why) => draw_step(look, mut v, "coach", .Stopped, who, .CoachFailed(why))
+        .NoExplanation(why) => {
+            draw_step(look, mut v, "coach", .Stopped, who, .CoachFailed(why))
+            if e.said.len > 0 { look.words(mut v, said_by_service(look, e.said), .Faint) }
+        }
         .NoEvidence => draw_step(look, mut v, "katago", .Stopped, "KataGo", .NoEvidence)
         .Stopped => draw_step(look, mut v, "stopped", .Stopped, "", .Stopped)
         .Calculating | .Evidence => {}
@@ -348,42 +352,35 @@ priv fn draw_consent(s: tengen.app.State, e: tengen.app.Entry, look: Look, mut v
     }
 }
 
-/// Only sentences that agree with the evidence, each with its moves, which lead to them on the board.
+/// Only sentences that agree with the evidence. Their moves lead to the board.
 priv fn draw_explanation(e: tengen.app.Entry, look: Look, width: f32, mut v: ui.View<Msg>) {
     if e.raw.len == 0 { return }
     // An answer that was stopped ends in the middle of a sentence.
     let checked = tengen.app.checked_text(e.raw, e.variations, e.answer == .Explained, claims_in)
-    for i in 0..checked.sentences.len() {
-        let sentence = checked.sentences[i].clone()
-        v.col_at("sentence", i, ui.Box { gap: 5.0 }) { mut v =>
-            look.words(mut v, std.text.trim(sentence_text(look, sentence, e.variations)), .Plain)
-            if sentence.mentions.is_empty() { return }
-            v.row("moves", ui.Box { gap: 4.0 }) { mut v =>
-                for n in 0..std.num.min<u64>(sentence.mentions.len(), ((width + 4.0) / (CHIP + 4.0)).floor().to_u64()) {
-                    let m = sentence.mentions[n]
-                    draw_chip(look, mut v, n, e.variations[m.variation].turns[m.number - 1], m.number, false, .Act(.ShowVariation { entry: e.id, variation: m.variation, moves: m.number }))
-                }
-            }
-        }
-    }
+    for i in 0..checked.sentences.len() { v.col_at("sentence", i, ui.Box {}) { mut v => draw_flow(pieces_of(look, checked.sentences[i], e.id, e.variations), width, look, mut v) } }
     if e.answer == .Explained && checked.left_out > 0 { look.words(mut v, look.say(.LeftOut { n: checked.left_out }), .Faint) }
 }
 
 /// A sentence as it is read: its moves by their names, its estimates in the words of the language.
-fn sentence_text(look: Look, s: tengen.app.Sentence, variations: Vec<tengen.app.Variation>) -> str {
-    let out = ""
-    for p in s.pieces {
-        match p {
-            .Words(w) => out.push(w)
-            .Move(m) => out.push(look.say(.MoveName(variations[m.variation].turns[m.number - 1].play)))
-            .Variation(i) => out.push(tengen.app.variation_name(i))
-            .Lead(tenths) => out.push(look.say(.LeadOf { tenths }))
-            .Win(black) => out.push(look.say(.WinOf { black }))
-            .Sight(share) => out.push(tengen.app.percent_text(share))
-        }
+fn pieces_of(look: Look, s: tengen.app.Sentence, entry: u64, variations: Vec<tengen.app.Variation>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for i in 0..s.pieces.len() {
+        out.push(match s.pieces[i] {
+            .Words(w) => {
+                let text = if i == 0 { std.text.trim_start(w) } else { w.clone() }
+                Piece { text: if i + 1 == s.pieces.len() { std.text.trim_end(text) } else { text } }
+            }
+            .Move(m) => link_to(look.say(.MoveName(variations[m.variation].turns[m.number - 1].play)), Peek { entry, variation: m.variation, moves: m.number })
+            .Variation(n) => link_to(tengen.app.variation_name(n), Peek { entry, variation: n, moves: variations[n].turns.len() })
+            .Lead(tenths) => Piece { text: look.say(.LeadOf { tenths }) }
+            .Win(black) => Piece { text: look.say(.WinOf { black }) }
+            .Sight(share) => Piece { text: tengen.app.percent_text(share) }
+        })
     }
-    out
+    move out
 }
+
+priv fn link_to(move text: str, k: Peek) -> Piece { Piece { text: move text, msg: .Some(.Act(.ShowVariation { entry: k.entry, variation: k.variation, moves: k.moves })), peek: .Some(k) } }
 
 // ---------------------------------------------------------------- the evidence
 
@@ -407,6 +404,7 @@ priv fn draw_variation(s: tengen.app.State, e: tengen.app.Entry, i: u64, look: L
             look.sign(mut v, "play.fill", 8.0, p.dim)
         }
         v.on_click(.Act(.ShowVariation { entry: e.id, variation: i, moves: x.turns.len() }))
+        look.peek_at(mut v, Peek { entry: e.id, variation: i, moves: x.turns.len() })
         v.describe_label("${tengen.app.variation_name(i)}: ${look.say(.OriginName(x.origin))}")
         v.row("body", ui.Box { gap: 10.0, pad: ui.Insets.all(10.0) }) { mut v =>
             v.col("figure", ui.Box { w: .Fixed(DIAGRAM_SIDE) }) { mut v => draw_diagram(e.position, x.turns, s.table == .Problem, DIAGRAM_SIDE, 100.0, look, mut v) }
@@ -416,7 +414,7 @@ priv fn draw_variation(s: tengen.app.State, e: tengen.app.Entry, i: u64, look: L
                 for row in 0..(count + in_a_row - 1) / in_a_row {
                     v.row_ix(row, ui.Box { gap: 3.0 }) { mut v =>
                         for n in row * in_a_row..std.num.min<u64>((row + 1) * in_a_row, count) {
-                            draw_chip(look, mut v, n, x.turns[n], n + 1, reached == n + 1, .Act(.ShowVariation { entry: e.id, variation: i, moves: n + 1 }))
+                            draw_chip(look, mut v, n, x.turns[n], n + 1, reached == n + 1, Peek { entry: e.id, variation: i, moves: n + 1 })
                         }
                     }
                 }
@@ -426,7 +424,7 @@ priv fn draw_variation(s: tengen.app.State, e: tengen.app.Entry, i: u64, look: L
 }
 
 /// A move as code stands in a text: its number and where it goes. It leads to this move on the board.
-priv fn draw_chip(look: Look, mut v: ui.View<Msg>, key: u64, t: tengen.core.Turn, number: u64, here: bool, move msg: Msg) {
+priv fn draw_chip(look: Look, mut v: ui.View<Msg>, key: u64, t: tengen.core.Turn, number: u64, here: bool, k: Peek) {
     let p = look.p
     let name = look.say(.MoveName(t.play))
     let ground = if here { p.selected } else { p.raised }
@@ -436,7 +434,8 @@ priv fn draw_chip(look: Look, mut v: ui.View<Msg>, key: u64, t: tengen.core.Turn
         look.code(mut v, "$number", 10.0, p.faint)
         if t.play is .Pass { look.small(mut v, name, p.text) } else { look.code(mut v, name, CODE, p.text) }
     }
-    v.on_click(move msg)
+    v.on_click(.Act(.ShowVariation { entry: k.entry, variation: k.variation, moves: k.moves }))
+    look.peek_at(mut v, k)
     v.describe_label("$number ${look.say(.ColorName(t.color))} $name")
 }
 
@@ -486,14 +485,18 @@ priv fn draw_figures(e: tengen.app.Entry, look: Look, mut v: ui.View<Msg>, key: 
 // ---------------------------------------------------------------- asking
 
 /// The place to ask, always at the same place below the conversation: the text, and below it the point and the button.
-priv fn draw_composer(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+priv fn draw_composer(s: tengen.app.State, u: Ui, look: Look, width: f32, mut v: ui.View<Msg>) {
     let p = look.p
+    let best = s.recommended()
     v.col("ask", ui.Box { gap: 6.0, pad: ui.Insets { left: 10.0, right: 10.0, top: 8.0, bottom: 10.0 } }) { mut v =>
-        let frame = v.style(ui.Style { focus_for: v.scope_id().child("frame").child("question"), bg: .Some(color_of(p.raised)), border: .Some(color_of(if s.pointing { p.signal } else { p.selected })), border_w: 1.0, radius: 12.0, clip_children: true })
+        // KataGo's first choice is marked on the board. Why it is good is what one asks next.
+        if !best.is_empty() && !s.pointing {
+            let at = best[0].0
+            v.row("why", ui.Box {}) { mut v => look.button(mut v, "good", .WhyGood { at }, .Normal, .Act(.AskAbout { at, text: look.say(.WhyGood { at }) })) }
+        }
+        let frame = v.style(ui.Style { focus_for: v.scope_id().child("frame").child("question box").child("question"), bg: .Some(color_of(p.raised)), border: .Some(color_of(if s.pointing { p.signal } else { p.selected })), border_w: 1.0, radius: 12.0, clip_children: true })
         v.col("frame", ui.Box { style: frame, pad: ui.Insets.all(5.0) }) { mut v =>
-            look.bare_field(mut v, "question", look.say(.AskExample), u.question, p.raised) { move t => .Typed(move t) }
-            // A syllable that is being composed is not typed yet, but the question has begun.
-            if s.runs_alone() { v.on_input_masked(ui.InputMask.of(.Composing)) { move _ => .Send(.Act(.Halt)) } }
+            draw_writing(Paper { place: .Question, hint: look.say(.AskExample), width: width - 2.0 * 10.0 - 2.0 * 5.0, ground: p.raised, pad: 6.0 }, u.question, look, "question", mut v)
             v.row("send", ui.Box { h: .Fixed(28.0), gap: 4.0, align: .Center }) { mut v =>
                 if s.pointing {
                     v.row("pointing", ui.Box { gap: 7.0, align: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
@@ -532,7 +535,7 @@ priv fn draw_composer(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg
 /// The button that sends the question. While an agent works on one and no other is typed, it stops that.
 priv fn draw_send(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
     let p = look.p
-    let typed = std.text.trim(u.question).len > 0
+    let typed = !u.question.is_blank()
     let stops = !typed && s.entries.any({ e => e.answer is .Calculating | .Explaining })
     let live = typed || stops
     let id = v.scope_id().child("ask")

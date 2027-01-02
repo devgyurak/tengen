@@ -14,6 +14,8 @@ struct Command {
 priv const SHOWN: u64 = 10
 priv const ROW: f32 = 32.0
 priv const WIDTH: f32 = 560.0
+/// Between the sign in front of the field and the name of the key behind it.
+priv const QUERY: f32 = 480.0
 
 /// What fits the query, in the order in which it is most likely wanted: what can be done here, pages, problems, games.
 fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
@@ -36,6 +38,9 @@ fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
         if in_turns { all.push(Command { sign: "flag", name: look.say(.Resign), detail: "$board", msg: .Consider(.Resign) }) }
         if s.length() > 0 { all.push(Command { sign: "play", name: look.say(if s.replaying is .Some(_) { .PauseReplay } else { .Replay }), detail: "$board", msg: .Act(if s.replaying is .Some(_) { .Halt } else { .Replay }) }) }
         if s.can_watch() { all.push(Command { sign: "cpu", name: look.say(if s.is_watching() { .StopWatching } else { .WatchEngine }), detail: "$board", msg: .Act(if s.is_watching() { .Halt } else { .WatchEngine }) }) }
+        if s.table == .Game {
+            for (aid, sign) in [(tengen.app.Aid.Moves, "sparkle"), (tengen.app.Aid.Area, "square.dashed"), (tengen.app.Aid.Graph, "chart.xyaxis.line")] { all.push(Command { sign: "$sign", name: look.say(.SwitchAid { aid, on: !s.shows(aid) }), detail: "$board", msg: .Act(.ShowAid(aid)) }) }
+        }
         if s.table == .Game { all.push(Command { sign: "square.and.arrow.down", name: look.say(.SaveFile), detail: "$board", msg: .Act(.Export) }) }
     }
     let go = look.say(.Open)
@@ -72,7 +77,7 @@ fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
 }
 
 /// The field that gets the keyboard when the finder opens.
-pub fn finder_field() -> ui.Id { ui.key("root").child("finder").child("place").child("panel").child("search").child("query") }
+pub fn finder_field() -> ui.Id { ui.key("root").child("finder").child("place").child("panel").child("search").child("query box").child("query") }
 
 fn draw_finder(f: Finder, look: Look, window: ui.Size, mut v: ui.View<Msg>) {
     let p = look.p
@@ -93,10 +98,9 @@ fn draw_finder(f: Finder, look: Look, window: ui.Size, mut v: ui.View<Msg>) {
                 v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .CloseFinder)
                 v.key(.Up, ui.Mods {}, .PickFound(-1))
                 v.key(.Down, ui.Mods {}, .PickFound(1))
-                v.key(.Enter, ui.Mods {}, .RunChosen)
                 v.row("search", ui.Box { h: .Fixed(46.0), gap: 4.0, align: .Center, pad: ui.Insets { left: 14.0, right: 12.0 } }) { mut v =>
                     look.sign(mut v, "magnifyingglass", 13.0, p.dim)
-                    look.bare_field(mut v, "query", look.say(.SearchExample), f.query, p.panel) { move t => .Searched(move t) }
+                    draw_writing(Paper { place: .Search, hint: look.say(.SearchExample), width: QUERY, ground: p.panel, pad: 6.0 }, f.field, look, "query", mut v)
                     look.code(mut v, "esc", SMALL, p.faint)
                 }
                 look.hairline(mut v, "line")

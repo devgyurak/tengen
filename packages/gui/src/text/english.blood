@@ -156,6 +156,14 @@ fn english(t: Text) -> str {
         // Below the board
         .PreviousMove => "Previous"
         .NextMove => "Next"
+        .More => "More"
+        .AidName(a) => aid_en(a)
+        .SwitchAid { aid, on } => "${if on { "Show" } else { "Hide" }}: ${aid_en(aid)}"
+        .BestIsPass => "KataGo’s estimate: best to pass"
+        .GraphLabel => "KataGo’s estimate"
+        .GraphLead { tenths } => if tenths is .Some(n) { "KataGo’s estimate: ${english(.LeadOf { tenths: n })}" } else { "No estimate by KataGo yet" }
+        .Peeking { variation, moves } => "Preview · variation ${tengen.app.variation_name(variation)} up to move ${moves}"
+        .WhyGood { at } => "Why is ${at.name()} a good move?"
         .MoveOf { n, all } => "Move $n of $all"
         .Latest => "Latest move"
         .Replay => "Replay from here"
@@ -199,6 +207,7 @@ fn english(t: Text) -> str {
         .Stopped => "Stopped."
         .NoEvidence => "No answer. The board has not changed; you can ask again."
         .CoachFailed(x) => match x {
+            .KeyLocked => "macOS did not hand out the saved API key, so the question was not sent. Save the key again in the settings."
             .Offline => "No connection, so there is no explanation in words. The variations still hold."
             .BadKey => "The service refused the API key. Check it in the settings."
             .Limit => "The service says that a limit is reached. Try again later."
@@ -240,10 +249,25 @@ fn english(t: Text) -> str {
         .KeyTitle => "LLM service"
         .KeyNote => "It puts what KataGo has found into words. Every service with an OpenAI-compatible API works, also one on this computer. Games, problems and variations work without it. Each service has its own key, kept in the macOS keychain."
         .KeyThere => "A key is saved."
-        .KeyTyped { n } => "$n characters entered. They are not shown."
+        .OtherService => "Other"
+        .TryService => "Test the connection"
+        .NotSaved => "Something is not saved yet."
+        .Trying { host } => "Asking ${host}."
+        .TrialAnswered => "Connected. You can ask questions now."
+        .TrialFailed(x) => match x {
+            .Offline => "The service cannot be reached. Check the address and your connection."
+            .KeyLocked => "macOS did not hand out the saved key, so nothing was sent. Enter and save the key again, or allow it when macOS asks."
+            .BadKey => "The service did not accept this key."
+            .Limit => "The limit of the service is reached, or there is no credit."
+            .Broken => "The service failed, or its answer cannot be read."
+            .TooSlow => "The service did not answer in time."
+            .Refused => "The service did not accept the request. Check the address and the name of the model."
+        }
+        .ServiceStatus { status } => "The service answered: ${status}"
+        .ServiceSaid { said } => "The reason the service gave: ${said}"
         .SaveKey => "Save"
         .RemoveKey => "Remove the key"
-        .MaySend { host } => "Send questions to ${host} without asking each time"
+        .MaySend { host } => "Send questions to the chosen service without asking each time (now ${host})"
         .EngineState(x) => match x {
             .Starting => "KataGo is starting. This can take up to a minute."
             .Ready => "KataGo is ready. It runs on this computer."
@@ -254,6 +278,7 @@ fn english(t: Text) -> str {
         .Credits => "Tengen contains KataGo by David J. Wu and contributors, and one of its networks. Their licences are inside the app."
         // Agents and the LLM service
         .Explainer => "Explanations"
+        .AddressExample => "https://…/v1"
         .AddressLabel => "Address"
         .ModelLabel => "Model"
         .KeyLabel => "API key"
@@ -326,3 +351,5 @@ fn english(t: Text) -> str {
         .NoMove => "none"
     }
 }
+
+priv fn aid_en(a: tengen.app.Aid) -> str { match a { .Graph => "Graph of the lead", .Moves => "Recommended moves", .Area => "Expected areas" } }

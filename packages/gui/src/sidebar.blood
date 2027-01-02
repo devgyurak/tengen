@@ -198,7 +198,7 @@ fn engine_doing(s: tengen.app.State) -> Doing {
     match s.engine {
         .Starting => .Starting
         .Stopped(_) => .Stopped
-        .Ready => if s.engine_thinks() || s.entries.any({ e => e.answer == .Calculating }) { .Working } else { .Idle }
+        .Ready => if s.is_calculating() { .Working } else { .Idle }
     }
 }
 

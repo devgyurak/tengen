@@ -192,3 +192,8 @@ fn after_key(s: tengen.app.State, ch: u32) -> Both {
     scene.input_with(mut b, .Key { key: .Char { ch }, mods: ui.Mods { cmd: true } }, paint_both, on_both)
     b
 }
+
+/// Types into a place as the field of the library does. `.Commit` is how composed letters arrive.
+fn type_into(mut u: Ui, s: tengen.app.State, place: Place, text: str, operation: ui.FieldOperation = .Type) -> Option<tengen.app.Action> {
+    u.on(s, .Write { place, from: 0, edit: .Change(ui.FieldChange { operation, selection: u.draft(place, s).field.selection, text: "$text" }) })
+}

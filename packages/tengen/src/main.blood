@@ -62,8 +62,9 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
     for name in found.broken { log("not a valid problem: $name") }
     stored.broken_problems = found.broken.len()
     stored.problems = found.problems.clone()
-    let service = if stored.settings is .Some(s) { s.service.clone() } else { tengen.app.Service.first() }
-    stored.has_key = tengen.store.key(service.origin()) is .Some(_)
+    // Reading the keychain can make the system ask the user, so it happens at the start only once: when settings of an older
+    // version do not say which services have a key.
+    if stored.settings is .Some(s) { if s.keys is .None { stored.has_key = tengen.store.has_key(s.service.origin()) } }
     stored.system_language = system_language()
     let home = std.sys.Env.var("HOME") ?? ""
     let written = settings_written(home)
@@ -112,7 +113,9 @@ priv fn paint(_: ui.app.Main, a: App, mut v: ui.View<tengen.gui.Msg>) { tengen.g
 priv fn on(mut a: App, move m: tengen.gui.Msg, mut c: ui.Cmds<tengen.gui.Msg>) {
     let was_finding = a.ui.is_finding()
     let waited = a.ui.next_name()
+    let decided = a.ui.decided()
     if a.ui.on(a.state, move m) is .Some(action) { a.act(action.clone()) }
     if a.ui.is_finding() && !was_finding { c.focus(tengen.gui.finder_field()) }
+    if a.ui.decided() != decided { c.after(std.time.millis(tengen.gui.SETTLE_MS.to_i64()), .Settled(a.ui.decided())) }
     if a.ui.next_name() is .Some(n) { if waited != .Some(n) { c.after(std.time.millis(tengen.gui.TIP_DELAY_MS.to_i64()), .Name(n)) } }
 }

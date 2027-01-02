@@ -53,6 +53,9 @@ pub struct Game {
     priv marked: bool = false
     /// The same position came back by Korean rules, and the user has not said yet whether the game ends.
     pub cycle: bool = false
+    pub aids: Aids = Aids {}
+    /// Of the moves that KataGo has looked at.
+    priv estimates: Vec<Estimate> = []
 }
 
 pub struct Research {
@@ -126,6 +129,9 @@ priv enum Why {
     After { entry: u64 }
     /// The same for the best move, when it is another one: only equal searches can be compared.
     AfterBest { entry: u64 }
+    /// To show its moves or areas for the position on the board, and for the graph of the game.
+    Look
+    Graph { ply: u64 }
 }
 
 @derive(Copy, Eq)
@@ -155,6 +161,13 @@ pub struct State {
     pub games: Vec<GameEntry> = []
     /// For the service that is chosen.
     pub has_key: bool = false
+    /// Whether the service answers, as far as the user has tried it since it was chosen.
+    pub trial: Trial = .Untried
+    /// When it began, by `run_ms`.
+    priv trial_since_ms: u64 = 0
+    /// How long the app has run, without the time in which a question of the system held up everything. By this clock an LLM
+    /// is too slow.
+    priv run_ms: u64 = 0
     priv system_is_dark: bool = false
     pub engine: Engine = .Starting
     pub table: Table = .Empty
@@ -187,11 +200,20 @@ pub struct State {
     priv waiting: Vec<Waiting> = []
     /// What KataGo gave no answer to. It is not asked again before the user wants it.
     priv given_up: Vec<Want> = []
+    priv seen: Option<Seen> = .None
     priv engine_tries: u64 = 0
     /// How many answers in a row did not come in time.
     priv slow: u64 = 0
     priv opening: Option<u64> = .None
     priv out: Vec<Request> = []
+}
+
+@derive(Eq)
+pub enum Trial {
+    Untried
+    Running { id: u64 }
+    Answered
+    Failed { why: CoachTrouble, said: str }
 }
 
 pub fn State.new() -> State { State { settings: Settings.first(.None) } }
@@ -336,9 +358,12 @@ pub fn State.engine_thinks(s: State) -> bool {
     false
 }
 
+/// Whether KataGo calculates anything, also what is only shown beside the game.
+pub fn State.is_calculating(s: State) -> bool { !s.waiting.is_empty() }
+
 /// Whether KataGo did not answer for the position on the board, so that the user can ask it again.
 pub fn State.engine_gave_up(s: State) -> bool {
-    for want in s.wants() { if s.given_up.contains(want) { return true } }
+    for want in s.needed() { if s.given_up.contains(want) { return true } }
     false
 }
 

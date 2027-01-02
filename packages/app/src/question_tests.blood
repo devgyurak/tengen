@@ -133,7 +133,7 @@ test "given evidence for a position that was taken back, when its variation is o
 test "given a key but no permission, when a question is asked, then nothing is sent before the user allows it" {
     // Given
     let s = two_moves()?
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
     let asked = queries(s.act(.Ask { text: "what now?" }))
     let before = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
     let waiting = s.entries[0].answer
@@ -149,7 +149,7 @@ test "given a key but no permission, when a question is asked, then nothing is s
 test "given two questions that wait for a permission, when the user allows the first one, then that one is sent" {
     // Given
     let s = two_moves()?
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
     let first = queries(s.act(.Ask { text: "first" }))
     let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(4, 2)?]) })
     let second = queries(s.act(.Ask { text: "second" }))
@@ -164,28 +164,83 @@ test "given two questions that wait for a permission, when the user allows the f
     assert s.settings.may_send && s.entries[1].answer == .NeedsPermission
 }
 
-test "given a service with a key, when the user changes to another one, then its key is looked for and the permission is gone" {
+test "given a service with a key, when the user changes to another one, then the key stays behind and the permission does not" {
     // Given
     let s = two_moves()?
     s.settings.may_send = true
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
 
     // When
-    let asked = s.act(.SetService { address: "https://other.example/v1/", model: " m ", key: "k" })
+    let asked = s.act(.SetService { address: "https://other.example/v1/", model: " m ", key: "k", try_it: false })
 
     // Then
-    assert !s.has_key && !s.settings.may_send && s.settings.service == Service { address: "https://other.example/v1", model: "m" }
-    assert asked.any { r => r is .FindKey { origin: "https://other.example" } } && asked.any { r => r is .SaveKey { origin: "https://other.example", key: "k" } }
+    assert !s.has_key && s.settings.may_send && s.settings.service == Service { address: "https://other.example/v1", model: "m" }
+    assert asked.any { r => r is .SaveKey { origin: "https://other.example", key: "k" } }
+}
+
+test "given two services with a key each, when the user changes between them, then both keys are known without looking for them" {
+    // Given
+    let s = two_moves()?
+    let _ = keep_key(mut s)
+    let _ = s.act(.SetService { address: "https://other.example/v1", model: "m", key: "k", try_it: false })
+    let _ = keep_key(mut s)
+
+    // When
+    let asked = s.act(.SetService { address: Service.first().address, model: "a", key: "", try_it: false })
+
+    // Then
+    assert s.has_key && asked.len() == 1 && asked[0] is .SaveSettings(_)
+}
+
+test "given a service with a key, when it is tried, then it is asked for a word and its reason is kept" {
+    // Given
+    let s = two_moves()?
+    let _ = keep_key(mut s)
+    let asked = s.act(.SetService { address: Service.first().address, model: "a", key: "", try_it: true })
+    let .TestService { id, with_key, .. } = asked[asked.len() - 1] else { return assert false }
+
+    // When
+    let _ = s.hear(.ExplanationFailed { id, why: .Refused, said: "HTTP 400 no credit" })
+
+    // Then
+    assert with_key && s.trial == .Failed { why: .Refused, said: "HTTP 400 no credit" }
+}
+
+test "given a service without a key or a model, when it is tried, then nothing is sent" {
+    // Given
+    let s = two_moves()?
+
+    // When
+    let without_key = s.act(.SetService { address: Service.first().address, model: "a", key: "", try_it: true })
+    let without_model = s.act(.SetService { address: Service.first().address, model: "", key: "k", try_it: true })
+
+    // Then
+    assert !without_key.any { r => r is .TestService { .. } } && !without_model.any { r => r is .TestService { .. } }
+}
+
+test "given a service that is being tried, when it is changed, then what comes of the try no longer counts" {
+    // Given
+    let s = two_moves()?
+    let _ = keep_key(mut s)
+    let asked = s.act(.SetService { address: Service.first().address, model: "a", key: "", try_it: true })
+    let .TestService { id, .. } = asked[asked.len() - 1] else { return assert false }
+
+    // When
+    let after = s.act(.SetService { address: "https://other.example/v1", model: "m", key: "", try_it: false })
+    let _ = s.hear(.ExplanationDone { id })
+
+    // Then
+    assert after.any { r => r is .StopExplaining { id: x } && x == id } && s.trial == .Untried
 }
 
 test "given another model of the same service, when it is chosen, then key and permission stay" {
     // Given
     let s = two_moves()?
     s.settings.may_send = true
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
 
     // When
-    let asked = s.act(.SetService { address: Service.first().address, model: "another", key: "" })
+    let asked = s.act(.SetService { address: Service.first().address, model: "another", key: "", try_it: false })
 
     // Then
     assert s.has_key && s.settings.may_send && asked.len() == 1 && s.can_explain()
@@ -197,7 +252,7 @@ test "given an address that would show the key to others, when it is entered, th
     let before = s.settings.service.clone()
 
     // When
-    let asked = s.act(.SetService { address: "http://other.example/v1", model: "m", key: "k" })
+    let asked = s.act(.SetService { address: "http://other.example/v1", model: "m", key: "k", try_it: false })
 
     // Then
     assert asked.is_empty() && s.notice == .Some(.BadAddress) && s.settings.service == before
@@ -208,7 +263,7 @@ test "given a server on this computer, when its model is known, then no key is n
     let s = two_moves()?
 
     // When
-    let _ = s.act(.SetService { address: "http://localhost:11434/v1", model: "m", key: "" })
+    let _ = s.act(.SetService { address: "http://localhost:11434/v1", model: "m", key: "", try_it: false })
 
     // Then
     assert !s.has_key && s.can_explain()
@@ -226,14 +281,14 @@ test "given an explanation, when it fails, then the evidence stays and the game 
     // Given
     let s = two_moves()?
     s.settings.may_send = true
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
     let asked = queries(s.act(.Ask { text: "what now?" }))
     let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
 
     let _ = s.hear(.Explained { id: sent[0].id, text: "This cu" })
 
     // When
-    let _ = s.hear(.ExplanationFailed { id: sent[0].id, why: .Offline })
+    let _ = s.hear(.ExplanationFailed { id: sent[0].id, why: .Offline, said: "" })
 
     // Then
     assert s.entries[0].raw == "" && s.entries[0].answer == .NoExplanation(.Offline) && s.entries[0].variations.len() == 1
@@ -244,7 +299,7 @@ test "given an explanation that was stopped, when more of it arrives, then it is
     // Given
     let s = two_moves()?
     s.settings.may_send = true
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
     let asked = queries(s.act(.Ask { text: "what now?" }))
     let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
     let _ = s.hear(.Explained { id: sent[0].id, text: "One. " })
@@ -489,7 +544,7 @@ test "given a question at the LLM, when its position is taken back and the answe
     // Given
     let s = two_moves()?
     s.settings.may_send = true
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
     let asked = queries(s.act(.Ask { text: "what now?" }))
     let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
 
@@ -531,7 +586,7 @@ test "given a question at the LLM, when the user looks at an earlier move and th
     // Given
     let s = two_moves()?
     s.settings.may_send = true
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
     let asked = queries(s.act(.Ask { text: "what now?" }))
     let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
     let _ = s.act(.Show { ply: 1 })
@@ -548,7 +603,7 @@ test "given a question that waits for its point, when another position is shown,
     // Given
     let s = two_moves()?
     s.settings.may_send = true
-    let _ = s.hear(.KeyStored(true))
+    let _ = keep_key(mut s)
     let asked = queries(s.act(.Ask { text: "what now?" }))
     let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
     let _ = s.hear(.Explained { id: sent[0].id, text: "{?}" })
@@ -708,4 +763,91 @@ test "given a question while KataGo was about to move, when the user goes back t
 
     // Then
     assert s.research.is_empty() && s.is_there(s.entries[0]) && s.entries[0].answer == .Evidence
+}
+
+/// The keychain says that it has the key for the service that is chosen.
+fn keep_key(mut s: State) -> Vec<Request> {
+    let origin = s.settings.service.origin()
+    s.hear(.KeyStored { origin, there: true })
+}
+
+test "given a key that is being stored, when another service is chosen before it is, then only the first one has a key" {
+    // Given
+    let s = running()?
+    let _ = s.act(.SetService { address: "https://one.example/v1", model: "m", key: "k", try_it: false })
+    let _ = s.act(.SetService { address: "https://two.example/v1", model: "m", key: "", try_it: false })
+
+    // When
+    let _ = s.hear(.KeyStored { origin: "https://one.example", there: true })
+
+    // Then
+    assert !s.has_key && s.settings.keys == .Some(["https://one.example"])
+}
+
+test "given a service that answered, when its key is removed, then nothing says that it is connected" {
+    // Given
+    let s = running()?
+    let _ = keep_key(mut s)
+    let asked = s.act(.SetService { address: s.settings.service.address.clone(), model: "m", key: "", try_it: true })
+    let .Some(id) = tried(asked) else { return assert false }
+    let _ = s.hear(.ExplanationDone { id })
+    let worked = s.trial == .Answered
+
+    // When
+    let _ = s.act(.RemoveKey)
+
+    // Then
+    assert worked && s.trial == .Untried
+}
+
+test "given a service that takes the question and says nothing, when a minute is over, then the trial ends as too slow" {
+    // Given
+    let s = running()?
+    let _ = keep_key(mut s)
+    let asked = s.act(.SetService { address: s.settings.service.address.clone(), model: "m", key: "", try_it: true })
+    let .Some(id) = tried(asked) else { return assert false }
+
+    // When
+    let after = wait_for(mut s, TRIAL_LIMIT_MS)
+
+    // Then
+    assert s.trial == .Failed { why: .TooSlow, said: "" } && after.any { r => r is .StopExplaining { id: x } && x == id }
+}
+
+test "given a service that is tried, when a question of the system holds up the app for an hour, then the trial goes on" {
+    // Given
+    let s = running()?
+    let _ = keep_key(mut s)
+    let _ = s.act(.SetService { address: s.settings.service.address.clone(), model: "m", key: "", try_it: true })
+
+    // When
+    let _ = s.hear(.Tick { at_ms: s.at_ms + 3_600_000, unix: 0, day: 1 })
+
+    // Then
+    assert s.trial is .Running { .. }
+}
+
+/// Second by second, as the program goes on. Returns what was asked for in the last of them.
+fn wait_for(mut s: State, ms: u64) -> Vec<Request> {
+    let last: Vec<Request> = []
+    for _ in 0..ms / 1000 { last = s.hear(.Tick { at_ms: s.at_ms + 1000, unix: 0, day: 1 }) }
+    move last
+}
+
+/// The number of the trial among these requests.
+fn tried(requests: Vec<Request>) -> Option<u64> {
+    for r in requests { if r is .TestService { id, .. } { return .Some(id) } }
+    .None
+}
+
+test "given old settings and a keychain that does not answer, when the app starts, then it is asked again the next time" {
+    // Given
+    let s = State.new()
+    let old = Settings { keys: .None, ..Settings.first(.None) }
+
+    // When
+    let _ = s.hear(.Started(Stored { problems: [], results: [], games: [], settings: .Some(old), system_language: .None, has_key: .None }))
+
+    // Then
+    assert s.settings.keys is .None && !s.has_key
 }

@@ -150,6 +150,14 @@ fn chinese(t: Text) -> str {
         // Below the board
         .PreviousMove => "上一手"
         .NextMove => "下一手"
+        .More => "更多"
+        .AidName(a) => aid_zh(a)
+        .SwitchAid { aid, on } => "${if on { "显示" } else { "隐藏" }}${aid_zh(aid)}"
+        .BestIsPass => "KataGo 估计：停一手最好"
+        .GraphLabel => "KataGo 估计"
+        .GraphLead { tenths } => if tenths is .Some(n) { "KataGo 估计：${chinese(.LeadOf { tenths: n })}" } else { "KataGo 尚无估计" }
+        .Peeking { variation, moves } => "预览 · 变化图 ${tengen.app.variation_name(variation)}，至第 ${moves} 手"
+        .WhyGood { at } => "${at.name()} 为什么是好棋？"
         .MoveOf { n, all } => "第 $n / $all 手"
         .Latest => "最新一手"
         .Replay => "从这里回放"
@@ -193,6 +201,7 @@ fn chinese(t: Text) -> str {
         .Stopped => "已停止。"
         .NoEvidence => "没有给出答案。棋盘没有变化，可以再问一次。"
         .CoachFailed(x) => match x {
+            .KeyLocked => "macOS 没有交出已保存的 API 密钥，因此问题未发送。请在设置中重新保存密钥。"
             .Offline => "没有网络连接，因此没有文字讲解。变化图仍然有效。"
             .BadKey => "该服务拒绝了 API 密钥，请在设置中检查。"
             .Limit => "该服务表示已达到限额，请稍后再试。"
@@ -234,10 +243,25 @@ fn chinese(t: Text) -> str {
         .KeyTitle => "LLM 服务"
         .KeyNote => "把 KataGo 的发现写成文字。任何兼容 OpenAI API 的服务都可以使用，包括本机上的服务。没有它也能对局、做题和查看变化图。每个服务的密钥分开保存在 macOS 钥匙串中。"
         .KeyThere => "已保存密钥。"
-        .KeyTyped { n } => "已输入 $n 个字符，内容不显示。"
+        .OtherService => "其他"
+        .TryService => "测试连接"
+        .NotSaved => "有尚未保存的内容。"
+        .Trying { host } => "正在询问 ${host}。"
+        .TrialAnswered => "已连接，现在可以提问了。"
+        .TrialFailed(x) => match x {
+            .Offline => "无法连接该服务。请检查地址和网络连接。"
+            .KeyLocked => "macOS 没有交出已保存的密钥，因此未发送任何内容。请重新输入并保存密钥，或在 macOS 询问时选择允许。"
+            .BadKey => "该服务不接受此密钥。"
+            .Limit => "已达到使用上限，或余额不足。"
+            .Broken => "服务出错，或无法读取其回答。"
+            .TooSlow => "服务没有及时回答。"
+            .Refused => "服务不接受该请求。请检查地址和模型名称。"
+        }
+        .ServiceStatus { status } => "服务的响应：${status}"
+        .ServiceSaid { said } => "服务给出的原因：${said}"
         .SaveKey => "保存"
         .RemoveKey => "删除密钥"
-        .MaySend { host } => "向 ${host} 发送提问时不再逐次询问"
+        .MaySend { host } => "向所选服务发送提问时不再逐次询问（当前为 ${host}）"
         .EngineState(x) => match x {
             .Starting => "KataGo 正在启动，可能需要一分钟。"
             .Ready => "KataGo 已就绪，在本机运行。"
@@ -248,6 +272,7 @@ fn chinese(t: Text) -> str {
         .Credits => "Tengen 包含 David J. Wu 及贡献者开发的 KataGo 和它的一个网络，许可证在应用内。"
         // Agents and the LLM service
         .Explainer => "讲解"
+        .AddressExample => "https://…/v1"
         .AddressLabel => "地址"
         .ModelLabel => "模型"
         .KeyLabel => "API 密钥"
@@ -320,3 +345,5 @@ fn chinese(t: Text) -> str {
         .NoMove => "无"
     }
 }
+
+priv fn aid_zh(a: tengen.app.Aid) -> str { match a { .Graph => "形势图", .Moves => "推荐着法", .Area => "预计地域" } }

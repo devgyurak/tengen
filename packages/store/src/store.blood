@@ -20,15 +20,14 @@ pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.
         }
         .SaveKey { origin, key } => {
             let done = try ui.desktop.CredentialHost.set(KEY_SERVICE, origin, std.bytes.of_str(key).view_of())
-            .Some(if done is .Ok(_) { .KeyStored(true) } else { .StoreFailed(.Key) })
+            .Some(if done is .Ok(_) { .KeyStored { origin: "$origin", there: true } } else { .StoreFailed(.Key) })
         }
         .RemoveKey { origin } => {
             ui.desktop.CredentialHost.delete(KEY_SERVICE, origin) catch { why => {
                 if why != .NotFound { return .Some(.StoreFailed(.Key)) }
             } }
-            .Some(.KeyStored(false))
+            .Some(.KeyStored { origin: "$origin", there: false })
         }
-        .FindKey { origin } => .Some(.KeyStored(key(origin) is .Some(_)))
         .PickFile => .Some(pick())
         .ExportFile { name, sgf } => .Some(export(name, sgf))
         _ => .None
@@ -44,6 +43,14 @@ pub fn key(origin: str) -> Option<str> needs { ui.desktop.CredentialHost } {
     let .Ok(bytes) = try ui.desktop.CredentialHost.get(KEY_SERVICE, origin) else { return .None }
     let text = std.bytes.Bytes.from_vec(move bytes).into_str() catch { std.Malformed => return .None }
     .Some(text)
+}
+
+/// Whether the keychain has a key for this origin. Nothing when it does not say, as when the user refused.
+pub fn has_key(origin: str) -> Option<bool> needs { ui.desktop.CredentialHost } {
+    match try ui.desktop.CredentialHost.get(KEY_SERVICE, origin) {
+        .Ok(_) => .Some(true)
+        .Err(why) => if why == .NotFound { .Some(false) } else { .None }
+    }
 }
 
 priv fn pick() -> tengen.app.Event needs { std.sys.Fs, ui.desktop.Host } {

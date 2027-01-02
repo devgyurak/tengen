@@ -82,7 +82,7 @@ test "given a sentence with a move and an estimate, when it is shown, then both 
     let checked = tengen.app.checked_text("After {A1} it is {A=}.", [variation.clone()], true, claims_in)
 
     // Then
-    assert sentence_text(look, checked.sentences[0], [variation]) == "After Q4 it is 2.7 points for White."
+    assert std.text.join(pieces_of(look, checked.sentences[0], 1, [variation]).map({ x => x.text.clone() }), "") == "After Q4 it is 2.7 points for White."
 }
 
 test "given sentences about a pass or a move elsewhere, when they are read, then the claim is found" {
@@ -97,4 +97,13 @@ test "given sentences about a pass or a move elsewhere, when they are read, then
     // When / Then
     assert except(sentences, { s => claims_in(s).unmarked }) == none
     assert except(["This connects the stones.", "두 돌을 잇습니다.", "连接两块棋。", "石をつなぎます。"], { s => !claims_in(s).unmarked }) == none
+}
+
+test "given a service that sent only a status, when it is shown, then nobody is said to have given a reason" {
+    // Given
+    let look = Look { language: .English, p: LIGHT }
+
+    // When / Then
+    assert said_by_service(look, "HTTP 503") == "The service answered: HTTP 503"
+    assert said_by_service(look, "HTTP 400 no credit") == "The reason the service gave: HTTP 400 no credit"
 }

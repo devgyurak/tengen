@@ -4,6 +4,8 @@ namespace tengen.gui
 priv const WOOD_LINE: u32 = 0x4a3718
 /// Marks on the wood and on white stones.
 priv const ON_WOOD: u32 = 0x8c1d10
+/// KataGo's moves. On the wood it is the same in both appearances.
+const BEST: u32 = 0x0d4a96
 priv const GOOD_ON_WOOD: u32 = 0x17502b
 
 /// A square board of `side` points of the screen. Everything else follows from that, so a click is found where the line
@@ -49,6 +51,10 @@ pub struct Marks {
     /// The point of the next question.
     pub asked: Option<tengen.core.Point>
     pub latest: Option<tengen.core.Point>
+    /// What KataGo would play, with what it costs in tenths of a point against the best of them.
+    pub best: Vec<(tengen.core.Point, i64)>
+    /// Whose the points will most likely be, in percent: above zero Black's.
+    pub expected: Vec<(tengen.core.Point, i64)>
     /// The moves of the branch, numbered from the fork or from the start of the variation that is shown.
     pub numbers: Vec<(tengen.core.Point, u64)>
 }
@@ -57,7 +63,7 @@ pub fn marks(s: tengen.app.State) -> Marks {
     let none = tengen.core.Points.none()
     let out = Marks {
         target: none, key: none, dead: none, black_area: none, white_area: none, seki: none
-        ring: .None, wrong: .None, right: .None, asked: s.pointed, latest: .None, numbers: []
+        ring: .None, wrong: .None, right: .None, asked: s.pointed, latest: .None, numbers: [], best: s.recommended(), expected: s.expected()
     }
     let position = s.position()
     let turns = s.turns()
@@ -111,6 +117,30 @@ pub fn marks(s: tengen.app.State) -> Marks {
     out
 }
 
+/// A variation as far as the pointer is on it, in the position in which it begins. Nothing when it is not there any more.
+fn peeked(s: tengen.app.State, peek: Option<Peek>) -> Option<(tengen.core.Position, Marks)> {
+    let k = peek?
+    for e in s.entries {
+        if e.id != k.entry || k.variation >= e.variations.len() { continue }
+        if !s.is_there(e) { return .None }
+        let none = tengen.core.Points.none()
+        let m = Marks { target: none, key: none, dead: none, black_area: none, white_area: none, seki: none, ring: .None, wrong: .None, right: .None, asked: .None, latest: .None, numbers: [], best: [], expected: [] }
+        let position = e.position.clone()
+        let turns = e.variations[k.variation].turns.clone()
+        for i in 0..std.num.min<u64>(k.moves, turns.len()) {
+            if position.turn() != turns[i].color { return .None }
+            let .Ok(_) = try position.play(turns[i].play) else { return .None }
+            let .Play(p) = turns[i].play else { continue }
+            m.numbers.retain { n => n.0 != p }
+            m.numbers.push((p, i + 1))
+            m.latest = .Some(p)
+        }
+        m.numbers.retain { n => position.at(n.0) is .Some(_) }
+        return .Some((position, move m))
+    }
+    .None
+}
+
 /// The square around a point in which something is drawn.
 priv fn around(g: Grid, p: tengen.core.Point, size: f32) -> ui.Box {
     let (x, y) = g.centre(p)
@@ -131,8 +161,8 @@ priv fn shape(mut v: ui.View<Msg>, g: Grid, name: str, p: tengen.core.Point, siz
 }
 
 fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Msg>) {
-    let position = s.position()
-    let m = marks(s)
+    let peek = peeked(s, u.peek)
+    let (position, m) = if peek is .Some(x) { (x.0.clone(), x.1.clone()) } else { (s.position(), marks(s)) }
     let stone = g.cell() * 0.95
     let black = v.style(stone_style(.Black, stone, 1.0))
     let white = v.style(stone_style(.White, stone, 1.0))
@@ -143,6 +173,12 @@ fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Ms
             let .Some(p) = tengen.core.Point.from_index(i) else { continue }
             if position.at(p) is .Some(color) { shape(mut v, g, "stone", p, stone, if color == .Black { black } else { white }) }
         }
+        for x in m.expected {
+            // The surer, the larger.
+            let size = (g.cell() * (0.14 + 0.24 * (if x.1 < 0 { -x.1 } else { x.1 }).to_f32() / 100.0)).round()
+            shape(mut v, g, "expected", x.0, size, v.style(if x.1 > 0 { ui.Style { bg: .Some(color_of(BLACK_STONE)) } } else { ui.Style { bg: .Some(color_of(WHITE_STONE)), border: .Some(color_of(0x55503f)), border_w: 1.0 } }))
+        }
+        for i in 0..m.best.len() { draw_best(g, m.best[i].0, m.best[i].1, i == 0, mut v) }
         for p in m.black_area.list() { shape(mut v, g, "own", p, small, v.style(ui.Style { bg: .Some(color_of(BLACK_STONE)) })) }
         for p in m.white_area.list() {
             shape(mut v, g, "own", p, small, v.style(ui.Style { bg: .Some(color_of(WHITE_STONE)), border: .Some(color_of(0x55503f)), border_w: 1.0 }))
@@ -169,7 +205,7 @@ fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Ms
         }
         if m.ring is .Some(p) { shape(mut v, g, "ring", p, stone, v.style(ui.Style { border: .Some(color_of(ON_WOOD)), border_w: 3.0, corners: .Circle })) }
         if m.asked is .Some(p) { letter(mut v, g, "asked", p, "?", g.cell() * 0.8, if position.at(p) is .Some(_) { ink_on(position, p) } else { ON_WOOD }) }
-        if u.hover is .Some(p) {
+        if u.hover is .Some(p) && peek is .None {
             if s.pointing {
                 letter(mut v, g, "point", p, "?", g.cell() * 0.8, ON_WOOD)
             } else if position.at(p) is .None && takes_moves(s) {
@@ -178,6 +214,7 @@ fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Ms
         }
     }
     let hover = u.hover
+    let peeks = peek is .Some(_)
     v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave)) { move e =>
         match e.kind {
             .Down { button, .. } => if button is .Left {
@@ -185,13 +222,26 @@ fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Ms
             } else { .Pass }
             .Move => {
                 let now = g.point_at(e.x, e.y)
-                if now == hover { .Pass } else { .Send(.Hover(now)) }
+                if now == hover && !peeks { .Pass } else { .Send(.Hover(now)) }
             }
             .Leave => if hover is .None { .Pass } else { .Send(.Hover(.None)) }
             _ => .Pass
         }
     }
     v.describe_image(look.say(.BoardLabel { latest: match m.latest { .Some(p) => p.name(), .None => look.say(.NoMove) } }))
+}
+
+/// A move of KataGo: a square in the blue of points, with what it costs. Its first choice has a line around it.
+priv fn draw_best(g: Grid, p: tengen.core.Point, cost: i64, first: bool, mut v: ui.View<Msg>) {
+    let (x, y) = g.centre(p)
+    let font = ui.Font.sized(std.num.max<f32>(g.cell() * 0.36, 8.5), 2)
+    let text = if cost <= 0 { "0" } else { "−${tengen.app.tenths_text(cost)}" }
+    let high = (g.cell() * 0.8).round()
+    let wide = std.num.max<f32>(high, v.measure_text(text, font).ceil() + 4.0)
+    let style = v.style(ui.Style { bg: .Some(color_of(BEST)), radius: 3.0, border: .Some(color_of(WHITE_STONE)), border_w: if first { 1.5 } else { 0.0 } })
+    v.col_at("best", p.index(), ui.Box { w: .Hug, pad: ui.Insets { left: x - wide / 2.0, top: y - high / 2.0 } }) { mut v =>
+        v.row("in", ui.Box.fixed(wide, high).with_align(.Center).with_justify(.Center).with_style(style)) { mut v => v.label_styled(text, v.style(ui.Style { font, color: .Some(color_of(WHITE_STONE)) })) }
+    }
 }
 
 /// The wood with its grain, its lines and its names.

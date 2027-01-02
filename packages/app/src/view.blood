@@ -1,0 +1,163 @@
+/// What KataGo says beside a game: the lead after every move, and its moves and areas for the position on the board. All of
+/// it is an estimate, and nothing of it is shown in a problem.
+namespace tengen.app
+
+/// What can be shown with a game.
+@derive(Copy, Eq, Show)
+pub enum Aid {
+    /// The lead after every move.
+    Graph
+    /// What KataGo would play here.
+    Moves
+    /// Whom it expects each point to belong to.
+    Area
+}
+
+/// What the user has switched on for a game.
+@derive(Copy, Eq)
+pub struct Aids {
+    pub moves: bool = false
+    pub area: bool = false
+    /// Nothing until the user decides: then it shows when the game is over, and not before.
+    pub graph: Option<bool> = .None
+}
+
+/// The lead after one of the moves, as KataGo estimates it.
+@derive(Copy, Eq, Show)
+pub struct Estimate {
+    priv mark: u64
+    /// Tenths of a point that Black is ahead.
+    pub lead: i64
+}
+
+/// What KataGo said about a position that was on the board.
+priv struct Seen { place: tengen.core.PositionId, analysis: Analysis }
+
+/// A quick look for each move of the graph: a game has hundreds of them.
+pub const GRAPH_VISITS: u64 = 60
+
+pub fn State.shows(s: State, aid: Aid) -> bool {
+    if s.table != .Game { return false }
+    let g = s.playing[0].clone()
+    match aid {
+        .Graph => g.aids.graph ?? (g.phase is .Over | .Review)
+        .Moves => g.aids.moves
+        .Area => g.aids.area
+    }
+}
+
+fn State.switch_aid(mut s: State, aid: Aid) {
+    if s.table != .Game { return }
+    let on = !s.shows(aid)
+    match aid {
+        .Graph => s.playing[0].aids.graph = .Some(on)
+        .Moves => s.playing[0].aids.moves = on
+        .Area => s.playing[0].aids.area = on
+    }
+    // Who switches it on again asks again for what KataGo did not answer.
+    if on { s.given_up.retain { w => !(w.why is .Look | .Graph { .. }) } }
+}
+
+/// The lead after each move of the game and before the first one. What KataGo has not looked at is missing.
+pub fn State.leads(s: State) -> Vec<Option<i64>> {
+    let out: Vec<Option<i64>> = []
+    if s.table != .Game { return move out }
+    for ply in 0..s.playing[0].record.len() + 1 { out.push(s.lead_at(ply)) }
+    move out
+}
+
+/// The lead after this many moves of the game, when KataGo has looked at it.
+pub fn State.lead_at(s: State, ply: u64) -> Option<i64> {
+    let mark = s.main_mark(ply)
+    for e in s.playing[0].estimates { if e.mark == mark { return .Some(e.lead) } }
+    .None
+}
+
+fn State.note_lead(mut s: State, place: tengen.core.PositionId, lead: i64) {
+    if s.table != .Game || place.branch is .Some(_) || place.session != s.session { return }
+    s.playing[0].estimates.retain { e => e.mark != place.mark }
+    s.playing[0].estimates.push(Estimate { mark: place.mark, lead })
+}
+
+/// What KataGo says about the position on the board, when the user wants to see something of it and it is there.
+pub fn State.advice(s: State) -> Option<Analysis> {
+    if !s.shows(.Moves) && !s.shows(.Area) { return .None }
+    let place = s.place()
+    match s.seen { .Some(x) => if x.place == place { .Some(x.analysis.clone()) } else { .None }, .None => .None }
+}
+
+/// A move that got a smaller part of the search than this, in percent, has no number that can stand beside that of the best.
+const LEAST_SEARCH: u64 = 10
+
+/// The best moves of an analysis, the best first, with what each costs against it in tenths of a point. None when the best
+/// is to pass: what comes after it is worse than nothing.
+pub fn State.best_moves(s: State, a: Analysis, most: u64) -> Vec<(tengen.core.Point, i64)> {
+    let out: Vec<(tengen.core.Point, i64)> = []
+    if a.candidates.is_empty() { return move out }
+    let position = s.position()
+    let black = position.turn() == .Black
+    let first = a.candidates[0].clone()
+    if first.play == .Pass || position.check(first.play) is .Some(_) { return move out }
+    for c in a.candidates {
+        if out.len() >= most { break }
+        if c.visits * 100 < first.visits * LEAST_SEARCH { continue }
+        let .Play(p) = c.play else { continue }
+        if position.check(c.play) is .Some(_) { continue }
+        let behind = if black { first.lead - c.lead } else { c.lead - first.lead }
+        // KataGo chose the first one. Another that seems better got less search, and that is no reason to prefer it.
+        out.push((p, std.num.max<i64>(behind, 0)))
+    }
+    move out
+}
+
+/// What is calculated when nothing else is: first what belongs to the position on the board, then the graph, move by move.
+fn State.idle_want(s: State) -> Option<Want> {
+    if s.screen != .Board || s.table != .Game || s.runs_alone() { return .None }
+    if (s.shows(.Moves) || s.shows(.Area)) && s.playing[0].phase != .Counting && s.position().passes() < 2 {
+        let want = Want { why: .Look, place: s.place() }
+        let there = match s.seen { .Some(x) => x.place == want.place, .None => false }
+        if !there && !s.given_up.contains(want) { return .Some(want) }
+    }
+    if !s.shows(.Graph) || !s.research.is_empty() { return .None }
+    for ply in 0..s.playing[0].record.len() + 1 {
+        if s.lead_at(ply) is .Some(_) { continue }
+        let place = tengen.core.PositionId { session: s.session, branch: .None, mark: s.main_mark(ply), state: s.playing[0].record.at(ply).state() }
+        let want = Want { why: .Graph { ply }, place }
+        if !s.given_up.contains(want) { return .Some(want) }
+    }
+    .None
+}
+
+/// How many of its moves are shown on the board.
+pub const RECOMMENDED: u64 = 5
+
+/// Whether KataGo would pass in the position on the board, which has no point to show it on.
+pub fn State.recommends_pass(s: State) -> bool {
+    if !s.shows(.Moves) { return false }
+    match s.advice() { .Some(a) => !a.candidates.is_empty() && a.candidates[0].play == .Pass, .None => false }
+}
+
+/// KataGo's moves for the position on the board with what each costs, when the user wants to see them and they are known.
+pub fn State.recommended(s: State) -> Vec<(tengen.core.Point, i64)> {
+    if !s.shows(.Moves) { return [] }
+    match s.advice() { .Some(a) => s.best_moves(a, RECOMMENDED), .None => [] }
+}
+
+/// Points that most likely belong to somebody, in percent: above zero to Black. Stones of their owner are left out.
+pub fn State.expected(s: State) -> Vec<(tengen.core.Point, i64)> {
+    let out: Vec<(tengen.core.Point, i64)> = []
+    if !s.shows(.Area) { return move out }
+    let .Some(a) = s.advice() else { return move out }
+    let position = s.position()
+    for i in 0..std.num.min<u64>(a.ownership.len(), tengen.core.POINTS) {
+        let share = a.ownership[i]
+        let .Some(p) = tengen.core.Point.from_index(i) else { continue }
+        if (if share < 0 { -share } else { share }) < LEAST_SHARE { continue }
+        let owner: tengen.core.Color = if share > 0 { .Black } else { .White }
+        if position.at(p) != .Some(owner) { out.push((p, share)) }
+    }
+    move out
+}
+
+/// Below this it is open whose a point is.
+priv const LEAST_SHARE: i64 = 30

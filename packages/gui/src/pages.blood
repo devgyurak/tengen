@@ -255,7 +255,7 @@ priv const NAMES: f32 = 150.0
 
 /// A setting: its name on the left and what can be chosen on the right, all below each other.
 priv fn setting(look: Look, mut v: ui.View<Msg>, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { max_w: 760.0, gap: 16.0, pad: ui.Insets { left: EDGE, right: EDGE, top: 9.0, bottom: 9.0 } }) { mut v =>
+    v.row(key, ui.Box { max_w: 860.0, gap: 16.0, pad: ui.Insets { left: EDGE, right: EDGE, top: 9.0, bottom: 9.0 } }) { mut v =>
         v.row("name", ui.Box { w: .Fixed(NAMES), h: .Fixed(CONTROL + 2.0), align: .Center }) { mut v => look.words(mut v, name, .Soft) }
         v.col("do", ui.Box { gap: 7.0 }, body)
     }
@@ -307,34 +307,59 @@ fn draw_settings(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
 /// Any service with an OpenAI-compatible API: where it is, which model, and the key.
 priv fn draw_service(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
     let saved = s.settings.service.clone()
-    let address = u.typed_address(s)
+    let other = u.is_other(s)
     setting(look, mut v, "service", look.say(.KeyTitle)) { mut v =>
         look.group(mut v, "presets") { mut v =>
             for i in 0..tengen.app.SERVICES.len() {
                 let (name, at) = tengen.app.SERVICES[i]
-                look.choice(mut v, name, name, address == at, .PickService(i))
+                look.choice(mut v, name, name, !other && saved.address == at, .PickService(i))
             }
+            look.choice(mut v, "other", look.say(.OtherService), other, .PickOther)
         }
         look.words(mut v, look.say(.KeyNote), .Faint)
     }
-    setting(look, mut v, "address", look.say(.AddressLabel)) { mut v => look.field(mut v, "text", look.say(.AddressLabel), address, false) { move t => .AddressTyped(move t) } }
-    setting(look, mut v, "model", look.say(.ModelLabel)) { mut v => look.field(mut v, "text", look.say(.ModelNote), u.typed_model(s), false) { move t => .ModelTyped(move t) } }
+    setting(look, mut v, "address", look.say(.AddressLabel)) { mut v => look.field(mut v, .Address, look.say(.AddressExample), u.draft(.Address, s)) }
+    setting(look, mut v, "model", look.say(.ModelLabel)) { mut v => look.field(mut v, .Model, look.say(.ModelNote), u.draft(.Model, s)) }
     setting(look, mut v, "secret", look.say(.KeyLabel)) { mut v =>
-        let is_saved = tengen.app.clean_address(address) == .Some(saved.address.clone())
-        let there = s.has_key && is_saved
-        look.field(mut v, "text", look.say(if there { .KeyThere } else { .KeyLabel }), u.key, true) { move t => .KeyTyped(move t) }
-        if u.key.len > 0 { look.words(mut v, look.say(.KeyTyped { n: u.key.len }), .Faint) } else if !there { look.words(mut v, look.say(.NearNote), .Faint) }
+        // A key belongs to the saved service, not to the address that is being typed.
+        let there = s.has_key && tengen.app.clean_address(u.typed_address(s)) == .Some(saved.address.clone())
+        look.field(mut v, .Key, look.say(if there { .KeyThere } else { .KeyLabel }), u.draft(.Key, s))
+        if !there && u.key.is_blank() { look.words(mut v, look.say(.NearNote), .Faint) }
     }
     setting(look, mut v, "save", "") { mut v =>
         beside(look, mut v) { mut v =>
-            look.button(mut v, "save", .SaveKey, .Main, .SaveService)
-            if s.has_key { look.button(mut v, "remove", .RemoveKey, .Danger, .Act(.RemoveKey)) }
-            let d = coach_doing(s)
-            draw_state(look, mut v, d, if s.can_explain() { "${saved.model} · ${saved.host()}" } else { look.say(.AgentState(d)) })
+            look.button(mut v, "save", .SaveKey, .Main, .SaveService { try_it: false })
+            look.button(mut v, "try", .TryService, .Normal, .SaveService { try_it: true })
+            // While another service is typed it would not be clear whose key is meant.
+            if s.has_key && !u.is_changed(s) { look.button(mut v, "remove", .RemoveKey, .Danger, .Act(.RemoveKey)) }
         }
+        draw_trial(s, u, look, mut v)
     }
     setting(look, mut v, "send", "") { mut v =>
         look.check(mut v, "send", look.say(.MaySend { host: saved.host() }), s.settings.may_send, .Act(.AllowSending(!s.settings.may_send)))
         look.words(mut v, look.say(.ConsentBody), .Faint)
     }
 }
+
+/// Whether the service works, as far as it is known: what is still missing, or what came of the last try.
+priv fn draw_trial(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    if u.is_changed(s) {
+        draw_state(look, mut v, .NeedsYou, look.say(.NotSaved))
+        return
+    }
+    match s.trial {
+        .Running { .. } => draw_state(look, mut v, .Working, look.say(.Trying { host: s.settings.service.host() }))
+        .Answered => draw_state(look, mut v, .Done, look.say(.TrialAnswered))
+        .Failed { why, said } => {
+            draw_state(look, mut v, .Stopped, look.say(.TrialFailed(why)))
+            if said.len > 0 { look.words(mut v, said_by_service(look, said), .Soft) }
+        }
+        .Untried => {
+            let d = coach_doing(s)
+            draw_state(look, mut v, d, if s.can_explain() { "${s.settings.service.model} · ${s.settings.service.host()}" } else { look.say(.AgentState(d)) })
+        }
+    }
+}
+
+/// The reason of a service in its own words. A status alone is no reason.
+fn said_by_service(look: Look, said: str) -> str { look.say(if said.starts_with("HTTP ") && !said[5..said.len].contains(" ") { .ServiceStatus { status: "$said" } } else { .ServiceSaid { said: "$said" } }) }
