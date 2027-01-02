@@ -278,10 +278,12 @@ fn State.perform(mut s: State, move a: Action) {
 
 /// Forgets what KataGo did not answer, and starts it when it does not run.
 fn State.wake_engine(mut s: State) {
+    // Started again it may load the network of people that it runs without.
+    let without_people = s.notice == .Some(.EngineKnowsNoLevels) && s.engine == .Ready
     s.given_up = []
     s.notice = .None
     // One that runs but has missed two answers in a row hangs, so another one takes its place.
-    if s.engine is .Stopped(_) || s.slow >= 2 {
+    if s.engine is .Stopped(_) || s.slow >= 2 || without_people {
         s.engine_tries = 0
         s.slow = 0
         s.waiting = []
@@ -314,9 +316,7 @@ fn State.take_in(mut s: State, move e: Event) {
         .TuningFailed => s.tuning_failed()
         .Analysed { id, analysis } => s.analysed(id, move analysis)
         .AnalysisFailed { id } => if s.no_longer_waiting(id) is .Some(want) {
-            // Without the network of people KataGo refuses the question about them.
-            let level = want.why == .Reply && s.playing[0].level() is .Some(_)
-            s.give_up(want, if level { .EngineKnowsNoLevels } else { .EngineConfused })
+            s.give_up(want, .EngineConfused)
         }
         .Explained { id, text } => {
             for i in 0..s.entries.len() {

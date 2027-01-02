@@ -1045,8 +1045,8 @@ fn notice_text(n: tengen.app.Notice) -> Text {
 
 /// What can be done about it, as a button.
 fn notice_button(n: tengen.app.Notice, look: Look, mut v: ui.View<Msg>) {
-    if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
-    // The same KataGo would say the same again.
+    if n is .Engine(.Died) | .EngineSlow | .EngineConfused | .EngineKnowsNoLevels { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+    // A KataGo of the user may never learn it.
     if n is .EngineKnowsNoLevels { look.button(mut v, "settings", .Settings, .Normal, .OpenPart(.Engine)) }
 }
 

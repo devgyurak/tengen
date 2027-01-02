@@ -642,7 +642,7 @@ test "given a user who has not played yet, when a game is offered, then KataGo h
     assert before == .At(.Intermediate) && s.settings.opponent() == .Full
 }
 
-test "given a game against a level, when KataGo refuses the question about people, then the app says that it does not know them" {
+test "given a game against a level, when KataGo cannot answer the question, then the app offers to ask again and does not blame the level" {
     // Given
     let s = game_with_beginner()?
     let asked = queries(s.act(.Click(at(3, 3)?)))
@@ -651,7 +651,7 @@ test "given a game against a level, when KataGo refuses the question about peopl
     let _ = s.hear(.AnalysisFailed { id: asked[0].id })
 
     // Then
-    assert s.playing[0].record.len() == 1 && s.notice == .Some(.EngineKnowsNoLevels)
+    assert s.playing[0].record.len() == 1 && s.notice == .Some(.EngineConfused)
 }
 
 /// Where KataGo plays when its answer comes at this time, and of ten people nine play at K17 and one at C3.
@@ -704,4 +704,19 @@ test "given a game against a level, when a KataGo that does not know people take
 
     // Then
     assert without.is_empty() && why == .Some(.EngineKnowsNoLevels) && with.len() == 1 && with[0].people is .Some(.Introductory)
+}
+
+test "given a game against a level and a KataGo that runs without the network of people, when the user tries again, then it is started anew and asked for the same move" {
+    // Given
+    let s = game_with_beginner()?
+    let _ = s.act(.Click(at(3, 3)?))
+    let _ = s.hear(.EngineStopped(.Died))
+    let _ = s.hear(.EngineReady { levels: false })
+
+    // When
+    let started = s.act(.RetryEngine)
+    let asked = queries(s.hear(.EngineReady { levels: true }))
+
+    // Then
+    assert started.any({ r => r is .StartEngine(_) }) && asked.len() == 1 && asked[0].people is .Some(.Introductory)
 }
