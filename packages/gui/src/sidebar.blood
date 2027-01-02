@@ -158,7 +158,7 @@ priv fn draw_game_row(s: tengen.app.State, u: Ui, g: tengen.app.GameEntry, look:
         return
     }
     let here = on_board && s.table == .Game && s.playing[0].id == g.id
-    let players = look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) })
+    let players = look.say(.Players { black: name_in(look, g, .Black), white: name_in(look, g, .White) })
     tree_row(look, mut v, "game", g.id, 22.0, here, false, players, .Act(.OpenGame { id: g.id }), .Some(.Record { id: g.id })) { mut v =>
         draw_game_name(look, g, mut v)
         let day = day_text(g.unix, u.zone)
@@ -190,7 +190,7 @@ priv fn draw_game_name(look: Look, g: tengen.app.GameEntry, mut v: ui.View<Msg>)
         look.one_line(mut v, "name", match g.outcome { .Some(o) => look.say(.OutcomeShort(o)), .None => look.say(.Moves { n: g.moves }) }, .Plain)
     } else {
         look.sign(mut v, "doc.text", 11.0, look.p.dim)
-        look.one_line(mut v, "name", "${player_name(look, .None, .Black, g.black)} – ${player_name(look, .None, .White, g.white)}", .Plain)
+        look.one_line(mut v, "name", "${name_in(look, g, .Black)} – ${name_in(look, g, .White)}", .Plain)
     }
 }
 

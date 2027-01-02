@@ -4,7 +4,8 @@
     python3 scripts/release/fetch_katago.py           # download what is missing, check it, put it together
     python3 scripts/release/fetch_katago.py --check   # only say whether build/katago/ is complete
 
-Everything comes from the bottles of Homebrew for macOS 15 on Apple silicon, with the versions and checksums below.
+Everything comes from the bottles of Homebrew for macOS 15 on Apple silicon, with the versions and checksums below. Only
+the network that imitates people by rank is not in them: it comes from the releases of KataGo.
 Nothing is installed: no file outside build/ is touched. The engine then finds its libraries next to itself.
 """
 
@@ -23,6 +24,8 @@ CACHE = ROOT / "build/downloads"
 TARGET = ROOT / "build/katago"
 NETWORK = "kata1-b18c384nbt-s9996604416-d4316597426.bin.gz"
 NETWORK_SHA = "9d7a6afed8ff5b74894727e156f04f0cd36060a24824892008fbb6e0cba51f1d"
+PEOPLE = "https://github.com/lightvector/KataGo/releases/download/v1.15.0/b18c384nbt-humanv0.bin.gz"
+PEOPLE_SHA = "637746e44f0efe00ad1245a50aa9bbf0716efe364c43965ead97bd6835d84ab5"
 # Name, version, checksum of the bottle, license files inside it.
 BOTTLES = [
     ("katago", "1.19.0", "bde2d2ab4f8378a29f8b43225c483cb03cca9530c8a2eeb9d76aa98866734af3"),
@@ -33,7 +36,7 @@ BOTTLES = [
     ("zstd", "1.6.0", "7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730"),
 ]
 # Changing what this script does to the files makes an existing build/katago/ incomplete.
-STAMP = {"layout": 4, "bottles": BOTTLES, "network": NETWORK_SHA}
+STAMP = {"layout": 5, "bottles": BOTTLES, "network": NETWORK_SHA, "people": PEOPLE_SHA}
 
 
 def sha256(path):
@@ -45,16 +48,29 @@ def sha256(path):
 
 
 def download(name, sha):
-    """The bottle, from build/downloads/ when it is there already. A file with another checksum is never used."""
+    """The bottle, from build/downloads/ when it is there already."""
     path = CACHE / f"{name}-{sha[:12]}.tar.gz"
     if path.exists() and sha256(path) == sha:
         return path
-    CACHE.mkdir(parents=True, exist_ok=True)
     scope = f"https://ghcr.io/token?service=ghcr.io&scope=repository:homebrew/core/{name}:pull"
     with urllib.request.urlopen(scope, timeout=60) as answer:
         token = json.load(answer)["token"]
     request = urllib.request.Request(f"https://ghcr.io/v2/homebrew/core/{name}/blobs/sha256:{sha}")
     request.add_unredirected_header("Authorization", f"Bearer {token}")
+    return fetch(name, request, path, sha)
+
+
+def download_people():
+    """The network that imitates people, from build/downloads/ when it is there already."""
+    path = CACHE / f"human-{PEOPLE_SHA[:12]}.bin.gz"
+    if path.exists() and sha256(path) == PEOPLE_SHA:
+        return path
+    return fetch("the network that imitates people", PEOPLE, path, PEOPLE_SHA)
+
+
+def fetch(name, request, path, sha):
+    """Puts a download at its path. A file with another checksum is never used."""
+    CACHE.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(".part")
     print(f"downloading {name}", flush=True)
     with urllib.request.urlopen(request, timeout=60) as answer, open(part, "wb") as file:
@@ -167,6 +183,7 @@ def main():
     if sha256(stage / NETWORK) != NETWORK_SHA:
         sys.exit("the network has another checksum than the one in this script")
     (stage / NETWORK).rename(stage / "network.bin.gz")
+    shutil.copy(download_people(), stage / "human.bin.gz")
     shutil.copy(ROOT / "scripts/release/licenses/network-LICENSE.txt", stage / "licenses")
     relocate(stage)
     (stage / "stamp.json").write_text(json.dumps({"recipe": STAMP, "files": contents(stage)}, indent=1))

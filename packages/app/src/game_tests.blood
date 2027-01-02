@@ -82,7 +82,7 @@ test "given an engine that dies while it thinks, when it runs again, then it is 
 
     // When
     let after = s.hear(.EngineStopped(.Died))
-    let asked = queries(s.hear(.EngineReady))
+    let asked = queries(s.hear(.EngineReady { levels: true }))
 
     // Then
     assert after.any { r => r is .StartEngine(_) }
@@ -124,7 +124,7 @@ test "given an engine whose best move is illegal, when it answers, then the next
 test "given a new game, when the user plays, then the engine is asked with rules, komi, all moves, and the game is saved" {
     // Given
     let s = running()?
-    let _ = s.act(.NewGame { me: .Black, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
 
     // When
     let after = s.act(.Click(at(3, 3)?))
@@ -142,7 +142,7 @@ test "given a game in which the user is White, when it begins, then the engine m
     let s = running()?
 
     // When
-    let asked = queries(s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } }))
+    let asked = queries(s.act(.NewGame { strength: .Full, me: .White, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } }))
 
     // Then
     assert asked.len() == 1 && asked[0].turns.is_empty()
@@ -310,7 +310,7 @@ test "given a game that is being opened, when another one was started meanwhile,
     // Given
     let s = game()?
     let _ = s.act(.OpenGame { id: 5 })
-    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+    let _ = s.act(.NewGame { strength: .Full, me: .White, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
 
     // When
     let _ = s.hear(.GameOpened { id: 5, sgf: std.bytes.of_str("(;GM[1];B[aa])") })
@@ -527,4 +527,181 @@ test "given a game, when a move is played, then the list knows where the board s
     // Then
     let last = s.games[0].last.clone().get()?
     assert last.at(at(3, 3)?) == .Some(.Black)
+}
+
+/// A game of the user with Black against KataGo at the first level.
+priv fn game_with_beginner() -> State fails { tengen.core.BadProblem } {
+    let s = running()?
+    let _ = s.act(.NewGame { strength: .At(.Introductory), me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    s
+}
+
+/// An answer in which KataGo itself would play Q16 and people only these points.
+priv fn people_play(points: Vec<tengen.core.Point>) -> Analysis fails { NotFound } {
+    let out = says([stone(15, 3)?])
+    out.people = std.Vec.filled<i64>(tengen.core.POINTS + 1, 0)
+    for p in points { out.people[p.row() * tengen.core.SIZE + p.col()] = 1000 }
+    move out
+}
+
+test "given a game against a level, when the user plays, then KataGo is asked how people of the level go on" {
+    // Given
+    let s = game_with_beginner()?
+
+    // When
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+
+    // Then
+    assert asked.len() == 1 && asked[0].people == .Some(.Introductory)
+}
+
+test "given a game against a level, when KataGo answers, then it plays a move of people and not its own" {
+    // Given
+    let s = game_with_beginner()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: people_play([at(10, 2)?])? })
+
+    // Then
+    assert s.playing[0].record.len() == 2 && s.playing[0].record.last().at(at(10, 2)?) == .Some(.White)
+}
+
+test "given a game against a level, when people only play where a stone is, then KataGo plays its own move" {
+    // Given
+    let s = game_with_beginner()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: people_play([at(3, 3)?])? })
+
+    // Then
+    assert s.playing[0].record.last().at(at(15, 3)?) == .Some(.White)
+}
+
+test "given a game against a level, when KataGo itself would pass, then it passes whatever people play" {
+    // Given
+    let s = game_with_beginner()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+    let answer = people_play([at(10, 2)?])?
+    answer.candidates = [Candidate { play: .Pass, lead: 0, visits: 100, line: [] }]
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: answer })
+
+    // Then
+    assert s.playing[0].record.last().passes() == 1
+}
+
+test "given a game against a level, when KataGo does not know people, then it plays nothing and the app says why" {
+    // Given
+    let s = game_with_beginner()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(15, 3)?]) })
+
+    // Then
+    assert s.playing[0].record.len() == 1 && s.notice == .Some(.EngineKnowsNoLevels)
+}
+
+test "given a game against a level, when the user plays on in a branch or asks for the recommended moves, then KataGo answers as well as it can" {
+    // Given
+    let s = game_with_beginner()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: people_play([at(10, 2)?])? })
+
+    // When
+    let later = queries(s.act(.WatchEngine))
+
+    // Then
+    assert later.len() == 1 && later[0].people is .None
+}
+
+test "given two times close to each other, when a number is drawn from each, then they are far apart" {
+    // Given
+    let (one, next) = (1_000_000u64, 1_000_001u64)
+
+    // When
+    let (a, b) = (scattered(one) % 1000, scattered(next) % 1000)
+
+    // Then
+    assert a != b && a != b + 1 && b != a + 1
+}
+
+test "given a user who has not played yet, when a game is offered, then KataGo has the level of the user until another was chosen" {
+    // Given
+    let s = running()?
+    let _ = s.act(.SetLevel(.Intermediate))
+
+    // When
+    let before = s.settings.opponent()
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+
+    // Then
+    assert before == .At(.Intermediate) && s.settings.opponent() == .Full
+}
+
+test "given a game against a level, when KataGo refuses the question about people, then the app says that it does not know them" {
+    // Given
+    let s = game_with_beginner()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let _ = s.hear(.AnalysisFailed { id: asked[0].id })
+
+    // Then
+    assert s.playing[0].record.len() == 1 && s.notice == .Some(.EngineKnowsNoLevels)
+}
+
+/// Where KataGo plays when its answer comes at this time, and of ten people nine play at K17 and one at C3.
+priv fn drawn_at(at_ms: u64) -> Option<tengen.core.Move> fails { NotFound, tengen.core.BadProblem } {
+    let s = game_with_beginner()?
+    let asked = queries(s.act(.Click(at(3, 3)?)))
+    let _ = s.hear(.Tick { at_ms, unix: 1_800_000_000, day: 100 })
+    let answer = people_play([at(9, 2)?, at(2, 16)?])?
+    answer.people[2 * tengen.core.SIZE + 9] = 900_000
+    answer.people[16 * tengen.core.SIZE + 2] = 100_000
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: answer })
+    let turns = s.playing[0].record.line().turns()
+    if turns.len() == 2 { .Some(turns[1].play) } else { .None }
+}
+
+test "given two moves that people play, when KataGo answers at different times, then it also plays the one that fewer of them play" {
+    // Given
+    let (usual, seldom) = (2000u64, 2022u64)
+
+    // When
+    let (one, other) = (drawn_at(usual)?, drawn_at(seldom)?)
+
+    // Then
+    assert one == .Some(stone(9, 2)?) && other == .Some(stone(2, 16)?)
+}
+
+test "given a KataGo that does not know people, when a game against a level is begun, then none begins and the app says why" {
+    // Given
+    let s = running()?
+    let _ = s.hear(.EngineReady { levels: false })
+
+    // When
+    let _ = s.act(.NewGame { strength: .At(.Introductory), me: .Black, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+
+    // Then
+    assert s.playing.is_empty() && s.games.is_empty() && s.notice == .Some(.EngineKnowsNoLevels)
+}
+
+test "given a game against a level, when a KataGo that does not know people takes over, then it is not asked and one that knows them is" {
+    // Given
+    let s = game_with_beginner()?
+    let _ = s.act(.Click(at(3, 3)?))
+    let _ = s.hear(.EngineStopped(.Died))
+
+    // When
+    let without = queries(s.hear(.EngineReady { levels: false }))
+    let why = s.notice
+    let _ = s.act(.UseEngine(EngineFiles { program: "/opt/katago" }))
+    let with = queries(s.hear(.EngineReady { levels: true }))
+
+    // Then
+    assert without.is_empty() && why == .Some(.EngineKnowsNoLevels) && with.len() == 1 && with[0].people is .Some(.Introductory)
 }

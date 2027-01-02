@@ -15,7 +15,7 @@ fn running() -> State fails { tengen.core.BadProblem } {
     let s = State.new()
     let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
     let _ = s.hear(.Started(Stored { problems: [corner()?], results: [], games: [], settings: .None, system_language: .Some(.Korean) }))
-    let _ = s.hear(.EngineReady)
+    let _ = s.hear(.EngineReady { levels: true })
     s.settings.service.model = "a-model"
     s
 }
@@ -23,7 +23,7 @@ fn running() -> State fails { tengen.core.BadProblem } {
 /// A game in which the user is Black, by Chinese rules.
 fn game() -> State fails { tengen.core.BadProblem } {
     let s = running()?
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
     s
 }
 
@@ -51,7 +51,7 @@ fn stopped(requests: Vec<Request>) -> Vec<u64> {
 /// A game against KataGo that goes on from this drawing.
 fn drawn(rows: Vec<str>, rules: tengen.core.Rules, me: tengen.core.Color, turn: str) -> State fails { tengen.core.BadProblem, tengen.core.BadRecord } {
     let s = running()?
-    let _ = s.act(.NewGame { me, rules, komi: tengen.core.Komi { halves: 0 } })
+    let _ = s.act(.NewGame { strength: .Full, me, rules, komi: tengen.core.Komi { halves: 0 } })
     let sgf = tengen.core.Sgf.new()
     let board = tengen.core.Board.from_drawing(rows)
     let black: Vec<str> = []

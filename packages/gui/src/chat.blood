@@ -123,9 +123,14 @@ priv fn draw_line(from: tengen.core.Position, turns: Vec<tengen.core.Turn>, part
 
 // ---------------------------------------------------------------- a game
 
-fn player_name(look: Look, me: Option<tengen.core.Color>, c: tengen.core.Color, name: str) -> str {
-    if me == .Some(c) { look.say(.You) } else if name.len > 0 { name } else { look.say(.Unknown) }
+/// In a game of the user the other one is KataGo. A record from elsewhere names both.
+fn player_name(look: Look, me: Option<tengen.core.Color>, c: tengen.core.Color, name: str, strength: tengen.core.Strength) -> str {
+    if me == .Some(c) { return look.say(.You) }
+    if me is .Some(_) { return look.say(.KataGoAt(strength)) }
+    if name.len > 0 { name } else { look.say(.Unknown) }
 }
+
+fn player_in(look: Look, g: tengen.app.Game, c: tengen.core.Color) -> str { player_name(look, g.me, c, g.record.player(c) ?? "", g.record.strength()) }
 
 priv fn draw_game(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
     let g = s.playing[0].clone()
@@ -135,7 +140,7 @@ priv fn draw_game(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
             v.row(if c == .Black { "black" } else { "white" }, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center }) { mut v =>
                 v.rect("stone", ui.Box.fixed(12.0, 12.0).with_style(v.style(look.stone(c, 12.0, 1.0))))
                 v.describe_label(look.say(.ColorName(c)))
-                look.one_line(mut v, "name", player_name(look, g.me, c, g.record.player(c) ?? ""), if g.phase == .Turns && now.turn() == c { .Strong } else { .Plain })
+                look.one_line(mut v, "name", player_in(look, g, c), if g.phase == .Turns && now.turn() == c { .Strong } else { .Plain })
                 look.small(mut v, look.say(.Took { n: now.lost(c.other()) }), look.p.faint)
             }
         }

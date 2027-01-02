@@ -17,11 +17,19 @@ fn options_for(threads: u64) -> str {
     "$OPTIONS,numSearchThreadsPerAnalysisThread=$n,nnMaxBatchSize=${n * 2}"
 }
 
+/// How a KataGo is started.
+priv struct Launch { program: str, network: str, people: Option<str>, threads: u64 }
+
 pub linear struct Engine {
     /// Where the KataGo of the app is.
     priv folder: str
     priv child: Option<std.sys.IoChild>
     priv ready: bool = false
+    /// What to start when it ends, or hangs, before it is ready: an old program does not take the network that imitates people,
+    /// and that file can be damaged, but KataGo plays well without it.
+    priv instead: Option<Launch> = .None
+    /// Whether it was started with that network.
+    priv levels: bool = false
     priv started_ms: u64 = 0
     /// Questions that were stopped without a confirmation yet, and since when. The oldest is the first.
     priv unconfirmed: Vec<(u64, u64)> = []
@@ -45,12 +53,29 @@ pub fn Engine.start(mut e: Engine, setup: tengen.app.EngineSetup, now_ms: u64) -
     e.end()
     let (program, network) = paths_of(e.folder, setup.files)
     if !are_there(program, network) { return [.EngineStopped(.Missing)] }
-    let command = std.sys.command(program)
-    command.args = ["analysis", "-config", "/dev/null", "-model", network, "-override-config", options_for(setup.threads)]
+    let people = "${e.folder}/$PEOPLE"
+    let knows = are_there(program, people)
+    let plain = Launch { program, network, people: .None, threads: setup.threads }
+    if !knows { return e.launch(plain, now_ms) }
+    e.instead = .Some(plain.clone())
+    e.launch(Launch { people: .Some(people), ..plain }, now_ms)
+}
+
+/// The network that imitates people, in the folder of the app.
+const PEOPLE: str = "human.bin.gz"
+
+priv fn Engine.launch(mut e: Engine, l: Launch, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Process } {
+    let command = std.sys.command(l.program)
+    command.args = ["analysis", "-config", "/dev/null", "-model", l.network.clone(), "-override-config", options_for(l.threads)]
+    if l.people is .Some(path) {
+        command.args.push("-human-model")
+        command.args.push(path.clone())
+    }
     let options = std.sys.SpawnOptions.piped()
     options.own_group = true
     let child = std.sys.spawn_io(command, options) catch { std.sys.IoError => return [.EngineStopped(.Missing)] }
     e.hold(move child)
+    e.levels = l.people is .Some(_)
     e.started_ms = now_ms
     e.outgoing.push_str_range(HELLO, 0, HELLO.len)
     []
@@ -90,7 +115,12 @@ pub fn Engine.poll(mut e: Engine, now_ms: u64) -> Vec<tengen.app.Event> needs { 
         now_ms >= e.started_ms + START_LIMIT_MS
     }
     if !alive || too_slow {
+        let instead = e.instead.take()
         e.end()
+        if instead is .Some(l) {
+            out.append_move(e.launch(l, now_ms))
+            return move out
+        }
         out.push(.EngineStopped(.Died))
     }
     move out
@@ -105,6 +135,7 @@ priv fn Engine.hold(mut e: Engine, move child: std.sys.IoChild) needs { std.sys.
 priv fn Engine.end(mut e: Engine) needs { std.sys.Process } {
     if e.child.take() is .Some(child) { child.abort() }
     e.ready = false
+    e.instead = .None
     e.unconfirmed.clear()
     e.outgoing.clear()
     e.incoming.clear()
@@ -153,7 +184,8 @@ priv fn Engine.read_lines(mut e: Engine, mut out: Vec<tengen.app.Event>) {
         match read_line(e.incoming.view_range(from, i)) {
             .Ready => if !e.ready {
                 e.ready = true
-                out.push(.EngineReady)
+                e.instead = .None
+                out.push(.EngineReady { levels: e.levels })
             }
             .Analysed { id, analysis } => out.push(.Analysed { id, analysis })
             .Failed { id } => out.push(.AnalysisFailed { id })

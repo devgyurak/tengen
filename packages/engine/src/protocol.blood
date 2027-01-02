@@ -38,6 +38,10 @@ fn question_line(q: tengen.app.Query) -> str {
     let moves: Vec<str> = []
     for t in q.turns { moves.push("[\"${t.color.sgf()}\",\"${move_name(t.play)}\"]") }
     out.push(",\"moves\":[${std.text.join(moves, ",")}]")
+    if q.people is .Some(level) {
+        // People answer the move before, so the network has to see it.
+        out.push(",\"overrideSettings\":{\"humanSLProfile\":\"rank_${level.rank().code()}\",\"ignorePreRootHistory\":false}")
+    }
     if q.ownership { out.push(",\"includeOwnership\":true") }
     if q.only is .Some(near) {
         let names: Vec<str> = []
@@ -111,6 +115,13 @@ priv fn analysis_of(v: std.json.Value) -> Option<tengen.app.Analysis> {
             let .Some(x) = list.at_view(i) else { break }
             let .Some(share) = x.as_f64() else { return .None }
             out.ownership.push(std.f64.to_i64(std.f64.round(share * 100.0)))
+        }
+    }
+    if v.get_view("humanPolicy") is .Some(list) {
+        for i in 0..list.len() {
+            let .Some(x) = list.at_view(i) else { break }
+            let .Some(share) = x.as_f64() else { return .None }
+            out.people.push(std.f64.to_i64(std.f64.round(share * 1_000_000.0)))
         }
     }
     if v.get_view("policy") is .Some(list) {

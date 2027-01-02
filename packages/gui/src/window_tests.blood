@@ -23,7 +23,7 @@ test "given the form of a new game, when other rules are chosen, then komi follo
     let start = u.on(s, .StartGame)
 
     // Then
-    let .Some(.NewGame { me, rules, komi }) = start else { return assert false }
+    let .Some(.NewGame { strength: .At(.Introductory), me, rules, komi }) = start else { return assert false }
     assert me == .White && rules == .Korean && komi.halves == 11
     assert u.conditions(s).rules == .Chinese
 }
@@ -470,7 +470,7 @@ test "given a problem and a game, when a number is pressed, then the tab at that
     let _ = s.act(.OpenProblem { id: "t1" })
     // Something has to have happened in it, or the game takes its place.
     let _ = s.act(.Hint)
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
 
     // When / Then
     assert after_key(s, '2').app.table == .Problem
@@ -763,7 +763,7 @@ test "given a replay, when a letter of the question is being composed, then it s
 test "given two games and the question whether to resign, when the front one is closed by its key, then the other is not asked about" {
     // Given
     let s = with_game(.Chinese)?
-    let _ = s.act(.NewGame { me: .Black, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
     let u = Ui.new(0)
     let _ = u.on(s, .Consider(.Resign))
 
@@ -819,7 +819,7 @@ test "given two games and a problem that is due, when the home page is drawn, th
     // Given
     let s = with_game(.Chinese)?
     let _ = s.act(.Click(spot("Q16")?))
-    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .White, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
     let due = tengen.app.Tried { problem: "t1", version: 1, level: .Elementary, day: 1, solved: false, helped: false, reviewed: false }
     s.results = [due.clone(), tengen.app.Tried { problem: "t2", ..due.clone() }]
     let second = s.problems[0].clone()
@@ -837,10 +837,10 @@ test "given two games and a problem that is due, when the home page is drawn, th
 test "given a game that took the tab of an older one, when the home page lists what was begun, then it is the first" {
     // Given
     let s = with_game(.Chinese)?
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
     let _ = s.act(.Switch { tab: 1 })
     let _ = s.act(.Resign)
-    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .White, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
 
     // When
     let all = going_on(s, Look.of(s))
@@ -865,4 +865,64 @@ test "given a KataGo that was found, when its row in the settings is clicked, th
 
     // Then
     assert b.app.settings.engine == tengen.app.EngineFiles { program: "/opt/katago", network: "/opt/net.bin.gz" }
+}
+
+test "given the form of a new game, when another strength is chosen, then the game starts with it" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+
+    // When
+    let _ = u.on(s, .PickStrength(.Full))
+    let start = u.on(s, .StartGame)
+
+    // Then
+    assert start is .Some(.NewGame { strength: .Full, .. })
+}
+
+test "given a colour that was chosen first, when the level of the user changes, then the opponent still follows it" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .PickColor(.Some(.White)))
+
+    // When
+    let _ = s.act(.SetLevel(.Advanced))
+    let start = u.on(s, .StartGame)
+
+    // Then
+    assert start is .Some(.NewGame { strength: .At(.Advanced), me: .White, .. })
+}
+
+test "given a KataGo that does not know people, when a game against a level is begun, then the choices stay" {
+    // Given
+    let s = with_problem()?
+    let _ = s.hear(.EngineReady { levels: false })
+    let u = Ui.new(0)
+    let _ = u.on(s, .PickColor(.Some(.White)))
+
+    // When
+    let _ = u.on(s, .StartGame)
+
+    // Then
+    assert u.conditions(s).me == .Some(.White)
+}
+
+test "given a small window with the largest text and a notice, when the form of a new game is scrolled to its end, then the button to start is in the window" {
+    // Given
+    let b = Both { app: with_problem()?, window: Ui.new(0) }
+    b.app.settings.text_size = .Largest
+    let _ = b.app.hear(.EngineReady { levels: false })
+    let _ = b.app.act(.Go(.NewGame))
+    let _ = b.app.act(.NewGame { strength: .At(.Introductory), me: .Black, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
+    let scene = shown(b, 960.0, 640.0)
+    let page = in_body("area").child("page")
+    let pane = scene.rect_of(page).get()?
+
+    // When
+    scene.input_with(mut b, .Wheel { x: pane.x + 40.0, y: pane.y + pane.h - 40.0, dx: 0.0, dy: 2000.0, precise: true }, paint_both, on_both)
+
+    // Then
+    let button = scene.rect_of(page.child("choices").child("form").child("start").child("go").child("start")).get()?
+    assert button.y + button.h > pane.y + pane.h && button.y + button.h - scene.scroll_of(page.child("choices")) <= pane.y + pane.h
 }

@@ -318,9 +318,20 @@ pub fn Record.bookmarks(r: Record) -> Vec<u64> {
 /// A name that the record gives a player, for the list of games. It is never part of a question to the LLM.
 pub fn Record.player(r: Record, c: Color) -> Option<str> { r.sgf.text(0, match c { .Black => "PB", .White => "PW" }) }
 
-/// Writes down that KataGo plays this colour.
-pub fn Record.set_engine(mut r: Record, c: Color) {
+/// Writes down that KataGo plays this colour, and like people of which rank.
+pub fn Record.set_engine(mut r: Record, c: Color, strength: Strength) {
     r.sgf.put(0, match c { .Black => "PB", .White => "PW" }, ["KataGo"])
+    if strength is .At(level) { r.sgf.put(0, rank_of(c), [level.rank().code()]) }
+}
+
+priv fn rank_of(c: Color) -> str { match c { .Black => "BR", .White => "WR" } }
+
+/// How strong KataGo plays in a game of this app. Without a rank it is as strong as it can be.
+pub fn Record.strength(r: Record) -> Strength {
+    let .Some(c) = r.engine() else { return .Full }
+    let .Some(rank) = r.sgf.text(0, rank_of(c)) else { return .Full }
+    for l in LEVELS { if l.rank().code() == rank { return .At(l) } }
+    .Full
 }
 
 /// The colour that KataGo plays, in a game of this app.

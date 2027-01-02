@@ -149,6 +149,14 @@ fn japanese(t: Text) -> str {
         // The game
         .NewGame => "新しい対局"
         .RandomColor => "ランダム"
+        .OpponentLabel => "相手"
+        .StrengthName(x) => match x { .At(l) => "${level_ja(l)}", .Full => "プロ" }
+        .StrengthRank(x) => match x { .At(l) => rank_ja(l.rank()), .Full => "全力" }
+        .StrengthNote(x) => match x {
+            .At(_) => "このくらいの棋力の人のように打ちます。"
+            .Full => "全力で打ちます。プロ棋士より強いです。"
+        }
+        .KataGoAt(x) => match x { .At(l) => "KataGo ${level_ja(l)}", .Full => "KataGo プロ" }
         .YourColor => "あなたの石"
         .ColorName(x) => "${color_ja(x)}"
         .RulesLabel => "ルール"
@@ -389,6 +397,7 @@ fn japanese(t: Text) -> str {
         .EngineDied => "KataGo が何度も止まりました。盤はそのままです。"
         .EngineSlow => "KataGo が時間内に答えませんでした。盤はそのままです。"
         .EngineConfused => "KataGo の答えは打てない手でした。盤はそのままです。"
+        .EngineKnowsNoLevels => "この KataGo は棋力に合わせて打てません。設定でアプリの KataGo に変えるか、プロを相手に打ち直してください。"
         .RecordRefused(x) => match x {
             .Sgf(_) => "読み取れる SGF ファイルではありません。"
             .NotGo => "ほかのゲームの記録です。"
@@ -429,3 +438,5 @@ fn japanese(t: Text) -> str {
 }
 
 priv fn aid_ja(a: tengen.app.Aid) -> str { match a { .Graph => "形勢グラフ", .Moves => "おすすめの手", .Area => "予想される地" } }
+
+priv fn rank_ja(r: tengen.core.Rank) -> str { "${r.number}${if r.dan { "段" } else { "級" }}" }

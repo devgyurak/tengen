@@ -58,6 +58,7 @@ pub enum Msg {
     /// Folds a kind of games in the explorer, or opens it again.
     TurnKind(tengen.app.GameKind)
     /// Nothing when the colour is to be drawn.
+    PickStrength(tengen.core.Strength)
     PickColor(Option<tengen.core.Color>)
     PickRules(tengen.core.Rules)
     /// Half points more or less.
@@ -153,7 +154,7 @@ pub enum Doubt {
 
 /// What is chosen for the next game or for a record without conditions.
 @derive(Copy)
-struct Form { me: Option<tengen.core.Color>, rules: tengen.core.Rules, komi: tengen.core.Komi }
+struct Form { strength: tengen.core.Strength, me: Option<tengen.core.Color>, rules: tengen.core.Rules, komi: tengen.core.Komi }
 
 /// What only the window knows. The app goes on without it.
 pub struct Ui {
@@ -186,6 +187,8 @@ pub struct Ui {
     folded_games: Vec<tengen.app.GameKind> = []
     /// Nothing until the user changes something; then the settings no longer fill it in.
     form: Option<Form> = .None
+    /// The strength that was chosen in it. Until then it follows the level of the user.
+    opponent: Option<tengen.core.Strength> = .None
     doubt: Option<Doubt> = .None
     side: Side = .Problems
     part: Part = .General
@@ -220,8 +223,9 @@ pub struct Ui {
 pub fn Ui.new(zone: i64, level: tengen.core.Level = .Introductory) -> Ui { Ui { zone, level, course: level } }
 
 fn Ui.conditions(u: Ui, s: tengen.app.State) -> Form {
-    if u.form is .Some(f) { return f }
-    let first = Form { me: if s.settings.by_lot { .None } else { .Some(s.settings.me) }, rules: s.settings.rules, komi: s.settings.komi }
+    let strength = u.opponent.unwrap_or(s.settings.opponent())
+    if u.form is .Some(f) { return Form { strength, ..f } }
+    let first = Form { strength, me: if s.settings.by_lot { .None } else { .Some(s.settings.me) }, rules: s.settings.rules, komi: s.settings.komi }
     // A record that names one of the two keeps it.
     if s.importing is .Some(i) {
         if i.said.rules is .Some(r) {
@@ -557,6 +561,7 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
             u.course = l
         }
         .TurnKind(k) => if u.folded_games.contains(k) { u.folded_games.retain { x => x != k } } else { u.folded_games.push(k) }
+        .PickStrength(x) => u.opponent = .Some(x)
         .PickColor(c) => {
             let f = u.conditions(s)
             f.me = c
@@ -575,9 +580,13 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
         }
         .StartGame => {
             let f = u.conditions(s)
-            u.form = .None
-            u.side = .Games
-            return .Some(if f.me is .Some(me) { .NewGame { me, rules: f.rules, komi: f.komi } } else { .NewGameByLot { rules: f.rules, komi: f.komi } })
+            // A game that cannot begin leaves everything as it was chosen.
+            if s.can_play(f.strength) {
+                u.form = .None
+                u.opponent = .None
+                u.side = .Games
+            }
+            return .Some(if f.me is .Some(me) { .NewGame { strength: f.strength, me, rules: f.rules, komi: f.komi } } else { .NewGameByLot { strength: f.strength, rules: f.rules, komi: f.komi } })
         }
         .OpenRecord => {
             let f = u.conditions(s)
@@ -869,7 +878,7 @@ priv fn draw_title(s: tengen.app.State, look: Look, on_board: bool, mut v: ui.Vi
     if on_board && s.table == .Game {
         let g = s.playing[0].clone()
         path.push(look.say(.Games))
-        part = look.say(.Players { black: player_name(look, g.me, .Black, g.record.player(.Black) ?? ""), white: player_name(look, g.me, .White, g.record.player(.White) ?? "") })
+        part = look.say(.Players { black: player_in(look, g, .Black), white: player_in(look, g, .White) })
     }
     v.row("title", ui.Box { h: .Fixed(TITLE_BAR), gap: 6.0, align: .Center, pad: ui.Insets { left: WINDOW_BUTTONS, right: GAP + 2.0, bottom: 2.0 } }) { mut v =>
         look.sign_button(mut v, "explorer", "sidebar.left", .Sidebar, .Explorer)
@@ -923,7 +932,7 @@ fn name_of_tab(look: Look, s: tengen.app.State, id: u64) -> Option<str> {
 priv fn tab_name(look: Look, s: tengen.app.State, table: tengen.app.Table, solving: Vec<tengen.app.Solving>, playing: Vec<tengen.app.Game>) -> str {
     if table == .Problem { return problem_name(look, s, solving[0].attempt.problem()) }
     let g = playing[0].clone()
-    if g.me is .Some(_) { "KataGo" } else { look.say(.Players { black: player_name(look, g.me, .Black, g.record.player(.Black) ?? ""), white: player_name(look, g.me, .White, g.record.player(.White) ?? "") }) }
+    if g.me is .Some(_) { look.say(.KataGoAt(g.record.strength())) } else { look.say(.Players { black: player_in(look, g, .Black), white: player_in(look, g, .White) }) }
 }
 
 /// How wide the tab in front and each of the others may be. The one in front keeps its name when there are many.
@@ -1022,6 +1031,7 @@ fn notice_text(n: tengen.app.Notice) -> Text {
         .OwnEngineFailed => .OwnEngineFailed
         .EngineSlow => .EngineSlow
         .EngineConfused => .EngineConfused
+        .EngineKnowsNoLevels => .EngineKnowsNoLevels
         .BadRecord(why) | .NoDraft(.Record(why)) => .RecordRefused(why)
         .NoDraft(.NoSolution) => .NoSolutionInFile
         .NoDraft(.Encoding) => .EncodingUnknown
@@ -1033,6 +1043,13 @@ fn notice_text(n: tengen.app.Notice) -> Text {
     }
 }
 
+/// What can be done about it, as a button.
+fn notice_button(n: tengen.app.Notice, look: Look, mut v: ui.View<Msg>) {
+    if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+    // The same KataGo would say the same again.
+    if n is .EngineKnowsNoLevels { look.button(mut v, "settings", .Settings, .Normal, .OpenPart(.Engine)) }
+}
+
 /// The same in the bar above the board, while the chat is folded away: in one line, and the board stays where it is.
 fn draw_short_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
     let .Some(n) = s.notice else { return }
@@ -1040,7 +1057,7 @@ fn draw_short_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
     look.sign(mut v, if bad { "exclamationmark.triangle" } else { "checkmark" }, 12.0, if bad { look.p.danger } else { look.p.text })
     look.one_line(mut v, "text", look.say(notice_text(n)), .Plain)
     v.describe_live_polite()
-    if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+    notice_button(n, look, mut v)
     look.sign_button(mut v, "close", "xmark", .Close, .Act(.CloseNotice))
 }
 
@@ -1053,7 +1070,7 @@ fn draw_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
         v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { top: 4.0 } }) { mut v => look.sign(mut v, if bad { "exclamationmark.triangle" } else { "checkmark" }, 12.0, if bad { p.danger } else { p.text }) }
         v.col("text", ui.Box { gap: 6.0, pad: ui.Insets { top: 3.0, bottom: 3.0 } }) { mut v =>
             look.words(mut v, look.say(notice_text(n)), .Plain)
-            if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+            notice_button(n, look, mut v)
         }
         v.describe_live_polite()
         look.sign_button(mut v, "close", "xmark", .Close, .Act(.CloseNotice))

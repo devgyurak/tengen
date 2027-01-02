@@ -16,6 +16,11 @@ pub fn migrations() -> Vec<sql.Migration> {
             name: "problems of the user"
             up: "CREATE TABLE problems(id TEXT PRIMARY KEY, sgf BLOB NOT NULL);"
         },
+        sql.Migration {
+            version: 3
+            name: "strength of KataGo"
+            up: "ALTER TABLE games ADD COLUMN strength TEXT NOT NULL DEFAULT 'full';"
+        },
     ]
 }
 
@@ -32,7 +37,7 @@ pub fn prepare() needs { sql.Db } fails { sql.Error } {
 }
 
 @derive(sql.Row)
-priv struct GameRow { id: u64, unix: i64, rules: str, moves: u64, outcome: Option<str>, me: Option<str>, black: str, white: str }
+priv struct GameRow { id: u64, unix: i64, rules: str, moves: u64, outcome: Option<str>, me: Option<str>, black: str, white: str, strength: str }
 
 @derive(sql.Row)
 priv struct SgfRow { id: u64, sgf: Vec<u8> }
@@ -65,7 +70,7 @@ priv fn board_of(id: u64) -> Option<tengen.core.Position> needs { sql.Db } fails
 /// What the database knows at the start. Problems, key and language come from elsewhere.
 pub fn load() -> tengen.app.Stored needs { sql.Db } fails { sql.Error } {
     let out = tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }
-    for r in sql"SELECT id, unix, rules, moves, outcome, me, black, white FROM games ORDER BY id".query_as<GameRow>()? {
+    for r in sql"SELECT id, unix, rules, moves, outcome, me, black, white, strength FROM games ORDER BY id".query_as<GameRow>()? {
         let .Some(rules) = rules_of(r.rules) else { continue }
         out.games.push(tengen.app.GameEntry {
             id: r.id
@@ -76,6 +81,7 @@ pub fn load() -> tengen.app.Stored needs { sql.Db } fails { sql.Error } {
             me: match r.me { .Some(text) => color_of(text), .None => .None }
             black: r.black.clone()
             white: r.white.clone()
+            strength: tengen.core.Strength.from_name(r.strength) ?? .Full
         })
     }
     // Only the latest games that can be gone on with are read as a whole: the home page shows them.
@@ -110,7 +116,7 @@ pub fn save_game(g: tengen.app.SavedGame) needs { sql.Db } fails { sql.Error } {
     let e = g.entry
     let outcome: Option<str> = match e.outcome { .Some(o) => .Some(o.sgf()), .None => .None }
     let me: Option<str> = match e.me { .Some(c) => .Some(c.sgf()), .None => .None }
-    let _ = sql"INSERT OR REPLACE INTO games(id, unix, rules, moves, outcome, me, black, white, sgf) VALUES(${e.id}, ${e.unix}, ${"${e.rules}"}, ${e.moves}, $outcome, $me, ${e.black}, ${e.white}, ${g.sgf})".exec()?
+    let _ = sql"INSERT OR REPLACE INTO games(id, unix, rules, moves, outcome, me, black, white, strength, sgf) VALUES(${e.id}, ${e.unix}, ${"${e.rules}"}, ${e.moves}, $outcome, $me, ${e.black}, ${e.white}, ${e.strength.name()}, ${g.sgf})".exec()?
 }
 
 pub fn open_game(id: u64) -> Vec<u8> needs { sql.Db } fails { sql.Error } {
@@ -145,6 +151,7 @@ pub fn save_settings(s: tengen.app.Settings) needs { sql.Db } fails { sql.Error 
             ("level", "${s.level.name()}"),
             ("panes", "${s.panes.explorer} ${s.panes.chat} ${if s.panes.folded { "folded" } else { "open" }}"),
             ("by_lot", if s.by_lot { "yes" } else { "no" }),
+            ("strength", match s.strength { .Some(x) => x.name(), .None => "" }),
             ("text_size", text_size_name(s.text_size)),
             ("katago", s.engine.program.clone()),
             ("network", s.engine.network.clone()),
@@ -247,6 +254,10 @@ priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
             }
             "text_size" => {
                 out.text_size = text_size_of(r.value)
+                continue
+            }
+            "strength" => {
+                out.strength = tengen.core.Strength.from_name(r.value)
                 continue
             }
             "by_lot" => {

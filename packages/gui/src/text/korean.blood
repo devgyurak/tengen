@@ -149,6 +149,14 @@ fn korean(t: Text) -> str {
         // The game
         .NewGame => "새 대국"
         .RandomColor => "랜덤"
+        .OpponentLabel => "상대"
+        .StrengthName(x) => match x { .At(l) => "${level_ko(l)}", .Full => "프로" }
+        .StrengthRank(x) => match x { .At(l) => rank_ko(l.rank()), .Full => "전력" }
+        .StrengthNote(x) => match x {
+            .At(_) => "이 급수쯤 되는 사람처럼 둡니다."
+            .Full => "전력으로 둡니다. 프로 기사보다 강합니다."
+        }
+        .KataGoAt(x) => match x { .At(l) => "KataGo ${level_ko(l)}", .Full => "KataGo 프로" }
         .YourColor => "내 돌"
         .ColorName(x) => "${color_ko(x)}"
         .RulesLabel => "규칙"
@@ -389,6 +397,7 @@ fn korean(t: Text) -> str {
         .EngineDied => "KataGo가 여러 번 멈췄습니다. 판은 그대로입니다."
         .EngineSlow => "KataGo가 제때 답하지 않았습니다. 판은 그대로입니다."
         .EngineConfused => "KataGo가 둘 수 없는 수를 답했습니다. 판은 그대로입니다."
+        .EngineKnowsNoLevels => "이 KataGo는 급수에 맞춰 둘 줄 모릅니다. 설정에서 앱의 KataGo로 바꾸거나, 프로를 상대로 새로 두세요."
         .RecordRefused(x) => match x {
             .Sgf(_) => "읽을 수 있는 SGF 파일이 아닙니다."
             .NotGo => "다른 게임의 기록입니다."
@@ -429,3 +438,5 @@ fn korean(t: Text) -> str {
 }
 
 priv fn aid_ko(a: tengen.app.Aid) -> str { match a { .Graph => "형세 그래프", .Moves => "추천 수", .Area => "예상 영역" } }
+
+priv fn rank_ko(r: tengen.core.Rank) -> str { "${r.number}${if r.dan { "단" } else { "급" }}" }

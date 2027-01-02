@@ -115,7 +115,7 @@ test "given KataGo against itself, when both have passed, then it is over" {
 test "given a colour by lot, when games start at different times, then both colours come up and the choice is kept" {
     // Given
     let s = running()?
-    let conditions = Action.NewGameByLot { rules: .Chinese, komi: tengen.core.Komi { halves: 15 } }
+    let conditions = Action.NewGameByLot { strength: .Full, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } }
 
     // When
     let _ = s.hear(time(2))
@@ -251,7 +251,7 @@ test "given two games, when the older one is saved again, then the list keeps it
     // Given
     let s = four_moves()?
     let first = s.playing[0].id
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
     let _ = s.act(.OpenGame { id: first })
     let _ = s.act(.Switch { tab: 1 })
 

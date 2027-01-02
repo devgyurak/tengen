@@ -117,3 +117,27 @@ priv fn all_but(less: Vec<tengen.core.Point>) -> tengen.core.Points {
     out.remove_all(tengen.core.Points.of(less))
     move out
 }
+
+test "given a question about people of a level, when KataGo is asked, then the line names their rank and keeps the moves before" {
+    // Given
+    let start = tengen.core.Start { rules: .Chinese, komi: tengen.core.Komi { halves: 15 } }
+    let q = tengen.app.Query { id: 3, start, turns: [], visits: 200, ownership: false, only: .None, people: .Some(.Advanced) }
+
+    // When
+    let line = question_line(q)
+
+    // Then
+    assert line.contains("\"overrideSettings\":{\"humanSLProfile\":\"rank_3d\",\"ignorePreRootHistory\":false}")
+}
+
+test "given an answer with the moves of people, when it is read, then each point has its share in millionths" {
+    // Given
+    let line = "{\"id\":\"2\",\"isDuringSearch\":false,\"moveInfos\":[],\"humanPolicy\":[-1.0,0.25,0.0004],\"rootInfo\":{\"scoreLead\":-0.8,\"visits\":66}}"
+
+    // When
+    let read = read_line(std.bytes.of_str(line))
+
+    // Then
+    let .Analysed { analysis, .. } = read else { return assert false }
+    assert analysis.people == [-1_000_000, 250_000, 400]
+}

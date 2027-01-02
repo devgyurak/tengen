@@ -34,7 +34,7 @@ fn going_on(s: tengen.app.State, look: Look) -> Vec<Going> {
     for i in 0..s.games.len() {
         let g = s.games[s.games.len() - 1 - i].clone()
         if g.outcome is .Some(_) || g.me is .None || games.contains(g.id) { continue }
-        out.push(Going { stone: g.me, name: "KataGo", detail: look.say(.GameSoFar { moves: g.moves, rules: g.rules }), place: g.last.clone(), msg: .Act(.OpenGame { id: g.id }) })
+        out.push(Going { stone: g.me, name: look.say(.KataGoAt(g.strength)), detail: look.say(.GameSoFar { moves: g.moves, rules: g.rules }), place: g.last.clone(), msg: .Act(.OpenGame { id: g.id }) })
     }
     move out
 }
@@ -51,7 +51,7 @@ priv fn going(s: tengen.app.State, look: Look, tab: u64, table: tengen.app.Table
     let g = playing[0].clone()
     games.push(g.id)
     if !(g.phase is .Turns | .Counting) || g.me is .None { return }
-    out.push(Going { stone: g.me, name: "KataGo", detail: look.say(.GameSoFar { moves: g.record.len(), rules: g.record.last().rules() }), place: .Some(g.record.last()), msg: .Act(.Switch { tab }) })
+    out.push(Going { stone: g.me, name: look.say(.KataGoAt(g.record.strength())), detail: look.say(.GameSoFar { moves: g.record.len(), rules: g.record.last().rules() }), place: .Some(g.record.last()), msg: .Act(.Switch { tab }) })
 }
 
 /// A problem is shown as a part of the board that is so much wider than high. A game is shown on the whole board.

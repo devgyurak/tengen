@@ -338,13 +338,53 @@ test "given a problem of the user, when the app starts again, then it is there u
     }
 }
 
+/// A game as the app wrote it when KataGo had only one strength.
+priv fn old_game() needs { sql.Db } fails { sql.Error } {
+    let sgf = std.bytes.of_str("(;GM[1];B[pd])")
+    let _ = sql"INSERT INTO games(id, unix, rules, moves, outcome, me, black, white, sgf) VALUES(7, 1, 'Korean', 1, NULL, 'B', '', 'KataGo', $sgf)".exec()?
+}
+
+test "given a database from before KataGo had levels, when it is prepared, then its games were against the full strength" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        let second = migrations()
+        second.truncate(2)
+        let _ = sql.migrate(second)?
+        old_game()?
+
+        // When
+        prepare()?
+        let games = load()?.games
+
+        // Then
+        assert games.len() == 1 && games[0].strength == .Full
+    }
+}
+
+test "given a game against a level and a level for the next one, when the app starts again, then both are known" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        let game = a_game(7)
+        game.entry.strength = .At(.Elementary)
+        save_game(game)?
+        save_settings(tengen.app.Settings { strength: .Some(.At(.Advanced)), ..tengen.app.Settings.first(.None) })?
+
+        // When
+        let found = load()?
+
+        // Then
+        assert found.games[0].strength == .At(.Elementary) && found.settings.get()?.strength == .Some(.At(.Advanced))
+    }
+}
+
 test "given a database from before problems could be brought along, when it is prepared, then its games stay" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         // Given
         let first = migrations()
         first.truncate(1)
         let _ = sql.migrate(first)?
-        save_game(a_game(7))?
+        old_game()?
 
         // When
         prepare()?

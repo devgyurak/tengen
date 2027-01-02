@@ -149,6 +149,14 @@ fn chinese(t: Text) -> str {
         // The game
         .NewGame => "新对局"
         .RandomColor => "随机"
+        .OpponentLabel => "对手"
+        .StrengthName(x) => match x { .At(l) => "${level_zh(l)}", .Full => "职业" }
+        .StrengthRank(x) => match x { .At(l) => rank_zh(l.rank()), .Full => "全力" }
+        .StrengthNote(x) => match x {
+            .At(_) => "像这个水平左右的人那样下。"
+            .Full => "全力下棋，比职业棋手更强。"
+        }
+        .KataGoAt(x) => match x { .At(l) => "KataGo ${level_zh(l)}", .Full => "KataGo 职业" }
         .YourColor => "你执"
         .ColorName(x) => "${color_zh(x)}"
         .RulesLabel => "规则"
@@ -389,6 +397,7 @@ fn chinese(t: Text) -> str {
         .EngineDied => "KataGo 多次停止。棋盘没有变化。"
         .EngineSlow => "KataGo 没有及时回答。棋盘没有变化。"
         .EngineConfused => "KataGo 的回答不是合法着法。棋盘没有变化。"
+        .EngineKnowsNoLevels => "这个 KataGo 不会按水平下棋。请在设置中改用应用自带的 KataGo，或与“职业”重新对局。"
         .RecordRefused(x) => match x {
             .Sgf(_) => "该文件不是可读的 SGF。"
             .NotGo => "该文件是其他棋类的记录。"
@@ -429,3 +438,5 @@ fn chinese(t: Text) -> str {
 }
 
 priv fn aid_zh(a: tengen.app.Aid) -> str { match a { .Graph => "形势图", .Moves => "推荐着法", .Area => "预计地域" } }
+
+priv fn rank_zh(r: tengen.core.Rank) -> str { "${r.number}${if r.dan { "段" } else { "级" }}" }

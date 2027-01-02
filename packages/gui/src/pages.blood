@@ -116,6 +116,19 @@ priv fn question(look: Look, mut v: ui.View<Msg>, key: str, name: Text, body: |m
     }
 }
 
+/// A strength of KataGo with its rank, as one of several to choose from.
+priv fn Look.strength_row(look: Look, mut v: ui.View<Msg>, x: tengen.core.Strength, chosen: bool) {
+    let style = v.style(look.live(chosen, v.scope_id().child(x.name())))
+    v.row(x.name(), ui.Box { h: .Fixed(CONTROL), gap: 8.0, align: .Center, style, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
+        look.one_line(mut v, "name", look.say(.StrengthName(x)), if chosen { .Strong } else { .Plain })
+        look.small(mut v, look.say(.StrengthRank(x)), look.p.faint)
+        v.row("sign", ui.Box { w: .Fixed(14.0), justify: .End }) { mut v => if chosen { look.sign(mut v, "checkmark", 11.0, look.p.text) } }
+    }
+    v.on_click(.PickStrength(x))
+    v.describe_label("${look.say(.StrengthName(x))}, ${look.say(.StrengthRank(x))}")
+    v.describe_radio(chosen)
+}
+
 /// Rules and komi, for a new game and for a record that does not name them.
 priv fn draw_conditions(f: Form, look: Look, mut v: ui.View<Msg>) {
     question(look, mut v, "rules", .RulesLabel) { mut v =>
@@ -139,7 +152,12 @@ priv fn draw_conditions(f: Form, look: Look, mut v: ui.View<Msg>) {
 fn draw_new_game(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
     let f = u.conditions(s)
     draw_notice(s, look, mut v)
-    v.col("form", ui.Box { gap: 20.0, pad: ui.Insets.all(14.0) }) { mut v =>
+    v.scroll("choices", ui.Box { h: .Fill }) { mut v => v.col("form", ui.Box { gap: 20.0, pad: ui.Insets.all(14.0) }) { mut v =>
+        question(look, mut v, "strength", .OpponentLabel) { mut v =>
+            // One below the other: beside each other the names would be cut in a small window.
+            v.col("choices", ui.Box {}) { mut v => for x in tengen.core.STRENGTHS { look.strength_row(mut v, x, f.strength == x) } }
+            look.words(mut v, look.say(.StrengthNote(f.strength)), .Faint)
+        }
         question(look, mut v, "color", .YourColor) { mut v =>
             look.group(mut v, "choices") { mut v =>
                 for c in [tengen.core.Color.Black, tengen.core.Color.White] { look.choice_with(mut v, if c == .Black { "black" } else { "white" }, look.say(.ColorName(c)), .Some(c), f.me == .Some(c), .PickColor(.Some(c))) }
@@ -152,7 +170,7 @@ fn draw_new_game(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
             v.row("go", ui.Box {}) { mut v => look.button(mut v, "start", .StartGame, .Main, .StartGame) }
             draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine)))
         }
-    }
+    } }
 }
 
 /// Who will play whom and by what, above the empty board.
@@ -161,10 +179,10 @@ fn draw_players(f: Form, look: Look, mut v: ui.View<Msg>) {
         // Before the lot is drawn nobody has a colour yet.
         v.row(if c == .Black { "black" } else { "white" }, ui.Box { w: .Hug, gap: 7.0, align: .Center, pad: ui.Insets { right: if f.me is .None { 7.0 } else { 14.0 } } }) { mut v =>
             v.rect("stone", ui.Box.fixed(12.0, 12.0).with_style(v.style(look.stone(c, 12.0, 1.0))))
-            if f.me is .Some(_) { look.words(mut v, player_name(look, f.me, c, "KataGo"), .Plain) }
+            if f.me is .Some(_) { look.words(mut v, player_name(look, f.me, c, "", f.strength), .Plain) }
         }
     }
-    if f.me is .None { look.words(mut v, look.say(.RandomColor), .Plain) }
+    if f.me is .None { look.words(mut v, "${look.say(.KataGoAt(f.strength))}, ${look.say(.RandomColor)}", .Plain) }
     v.spacer("gap", .Fill, .Fixed(1.0))
     look.words(mut v, look.say(.GameConditions { rules: f.rules, komi: f.komi }), .Soft)
     v.spacer("end", .Fixed(6.0), .Fixed(1.0))

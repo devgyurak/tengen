@@ -315,7 +315,7 @@ priv fn before_a_ko() -> State fails { tengen.core.BadProblem, NotFound } {
     let p = tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$head$stones(;B[cp]TGRE[solved])(;B[br];W[bs]TGRE[failed]))"))?
     let s = State.new()
     let _ = s.hear(.Started(Stored { problems: [p], results: [], games: [], settings: .None, system_language: .None }))
-    let _ = s.hear(.EngineReady)
+    let _ = s.hear(.EngineReady { levels: true })
     let _ = s.act(.OpenProblem { id: "k1" })
     let _ = s.act(.PlayItOut)
     let _ = s.act(.EngineAnswers(false))

@@ -1,0 +1,38 @@
+/// How strong KataGo plays in a game.
+namespace tengen.core
+
+@derive(Copy, Eq, Show)
+pub enum Strength {
+    /// Like people of this level.
+    At(Level)
+    /// As well as it can, which is better than professionals.
+    Full
+}
+
+pub const STRENGTHS: [Strength; 5] = [.At(.Introductory), .At(.Elementary), .At(.Intermediate), .At(.Advanced), .Full]
+
+/// A rank as people have it: 5 kyu, 3 dan.
+@derive(Copy, Eq, Show)
+pub struct Rank { pub number: u64, pub dan: bool }
+
+/// The rank that stands for a level where one has to be picked. It lies within the ranks of the level in docs/spec.md; for
+/// the first one it is the weakest that KataGo knows.
+pub fn Level.rank(l: Level) -> Rank {
+    match l {
+        .Introductory => Rank { number: 20, dan: false }
+        .Elementary => Rank { number: 14, dan: false }
+        .Intermediate => Rank { number: 5, dan: false }
+        .Advanced => Rank { number: 3, dan: true }
+    }
+}
+
+/// As records and KataGo write it: `5k`, `3d`.
+pub fn Rank.code(r: Rank) -> str { "${r.number}${if r.dan { "d" } else { "k" }}" }
+
+/// A name for the database.
+pub fn Strength.name(s: Strength) -> str { match s { .At(l) => "${l.name()}", .Full => "full" } }
+
+pub fn Strength.from_name(name: str) -> Option<Strength> {
+    if name == "full" { return .Some(.Full) }
+    match Level.from_name(name) { .Some(l) => .Some(.At(l)), .None => .None }
+}

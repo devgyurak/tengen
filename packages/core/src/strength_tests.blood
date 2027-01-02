@@ -1,0 +1,48 @@
+namespace tengen.core
+
+test "given a strength, when its name is read again, then it is the same" {
+    // Given
+    let all = STRENGTHS.to_vec()
+
+    // When
+    let again = all.map { s => Strength.from_name(s.name()) }
+
+    // Then
+    assert again == all.map { s => Option<Strength>.Some(s) }
+}
+
+test "given a name that is no strength, when it is read, then there is none" {
+    // Given
+    let name = "professional"
+
+    // When
+    let found = Strength.from_name(name)
+
+    // Then
+    assert found is .None
+}
+
+test "given a game against KataGo at a level, when the record is written and read, then it names the rank of the level" {
+    // Given
+    let r = Record.new(.Chinese, Rules.Chinese.usual_komi())
+    r.set_engine(.White, .At(.Intermediate))
+
+    // When
+    let text = r.sgf().write()
+    let again = Record.open(Sgf.read(text)?, .Chinese, Rules.Chinese.usual_komi())?
+
+    // Then
+    assert std.text.from_utf8_lossy(text).contains("WR[5k]") && again.strength() == .At(.Intermediate)
+}
+
+test "given a game against KataGo without a rank, when its strength is asked for, then it is the full one" {
+    // Given
+    let r = Record.new(.Chinese, Rules.Chinese.usual_komi())
+    r.set_engine(.Black, .Full)
+
+    // When
+    let strength = r.strength()
+
+    // Then
+    assert strength == .Full && r.engine() == .Some(.Black)
+}

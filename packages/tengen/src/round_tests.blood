@@ -104,7 +104,7 @@ test "given the whole program with the real KataGo, when the user plays a move, 
         app.hear(.Started(nothing_stored()))
 
         // When
-        app.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+        app.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
         app.act(.Click(tengen.core.Point.from_name("Q16").get()?))
         rounds_until(mut app, mut engine, mut tuner, mut coach, 2)
 
@@ -126,7 +126,7 @@ test "given a replay, when its next move is due, then the round says that the wi
         defer coach.close()
         let app = an_app()
         app.hear(.Started(nothing_stored()))
-        app.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+        app.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
         app.act(.Click(tengen.core.Point.from_name("Q16").get()?))
         app.act(.Show { ply: 0 })
         let _ = app.round(mut engine, mut tuner, mut coach, 0)

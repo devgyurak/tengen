@@ -67,7 +67,7 @@ test "given a KataGo that is being measured, when a game begins in which it move
     let _ = idle_for(mut s, TUNE_AFTER_MS)
 
     // When
-    let asked = s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let asked = s.act(.NewGame { strength: .Full, me: .White, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
 
     // Then
     let (stop, question) = order_of(asked)
@@ -78,7 +78,7 @@ test "given measuring, when the user opens a game and thinks about the first mov
     // Given
     let s = running()?
     let _ = idle_for(mut s, TUNE_AFTER_MS)
-    let begun = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let begun = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
 
     // When
     let after = s.hear(.Tuned { threads: 12 })
@@ -149,7 +149,7 @@ test "given a move that KataGo thinks about, when another KataGo is chosen, then
     let _ = s.act(.UseEngine(mine()))
 
     // When
-    let after = queries(s.hear(.EngineReady))
+    let after = queries(s.hear(.EngineReady { levels: true }))
 
     // Then
     assert after.len() == 1 && after[0].turns.len() == 1
@@ -241,7 +241,7 @@ priv fn replaced() -> State fails { tengen.core.BadProblem } {
     let s = running()?
     let _ = s.act(.UseEngine(mine()))
     let _ = s.hear(.EngineStopped(.Missing))
-    let _ = s.hear(.EngineReady)
+    let _ = s.hear(.EngineReady { levels: true })
     s
 }
 
@@ -323,7 +323,7 @@ test "given a move that KataGo gave up on, when the user wants it measured, then
 test "given a lesson in front, when nobody plays for a while, then KataGo is not measured" {
     // Given
     let s = with_lessons()?
-    let _ = s.hear(.EngineReady)
+    let _ = s.hear(.EngineReady { levels: true })
     let _ = s.act(.OpenLesson { id: "first" })
 
     // When
@@ -336,7 +336,7 @@ test "given a lesson in front, when nobody plays for a while, then KataGo is not
 test "given a KataGo that is being measured, when a lesson is opened, then the measuring ends" {
     // Given
     let s = with_lessons()?
-    let _ = s.hear(.EngineReady)
+    let _ = s.hear(.EngineReady { levels: true })
     let _ = idle_for(mut s, TUNE_AFTER_MS)
 
     // When

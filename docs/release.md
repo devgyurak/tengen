@@ -4,21 +4,22 @@ What goes into the app besides our own code. Releases themselves wait for the us
 
 ## KataGo and its network
 
-`python3 scripts/release/fetch_katago.py` puts KataGo, its network and the libraries it needs into `build/katago/`. It downloads about 120 MB once, compares every file with the checksums in the script, and installs nothing on the computer. `--check` compares every file in the folder with the list made when it was put together, and that `katago` can be started. The folder can be moved: the engine finds its libraries next to itself.
+`python3 scripts/release/fetch_katago.py` puts KataGo, its two networks and the libraries it needs into `build/katago/`. It downloads about 220 MB once, compares every file with the checksums in the script, and installs nothing on the computer. `--check` compares every file in the folder with the list made when it was put together, and that `katago` can be started. The folder can be moved: the engine finds its libraries next to itself.
 
 | Part | Version | Comes from |
 | --- | --- | --- |
 | KataGo | 1.19.0 | Homebrew bottle for macOS 15 on Apple silicon |
 | Network | `kata1-b18c384nbt-s9996604416-d4316597426` | In the KataGo bottle |
+| Network that imitates people by rank | `b18c384nbt-humanv0` | [Release 1.15.0 of KataGo](https://github.com/lightvector/KataGo/releases/tag/v1.15.0) |
 | `libzip`, `abseil`, `protobuf`, `xz`, `zstd` | Pinned in the script | Homebrew bottles |
 
-`build/katago/licenses/` holds the license of every part, they must be in the app. That of the network is not in a bottle; it comes from `scripts/release/licenses/`.
+`build/katago/licenses/` holds the license of every part, they must be in the app. That of the networks is not in a bottle; it comes from `scripts/release/licenses/`. The [page of the license](https://katagotraining.org/network_license/) names both.
 
 To change a version, change name and checksum in the script, run it, and run the tests with the tag `live_katago`.
 
 ## The app
 
-`python3 scripts/release/bundle.py` builds `build/Tengen.app`: the program, KataGo with its network, the problems, the lessons, the icon and all licenses. It runs on macOS 15 or later on Apple silicon, without developer tools and without a network. The script stops when the program needs a library that other computers do not have. A KataGo that is on the computer already is not needed, but the user can choose it in the settings.
+`python3 scripts/release/bundle.py` builds `build/Tengen.app`: the program, KataGo with its networks, the problems, the lessons, the icon and all licenses. It runs on macOS 15 or later on Apple silicon, without developer tools and without a network. The script stops when the program needs a library that other computers do not have. A KataGo that is on the computer already is not needed, but the user can choose it in the settings.
 
 | Build | Problems |
 | --- | --- |

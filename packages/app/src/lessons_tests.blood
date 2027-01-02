@@ -134,7 +134,7 @@ test "given a lesson left in the middle, when it is opened again, then it is whe
 test "given a game on the board, when a lesson is solved, then the game is as it was" {
     // Given
     let s = with_lessons()?
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
     let place = s.place()
     let _ = s.act(.OpenLesson { id: "first" })
     let _ = s.act(.TurnPage { page: 1 })

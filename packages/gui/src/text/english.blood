@@ -150,6 +150,14 @@ fn english(t: Text) -> str {
         // The game
         .NewGame => "New game"
         .RandomColor => "Random"
+        .OpponentLabel => "Opponent"
+        .StrengthName(x) => match x { .At(l) => "${level_en(l)}", .Full => "Pro" }
+        .StrengthRank(x) => match x { .At(l) => rank_en(l.rank()), .Full => "full strength" }
+        .StrengthNote(x) => match x {
+            .At(_) => "Plays like people of about this rank."
+            .Full => "Plays as well as it can, which is better than professionals."
+        }
+        .KataGoAt(x) => match x { .At(l) => "KataGo ${level_en(l)}", .Full => "KataGo Pro" }
         .YourColor => "Your colour"
         .ColorName(x) => "${color_en(x)}"
         .RulesLabel => "Rules"
@@ -395,6 +403,7 @@ fn english(t: Text) -> str {
         .EngineDied => "KataGo stopped several times. The board is unchanged."
         .EngineSlow => "KataGo did not answer in time. The board is unchanged."
         .EngineConfused => "KataGo gave an answer that is no legal move. The board is unchanged."
+        .EngineKnowsNoLevels => "This KataGo does not know how people of a level play. Use the one of the app, or begin a game against Pro."
         .RecordRefused(x) => match x {
             .Sgf(_) => "The file is not a readable SGF."
             .NotGo => "The file is a record of another game."
@@ -435,3 +444,5 @@ fn english(t: Text) -> str {
 }
 
 priv fn aid_en(a: tengen.app.Aid) -> str { match a { .Graph => "Graph of the lead", .Moves => "Recommended moves", .Area => "Expected areas" } }
+
+priv fn rank_en(r: tengen.core.Rank) -> str { "${r.number} ${if r.dan { "dan" } else { "kyu" }}" }

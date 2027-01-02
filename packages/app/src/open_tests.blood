@@ -5,7 +5,7 @@ test "given a problem that was begun, when a game is opened and the problem come
     let s = running()?
     let _ = s.act(.OpenProblem { id: "t1" })
     let _ = s.act(.Hint)
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
 
     // When
     let _ = s.act(.OpenProblem { id: "t1" })
@@ -21,7 +21,7 @@ test "given a problem without any move, when another thing is opened, then nothi
     let _ = s.act(.OpenProblem { id: "t1" })
 
     // When
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
 
     // Then
     assert s.table == .Game && s.parked.is_empty()
@@ -30,7 +30,7 @@ test "given a problem without any move, when another thing is opened, then nothi
 test "given KataGo's turn in a game, when a problem is opened, then it stops, and a late answer changes nothing" {
     // Given
     let s = running()?
-    let asked = queries(s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() }))
+    let asked = queries(s.act(.NewGame { strength: .Full, me: .White, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() }))
 
     // When
     let after = s.act(.OpenProblem { id: "t1" })
@@ -44,7 +44,7 @@ test "given KataGo's turn in a game, when a problem is opened, then it stops, an
 test "given a game that waits behind a problem, when it comes back, then KataGo is asked for its move again" {
     // Given
     let s = running()?
-    let _ = s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .White, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
     let game = s.tab
     let _ = s.act(.OpenProblem { id: "t1" })
 

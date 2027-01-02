@@ -12,13 +12,13 @@ fn with_problem() -> tengen.app.State fails { tengen.core.BadProblem } {
     let s = tengen.app.State.new()
     let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
     let _ = s.hear(.Started(tengen.app.Stored { problems: [problem], results: [], games: [], settings: .None, system_language: .None, system_is_dark: false }))
-    let _ = s.hear(.EngineReady)
+    let _ = s.hear(.EngineReady { levels: true })
     s
 }
 
 fn with_game(rules: tengen.core.Rules) -> tengen.app.State fails { tengen.core.BadProblem } {
     let s = with_problem()?
-    let _ = s.act(.NewGame { me: .Black, rules, komi: rules.usual_komi() })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules, komi: rules.usual_komi() })
     s
 }
 

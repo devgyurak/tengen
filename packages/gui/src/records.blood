@@ -60,7 +60,7 @@ fn listed(s: tengen.app.State, u: Ui) -> Vec<tengen.app.GameEntry> {
     move out
 }
 
-priv fn name_in(look: Look, g: tengen.app.GameEntry, c: tengen.core.Color) -> str { player_name(look, g.me, c, if c == .Black { g.black } else { g.white }) }
+fn name_in(look: Look, g: tengen.app.GameEntry, c: tengen.core.Color) -> str { player_name(look, g.me, c, if c == .Black { g.black } else { g.white }, g.strength) }
 
 priv fn result_of(look: Look, g: tengen.app.GameEntry) -> str {
     match g.outcome {

@@ -118,6 +118,13 @@ pub enum Text {
 
     // The game
     NewGame
+    OpponentLabel
+    StrengthName(tengen.core.Strength)
+    /// The rank beside the name.
+    StrengthRank(tengen.core.Strength)
+    StrengthNote(tengen.core.Strength)
+    /// KataGo as a player.
+    KataGoAt(tengen.core.Strength)
     YourColor
     RandomColor
     ColorName(tengen.core.Color)
@@ -329,6 +336,7 @@ pub enum Text {
     EngineDied
     EngineSlow
     EngineConfused
+    EngineKnowsNoLevels
     RecordRefused(tengen.core.BadRecord)
     StoreFailed(tengen.app.StoreTrouble)
     FileSaved

@@ -192,8 +192,8 @@ test "given three things that are open, when the others of one are closed, then 
     let _ = s.act(.OpenProblem { id: "t1" })
     let _ = s.act(.Hint)
     let first = s.tab
-    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
-    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+    let _ = s.act(.NewGame { strength: .Full, me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let _ = s.act(.NewGame { strength: .Full, me: .White, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
 
     // When
     let _ = s.act(.CloseOthers { tab: first })

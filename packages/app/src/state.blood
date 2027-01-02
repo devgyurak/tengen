@@ -112,6 +112,8 @@ pub enum Notice {
     EngineSlow
     /// Its answer was no legal move.
     EngineConfused
+    /// It does not know how people of a level play.
+    EngineKnowsNoLevels
     BadRecord(tengen.core.BadRecord)
     NoDraft(NoDraft)
     /// What was entered is no address that a key may be sent to.
@@ -194,6 +196,8 @@ pub struct State {
     priv run_ms: u64 = 0
     priv system_is_dark: bool = false
     pub engine: Engine = .Starting
+    /// Whether the KataGo that runs can play like people of a level. Known once it is ready.
+    pub levels: bool = true
     pub table: Table = .Empty
     /// One while a problem is on the table, otherwise none. The same for `games_open` and `researches`.
     pub solving: Vec<Solving> = []

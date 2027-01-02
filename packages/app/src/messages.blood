@@ -33,9 +33,9 @@ pub enum Action {
     /// Begins a page again.
     PageAgain
 
-    NewGame { me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi }
+    NewGame { strength: tengen.core.Strength, me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi }
     /// The app draws the colour of the user.
-    NewGameByLot { rules: tengen.core.Rules, komi: tengen.core.Komi }
+    NewGameByLot { strength: tengen.core.Strength, rules: tengen.core.Rules, komi: tengen.core.Komi }
     /// Shows the moves from the one on the board on, one after the other.
     Replay
     /// KataGo plays both colours from the position on the board, in a branch.
@@ -150,7 +150,8 @@ pub enum Event {
     /// What is there at the start.
     Started(Stored)
 
-    EngineReady
+    /// It runs. `levels` says whether it can play like people of a level.
+    EngineReady { levels: bool }
     /// It is not running. It is started again a few times, and then only when the user asks.
     EngineStopped(EngineTrouble)
     EnginesFound(FoundEngines)
@@ -289,6 +290,8 @@ pub struct GameEntry {
     pub me: Option<tengen.core.Color>
     pub black: str
     pub white: str
+    /// How strong KataGo plays. It means nothing in a record from elsewhere.
+    pub strength: tengen.core.Strength = .Full
     /// Where the board stands at the end, for a picture of it. Most are read when the list of records is shown.
     pub last: Option<tengen.core.Position> = .None
     /// It was read, also when nothing could be made of it.
@@ -358,6 +361,8 @@ pub struct Settings {
     pub level: tengen.core.Level = .Introductory
     /// The colour of the next game is drawn.
     pub by_lot: bool = false
+    /// How strong KataGo was in the last game. Before the first one it follows the level of the user.
+    pub strength: Option<tengen.core.Strength> = .None
     pub panes: Panes = Panes {}
     pub text_size: TextSize = .Usual
     /// The KataGo that the user has chosen.
@@ -376,6 +381,9 @@ pub fn Settings.model_at(s: Settings, address: str) -> str {
     for x in s.services { if x.address == address { return x.model.clone() } }
     ""
 }
+
+/// How strong KataGo is offered for the next game.
+pub fn Settings.opponent(s: Settings) -> tengen.core.Strength { s.strength ?? .At(s.level) }
 
 /// Whether a key was saved for the service.
 pub fn Settings.has_key(s: Settings) -> bool {
@@ -418,6 +426,8 @@ pub struct Query {
     pub ownership: bool
     /// When the question is a local one.
     pub only: Option<Local>
+    /// Whether to say also how people of this level would play.
+    pub people: Option<tengen.core.Level> = .None
 }
 
 /// Keeps both sides to a part of the board. Passing is always allowed.
@@ -444,6 +454,9 @@ pub struct Analysis {
     /// How likely the network finds each move at first sight, before any search, in tenths of a percent: for each point
     /// from the top left, then for a pass. Negative where no move is possible. Empty when KataGo did not say.
     pub policy: Vec<i64> = []
+    /// How often people of the level that was asked for play each move, in millionths, in the same order. Empty when it was
+    /// not asked for, or when this KataGo does not know people.
+    pub people: Vec<i64> = []
 }
 
 /// The chance at first sight of a move.

@@ -65,7 +65,7 @@ fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
     } }
     for i in 0..s.games.len() {
         let g = s.games[s.games.len() - 1 - i].clone()
-        let players = look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) })
+        let players = look.say(.Players { black: name_in(look, g, .Black), white: name_in(look, g, .White) })
         all.push(Command { sign: "circle.lefthalf.filled", name: players, detail: "${look.say(.Games)} ${day_text(g.unix, u.zone)}", msg: .Act(.OpenGame { id: g.id }) })
     }
     for (a, sign) in [(tengen.app.Appearance.System, "circle.lefthalf.filled"), (tengen.app.Appearance.Light, "sun.max"), (tengen.app.Appearance.Dark, "moon")] {

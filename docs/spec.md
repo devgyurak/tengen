@@ -1,6 +1,6 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.14 · 2027-01-02 · draft
+Product spec v0.15 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
@@ -17,6 +17,7 @@ The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what t
 - v0.12: KataGo is [measured and can be replaced](#which-katago-and-how-fast) by one that is on the computer already.
 - v0.13: users can [import problems](#problems-of-the-user) of their own.
 - v0.14: the lessons follow a [curriculum](#curriculum) that goes on to shape, opening, joseki, fighting, the endgame and a few classic problems.
+- v0.15: KataGo plays at one of [five strengths](#how-strong-katago-plays), from introductory to pro.
 
 Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
@@ -119,6 +120,20 @@ The user confirms colour (or has it drawn by lot), rules and komi and plays Kata
 - KataGo plays on: from any position of a game KataGo plays both colours, in a research branch, until both pass, the same position comes back, or the user stops it.
 - End of the game: by resignation or two passes in a row. After passes the players confirm the dead stones, and the game is counted by its rules; if they disagree, play resumes. The final result and an estimate by the engine are kept apart.
 - Review: records are sorted into games in progress, won, lost, drawn or without result, and opened files. The list shows the last position of each game and can be searched, narrowed to one of these kinds, and sorted. The moves can be replayed from any point. The user bookmarks positions and exports the game as SGF. The same position can be opened again in the next session.
+
+### How strong KataGo plays
+
+The user chooses it before a game. Without a choice it is the level of the user, and after that the last one chosen. The record names the rank.
+
+| Strength | Plays like people of about |
+| --- | --- |
+| Introductory | 20 kyu |
+| Elementary | 14 kyu |
+| Intermediate | 5 kyu |
+| Advanced | 3 dan |
+| Pro | No person: KataGo as well as it can, which is better than professionals |
+
+Only the moves of KataGo in the game are at that strength. Estimates, recommended moves, answers to questions and the play in a research branch always come from the full strength, because the user learns from them.
 
 ### Estimates on the screen
 
@@ -257,7 +272,7 @@ Extend the reviewed problems to 100, with more in every level. Proposal: 25, 30,
 
 ### Later
 
-Problems made from the user's own games, a separate life-and-death solver, teaching games by rank, Windows and Linux. An online server and training networks are out of scope for the first version.
+Problems made from the user's own games, a separate life-and-death solver, teaching games that adapt to the user, Windows and Linux. An online server and training networks are out of scope for the first version.
 
 ## 7. Checking that users learn
 
