@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
+  <title>Tengen</title>
+  <rect x="0" y="0" width="256" height="256" rx="48" fill="#1F1D1A"/>
+  <g id="symbol" fill="#E0B870" fill-rule="evenodd">
+    <path d="M56 16H200A40 40 0 0 1 240 56V112H181.67A56 56 0 0 0 74.33 112H16V56A40 40 0 0 1 56 16Z"/>
+    <path d="M16 144H74.33A56 56 0 0 0 112 181.67V240H56A40 40 0 0 1 16 200Z"/>
+    <path d="M240 144V200A40 40 0 0 1 200 240H144V181.67A56 56 0 0 0 181.67 144Z"/>
+  </g>
+</svg>

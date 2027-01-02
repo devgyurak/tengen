@@ -90,3 +90,4 @@ The user asked on 2027-01-02 to have the app built to the end and to hear about 
 | Texts are Blood code with one closed type, not data files | A missing translation is then a compile error |
 | Compiler 0.0.28, pinned in `workspace.blood` | Installed here and used by matron, with a verified installer. 0.0.30 is out since 2027-01-01; moving is a change of its own (skill `blood-upgrade`) |
 | CI on macOS only | The first target. The window needs frameworks of macOS |
+| The logo is "Open Point": the lines of the board form a T around an open centre point. Files and rules of use are in `assets/brand/` | The user chose it from three concepts on 2027-01-02. The app still has the icon that `scripts/release/icon.py` draws; replacing it is a change of its own |
