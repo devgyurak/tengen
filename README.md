@@ -2,13 +2,14 @@
 
 A desktop app for learning Go. Play a move, see what happens, ask why, and try again from the same position.
 
+- **Lessons on the ideas of the game**: liberties, the tiger's mouth, ladders, nets, ko, seki and more, each with an exercise on the board. The app recommends where to begin.
 - **Life-and-death problems in four levels**, from two eyes to long reading. When a move fails, the board plays the refutation. 30 problems so far.
 - **19×19 games against KataGo** on your own computer, by Chinese or Korean rules. No account, no network.
 - **"Why?"** compares your move with KataGo's: the expected moves, the lead, the chance to win, and how natural the move looks without reading. Play any of it out on the board and come back.
 - **Explanations in words**, if you connect an LLM. Every service with an OpenAI-compatible API works: OpenAI, Anthropic, Gemini, OpenRouter, or Ollama and LM Studio on your own computer. They only put into words what was calculated. Sentences that do not agree with the calculation are left out.
 - English, Chinese, Korean and Japanese.
 
-The app is not released yet. No person has reviewed the problems, so they carry a mark.
+The app is not released yet. No person has reviewed the problems and lessons, so they carry a mark.
 
 ## Build it
 

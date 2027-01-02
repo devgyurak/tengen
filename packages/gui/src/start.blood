@@ -57,14 +57,16 @@ priv fn going(s: tengen.app.State, look: Look, tab: u64, table: tengen.app.Table
 /// A problem is shown as a part of the board that is so much wider than high. A game is shown on the whole board.
 priv const PART: f32 = 1.46
 /// Between the two boards, and between the parts of the page.
-priv const HOME_GAP: f32 = 32.0
+const HOME_GAP: f32 = 32.0
+/// The height of the recommended steps.
+priv const COURSE: f32 = 130.0
 
-/// The two things to do are two boards side by side: the problem to solve and the game to play. What one does less often
-/// is below them and smaller.
+/// First what the app recommends. Below it two boards side by side: the problem to solve and the game to play. What one does
+/// less often is below them and smaller.
 fn draw_home(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32, mut v: ui.View<Msg>) {
     draw_notice(s, look, mut v)
-    // As large as the window allows, with room for what is below.
-    let side = std.num.clamp<f32>(std.num.min<f32>((width - 2.0 * EDGE - HOME_GAP) / (PART + 1.0), height * 0.47), 190.0, 480.0).floor()
+    // As large as the window allows, with room for what is above and below.
+    let side = std.num.clamp<f32>(std.num.min<f32>((width - 2.0 * EDGE - HOME_GAP) / (PART + 1.0), (height - COURSE) * 0.5), 190.0, 480.0).floor()
     let part = (side * PART).floor()
     let room = part + HOME_GAP + side
     let all = going_on(s, look)
@@ -76,6 +78,7 @@ fn draw_home(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32, mu
     }
     let first = match begun { .Some(i) => all[i].problem, .None => tengen.app.first_problem(s.problems, s.results, u.level, s.day) }
     v.scroll("home", ui.Box { h: .Fill }) { mut v => v.col("page", ui.Box { align: .Center, pad: ui.Insets { top: 18.0, bottom: 24.0 } }) { mut v => v.col("rows", ui.Box { w: .Fixed(room), gap: HOME_GAP }) { mut v =>
+        section(look, mut v, "way", look.say(.CourseTitle(s.settings.level))) { mut v => draw_course(s, s.settings.level, look, mut v) }
         v.row("boards", ui.Box { gap: HOME_GAP }) { mut v =>
             if first is .Some(i) { draw_problem_to_solve(s, i, if begun is .Some(k) { .Some(all[k].msg.clone()) } else { .None }, part, side, look, mut v) }
             draw_game_to_play(u.conditions(s), if game is .Some(k) { .Some(all[k].clone()) } else { .None }, side, look, mut v)
@@ -136,7 +139,7 @@ priv fn draw_problem_to_solve(s: tengen.app.State, i: u64, begun: Option<Msg>, w
                 }
             }
         }
-        v.row("do", ui.Box { pad: ui.Insets { top: 6.0 } }) { mut v => look.button(mut v, "solve", label, .Main, msg.clone()) }
+        v.row("do", ui.Box { pad: ui.Insets { top: 6.0 } }) { mut v => look.button(mut v, "solve", label, .Normal, msg.clone()) }
     }
 }
 
@@ -257,6 +260,10 @@ fn draw_welcome(s: tengen.app.State, u: Ui, look: Look, above: f32, mut v: ui.Vi
                 look.words(mut v, look.say(title), .Title)
                 v.describe_heading()
                 look.words(mut v, look.say(body), .Soft)
+                if u.step == 0 {
+                    let c = s.course(u.level)
+                    v.row("advice", ui.Box { pad: ui.Insets { top: 14.0 } }) { mut v => look.words(mut v, look.say(.StartAdvice { level: u.level, lessons: c.lessons, problems: c.problems }), .Plain) }
+                }
                 if u.step == 2 { draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine))) }
             }
             v.col("picture", ui.Box { w: .Fixed(RIGHT), gap: 18.0 }) { mut v =>

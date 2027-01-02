@@ -121,7 +121,7 @@ pub fn Problem.read(bytes: Vec<u8>) -> Problem fails { BadProblem } {
         }
         target: points_of(sgf, "TGTA")?
         key: points_of(sgf, "TGKE")?
-        idea: idea_of(sgf)?
+        idea: words_of(sgf, 0, "TGHE")?
         review: review_of(required(sgf, "TGRV")?)?
         start
         tree: tree_of(sgf)?
@@ -177,29 +177,32 @@ priv fn level_of(name: str) -> Level fails { BadProblem } {
     level
 }
 
-priv fn points_of(s: Sgf, name: str) -> Points fails { BadProblem } {
-    if !s.has(0, name) { fail BadProblem.Missing { name: name.clone() } }
-    let .Some(list) = s.points(0, name) else { fail BadProblem.Unreadable { name: name.clone() } }
+priv fn points_of(s: Sgf, name: str) -> Points fails { BadProblem } { points_at(s, 0, name)? }
+
+priv fn points_at(s: Sgf, node: u64, name: str) -> Points fails { BadProblem } {
+    if !s.has(node, name) { fail BadProblem.Missing { name: name.clone() } }
+    let .Some(list) = s.points(node, name) else { fail BadProblem.Unreadable { name: name.clone() } }
     Points.of(list)
 }
 
-priv fn idea_of(s: Sgf) -> Words fails { BadProblem } {
+/// A text in every language, as the values `en:...`, `zh:...`, `ko:...` and `ja:...` of a property.
+priv fn words_of(s: Sgf, node: u64, name: str) -> Words fails { BadProblem } {
     Words {
-        english: idea_in(s, "en:")?
-        chinese: idea_in(s, "zh:")?
-        korean: idea_in(s, "ko:")?
-        japanese: idea_in(s, "ja:")?
+        english: words_in(s, node, name, "en:")?
+        chinese: words_in(s, node, name, "zh:")?
+        korean: words_in(s, node, name, "ko:")?
+        japanese: words_in(s, node, name, "ja:")?
     }
 }
 
-priv fn idea_in(s: Sgf, prefix: str) -> str fails { BadProblem } {
-    for text in s.texts(0, "TGHE") {
+priv fn words_in(s: Sgf, node: u64, name: str, prefix: str) -> str fails { BadProblem } {
+    for text in s.texts(node, name) {
         if text.starts_with(prefix) {
             let rest = std.text.trim("${text[prefix.len..text.len]}")
             if rest.len > 0 { return rest }
         }
     }
-    fail BadProblem.Missing { name: "TGHE $prefix" }
+    fail BadProblem.Missing { name: "$name $prefix" }
 }
 
 priv fn review_of(text: str) -> Review fails { BadProblem } {
@@ -211,20 +214,24 @@ priv fn review_of(text: str) -> Review fails { BadProblem } {
     .Human { by: parts[1].clone(), day: parts[2].clone() }
 }
 
+priv fn verdict_of(s: Sgf, node: u64) -> Option<Verdict> fails { BadProblem } {
+    match s.text(node, "TGRE") {
+        .None => .None
+        .Some(text) => match text {
+            "solved" => .Some(.Solved)
+            "failed" => .Some(.Failed)
+            _ => fail BadProblem.Unreadable { name: "TGRE" }
+        }
+    }
+}
+
 priv fn tree_of(s: Sgf) -> Vec<Branching> fails { BadProblem } {
     let out: Vec<Branching> = []
     for node in 0..s.len() {
         let turn = move_of(s, node) catch { e => fail BadProblem.Record(e) }
         if node > 0 && turn is .None { fail BadProblem.Record(.Unreadable { node }) }
         if node > 0 && has_setup(s, node) { fail BadProblem.Record(.SetupAfterMove { node }) }
-        let verdict: Option<Verdict> = match s.text(node, "TGRE") {
-            .None => .None
-            .Some(text) => match text {
-                "solved" => .Some(.Solved)
-                "failed" => .Some(.Failed)
-                _ => fail BadProblem.Unreadable { name: "TGRE" }
-            }
-        }
+        let verdict = verdict_of(s, node)?
         out.push(Branching { turn, parent: s.parent(node), children: s.children(node), verdict })
     }
     move out
@@ -240,33 +247,45 @@ priv fn Problem.check(p: Problem) fails { BadProblem } {
     }
     let solved = false
     let failed = false
-    let todo: Vec<(u64, Position)> = [(0, p.start.clone())]
+    for (node, position) in ends_of(p.start, p.tree)? {
+        if p.tree[node].verdict == .Some(.Failed) {
+            failed = true
+            continue
+        }
+        solved = true
+        // Stones that are to live are still there when they do.
+        for at in p.target.list() {
+            if p.goal == .Live && position.at(at) != .Some(owner) { fail BadProblem.TargetLost { node } }
+        }
+    }
+    if !solved { fail BadProblem.NoSolution }
+    if !failed { fail BadProblem.NoRefutation }
+}
+
+/// Plays through a whole tree and returns its last nodes, each with its position. Every move has to be legal, every end to
+/// have a result, and the side that answers to have one answer.
+priv fn ends_of(start: Position, tree: Vec<Branching>) -> Vec<(u64, Position)> fails { BadProblem } {
+    let mine = start.turn()
+    let out: Vec<(u64, Position)> = []
+    let todo: Vec<(u64, Position)> = [(0, start.clone())]
     while !todo.is_empty() {
         let (node, position) = todo.pop() catch { NotFound => break }
-        let here = p.tree[node].clone()
-        if here.verdict == .Some(.Solved) {
-            solved = true
-            // Stones that are to live are still there when they do.
-            for at in p.target.list() {
-                if p.goal == .Live && position.at(at) != .Some(owner) { fail BadProblem.TargetLost { node } }
-            }
-        }
-        if here.verdict == .Some(.Failed) { failed = true }
+        let here = tree[node].clone()
         if (here.verdict is .Some(_)) != here.children.is_empty() { fail BadProblem.OpenEnd { node } }
         if position.turn() != mine && here.children.len() > 1 { fail BadProblem.OpenAnswer { node } }
         let moves: Vec<Move> = []
         for child in here.children {
             let next = position.clone()
-            let .Some(t) = p.tree[child].turn else { continue }
+            let .Some(t) = tree[child].turn else { continue }
             if moves.contains(t.play) { fail BadProblem.SameMoveTwice { node: child } }
             moves.push(t.play)
             if t.color != position.turn() { fail BadProblem.IllegalMove { node: child, why: .Occupied } }
             let _ = next.play(t.play) catch { why => fail BadProblem.IllegalMove { node: child, why } }
             todo.push((child, move next))
         }
+        if here.verdict is .Some(_) { out.push((node, move position)) }
     }
-    if !solved { fail BadProblem.NoSolution }
-    if !failed { fail BadProblem.NoRefutation }
+    move out
 }
 
 pub fn Problem.start(p: Problem) -> Position { p.start.clone() }
@@ -355,9 +374,12 @@ pub fn Attempt.play(mut a: Attempt, m: Move) -> Step fails { Illegal } {
     .Reviewed { answer, verdict: a.verdict() }
 }
 
-priv fn Attempt.child(a: Attempt, ply: u64, m: Move) -> Option<u64> {
-    for child in a.problem.tree[a.nodes[ply]].children {
-        if a.problem.tree[child].turn is .Some(t) { if t.play == m { return .Some(child) } }
+priv fn Attempt.child(a: Attempt, ply: u64, m: Move) -> Option<u64> { child_with(a.problem.tree, a.nodes[ply], m) }
+
+/// The node after a move from this one.
+priv fn child_with(tree: Vec<Branching>, node: u64, m: Move) -> Option<u64> {
+    for child in tree[node].children {
+        if tree[child].turn is .Some(t) { if t.play == m { return .Some(child) } }
     }
     .None
 }

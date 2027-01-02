@@ -1,0 +1,134 @@
+namespace tengen.core
+
+priv const TOP: str = "TGLE[l1]TGVE[1]TGLV[introductory]TGNA[en:Atari][zh:b][ko:c][ja:d]TGSO[made for a test]TGPE[own work]TGRV[machine]"
+priv const SAY: str = "TGTX[en:Look][zh:b][ko:c][ja:d]"
+/// A white stone in atari in the corner. C19 is free as well.
+priv const SHAPE: str = "PL[B]AB[ab]AW[aa]"
+
+priv fn lesson_of(pages: str) -> Lesson fails { BadProblem } { Lesson.read(std.bytes.of_str("(;SZ[19]$TOP$pages)"))? }
+
+priv fn lesson_error(pages: str) -> Option<BadProblem> { try { let _ = lesson_of(pages)?; .None } catch { e => .Some(e) } }
+
+priv fn taking() -> LessonPage fails { BadProblem } {
+    lesson_of("(;$SHAPE${SAY}TGTA[aa]TGAI[capture](;B[ba]TGRE[solved])(;B[bb];W[ba]TGRE[failed]))")?.pages[0].clone()
+}
+
+test "given a lesson with two pages, when it is read, then each has its words, its stones and its moves" {
+    // Given
+    let pages = "(;$SHAPE${SAY}LB[ba:a];B[ba];W[cc])(;PL[W]AB[dd]$SAY)"
+
+    // When
+    let l = lesson_of(pages)?
+
+    // Then
+    assert l.id == "l1" && l.level == .Introductory && l.name.show_in(.English) == "Atari" && l.pages.len() == 2
+    assert l.pages[0].turns.len() == 2 && l.pages[0].letters[0].1 == "a" && l.pages[0].aim is .None
+    assert l.pages[1].start.turn() == .White && l.pages[1].start.at(pt(3, 3)) == .Some(.Black)
+}
+
+test "given a page that shows moves, when one of them is shown, then only that one is on the board" {
+    // Given
+    let page = lesson_of("(;$SHAPE$SAY;B[ba];W[cc])")?.pages[0]
+
+    // When
+    let now = page.at(1)
+
+    // Then
+    assert now.at(pt(1, 0)) == .Some(.Black) && now.at(pt(0, 0)) is .None && now.at(pt(2, 2)) is .None
+}
+
+test "given an exercise, when the right move is played, then it is solved and the stone is gone" {
+    // Given
+    let d = taking()?.drill()
+
+    // When
+    let step = d.play(mv(1, 0))?
+
+    // Then
+    assert step == .Reviewed { answer: .None, verdict: .Some(.Solved) } && d.position().at(pt(0, 0)) is .None
+}
+
+test "given an exercise, when a wrong move is played, then the answer to it is on the board and it has failed" {
+    // Given
+    let d = taking()?.drill()
+
+    // When
+    let _ = d.play(mv(1, 1))?
+
+    // Then
+    assert d.verdict() == .Some(.Failed) && d.position().at(pt(1, 0)) == .Some(.White)
+}
+
+test "given an exercise, when a move without a review is played, then nothing is played and nothing graded" {
+    // Given
+    let d = taking()?.drill()
+
+    // When
+    let step = d.play(mv(10, 10))?
+
+    // Then
+    assert step == .Outside && d.verdict() is .None && d.turns().is_empty()
+}
+
+test "given an exercise that is over, when another move is played, then it changes nothing" {
+    // Given
+    let d = taking()?.drill()
+    let _ = d.play(mv(1, 1))?
+
+    // When
+    let step = d.play(mv(10, 10))?
+
+    // Then
+    assert step == .Outside && d.turns().len() == 2
+}
+
+test "given a point that is called forbidden but is not, when the lesson is read, then it is refused" {
+    // Given
+    let pages = "(;PL[B]AW[ba]${SAY}TGNO[aa])"
+
+    // When / Then
+    assert lesson_error(pages) == .Some(.Unreadable { name: "TGNO" })
+}
+
+test "given a ko that was just taken, when the lesson calls the point forbidden, then it is read" {
+    // Given
+    let pages = "(;PL[B]AB[bd][ce][dd][cc]AW[dc][de][ed][cd]AE[dd]${SAY}TGNO[cd];B[dd])"
+
+    // When / Then
+    assert lesson_error(pages) is .None
+}
+
+test "given an exercise that no move solves, when the lesson is read, then it is refused" {
+    // Given
+    let pages = "(;$SHAPE${SAY}TGTA[aa]TGAI[capture](;B[bb];W[ba]TGRE[failed]))"
+
+    // When / Then
+    assert lesson_error(pages) == .Some(.NoSolution)
+}
+
+test "given an exercise without a tree, when it is read as a draft, then only that way it is accepted" {
+    // Given
+    let bytes = std.bytes.of_str("(;SZ[19]$TOP(;$SHAPE${SAY}TGTA[aa]TGAI[capture]))")
+
+    // When
+    let draft = Lesson.draft(bytes)?
+
+    // Then
+    assert draft.pages[0].aim == .Some(.Capture) && lesson_error("(;$SHAPE${SAY}TGTA[aa]TGAI[capture])") is .Some(_)
+}
+
+test "given words in three languages only, when the lesson is read, then it is refused" {
+    // Given
+    let pages = "(;${SHAPE}TGTX[en:Look][zh:b][ko:c])"
+
+    // When / Then
+    assert lesson_error(pages) == .Some(.Missing { name: "TGTX ja:" })
+}
+
+test "given an exercise whose number of moves is no number, when the lesson is read, then it is refused" {
+    // Given
+    let pages = "(;${SHAPE}${SAY}TGTA[aa]TGAI[capture]TGMV[one];B[ba]TGRE[solved])"
+
+    // When / Then
+    assert lesson_error(pages) == .Some(.Unreadable { name: "TGMV" })
+}

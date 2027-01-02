@@ -1,7 +1,7 @@
 /// Where things are on this computer, and what it says about its user.
 namespace tengen
 
-/// The folder `Resources` of the app that `program` belongs to. It holds `katago/` and `problems/`.
+/// The folder `Resources` of the app that `program` belongs to. It holds `katago/`, `problems/` and `lessons/`.
 fn resources_of(program: str) -> str { "${folder_of(folder_of(program))}/Resources" }
 
 fn folder_of(path: str) -> str { "${path[0..std.text.rfind(path, "/") ?? 0]}" }

@@ -58,6 +58,7 @@ fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
     for p in PARTS { all.push(Command { sign: "gearshape", name: look.say(.PartName(p)), detail: look.say(.Settings), msg: .OpenPart(p) }) }
     all.push(Command { sign: "sidebar.left", name: look.say(.Sidebar), detail: "$go", msg: .Explorer })
     if s.screen == .Board && s.table != .Empty { all.push(Command { sign: "sidebar.right", name: look.say(.ChatTitle), detail: look.say(.Board), msg: .Chat }) }
+    for l in s.lessons { all.push(Command { sign: "book", name: l.name.show_in(look.language), detail: "${look.say(.Lessons)} ${look.say(.LevelName(l.level))}", msg: .Act(.OpenLesson { id: l.id.clone() }) }) }
     for p in s.problems {
         all.push(Command { sign: "scope", name: "${problem_name(look, s, p)}  ${look.say(.TaskShort { turn: p.start().turn(), goal: p.goal })}", detail: look.say(.Problems), msg: .Act(.OpenProblem { id: p.id.clone() }) })
     }

@@ -47,6 +47,8 @@ pub enum Msg {
     Begin
     /// The row of a level in the explorer: opens it, or folds it when it is open.
     TurnLevel(tengen.core.Level)
+    /// The same for the lessons of a level. The page stays.
+    TurnLessons(tengen.core.Level)
     /// Folds a kind of games in the explorer, or opens it again.
     TurnKind(tengen.app.GameKind)
     /// Nothing when the colour is to be drawn.
@@ -96,7 +98,7 @@ pub enum Msg {
 pub struct Peek { entry: u64, variation: u64, moves: u64 }
 
 @derive(Copy, Eq)
-pub enum Side { Problems, Games }
+pub enum Side { Lessons, Problems, Games }
 
 /// The parts of the settings.
 @derive(Copy, Eq, Show)
@@ -161,6 +163,9 @@ pub struct Ui {
     level: tengen.core.Level = .Introductory
     /// The problems of this level are folded away in the explorer.
     folded: bool = false
+    /// The lessons of this level are open in the explorer. The page of problems keeps its own level.
+    course: tengen.core.Level = .Introductory
+    course_folded: bool = false
     /// The kinds of games that are folded away there.
     folded_games: Vec<tengen.app.GameKind> = []
     /// Nothing until the user changes something; then the settings no longer fill it in.
@@ -196,7 +201,7 @@ pub struct Ui {
     zone: i64 = 0
 }
 
-pub fn Ui.new(zone: i64, level: tengen.core.Level = .Introductory) -> Ui { Ui { zone, level } }
+pub fn Ui.new(zone: i64, level: tengen.core.Level = .Introductory) -> Ui { Ui { zone, level, course: level } }
 
 fn Ui.conditions(u: Ui, s: tengen.app.State) -> Form {
     if u.form is .Some(f) { return f }
@@ -311,6 +316,13 @@ priv fn Ui.follow(mut u: Ui, s: tengen.app.State, a: tengen.app.Action) {
         }
         .OpenGame { .. } | .Go(.NewGame) | .Go(.Records) => u.side = .Games
         .Go(.Problems) => u.side = .Problems
+        .OpenLesson { id } => for l in s.lessons {
+            if l.id == id {
+                u.side = .Lessons
+                u.course = l.level
+                u.course_folded = false
+            }
+        }
         .Switch { tab } => for x in s.parked {
             if x.tab != tab { continue }
             u.side = if x.table == .Game { .Games } else { .Problems }
@@ -355,10 +367,13 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
             if a is .SetLevel(l) {
                 u.level = l
                 u.folded = false
+                u.course = l
+                u.course_folded = false
             }
             if a is .Go(.Welcome) {
                 u.step = 0
                 u.level = s.settings.level
+                u.course = s.settings.level
             }
             u.follow(s, a)
             return .Some(move a)
@@ -480,15 +495,22 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
         .PickStart(l) => {
             u.level = l
             u.folded = false
+            u.course = l
+            u.course_folded = false
         }
         .Turn(by) => u.step = std.num.clamp<i64>(u.step.to_i64() + by, 0, STEPS.to_i64() - 1).to_u64()
         .Begin => {
             u.step = 0
+            u.side = .Lessons
             return .Some(.Begin { level: u.level })
         }
         .TurnLevel(l) => {
             if u.level != l || u.folded { return u.on(s, .PickLevel(l)) }
             u.folded = true
+        }
+        .TurnLessons(l) => {
+            u.course_folded = u.course == l && !u.course_folded
+            u.course = l
         }
         .TurnKind(k) => if u.folded_games.contains(k) { u.folded_games.retain { x => x != k } } else { u.folded_games.push(k) }
         .PickColor(c) => {
@@ -702,6 +724,7 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
                                 .Records => draw_records(s, u, look, width, mut v)
                                 .Settings => draw_settings(s, u, look, mut v)
                                 .Home | .Welcome => draw_home(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS, mut v)
+                                .Lesson => if s.studying.is_empty() { draw_home(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS, mut v) } else { draw_lesson(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS, mut v) }
                                 .Problems | .Board | .NewGame => draw_problems(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS - BAR, mut v)
                             }
                         }
@@ -723,6 +746,11 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
     v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Act(.Go(.Settings)))
     v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseFront)
     for n in 1..10u64 { v.key(.Char { ch: '0' + n.to_u32() }, ui.Mods { cmd: true }, .Front(n)) }
+    if s.screen == .Lesson && !s.studying.is_empty() {
+        let shown = s.studying[0].shown
+        v.key(.Left, ui.Mods {}, .Act(.ShowPageMoves { shown: shown - std.num.min<u64>(shown, 1) }))
+        v.key(.Right, ui.Mods {}, .Act(.ShowPageMoves { shown: shown + 1 }))
+    }
     if s.screen == .Board {
         v.key(.Left, ui.Mods {}, .Act(.Previous))
         v.key(.Right, ui.Mods {}, .Act(.Next))
@@ -872,14 +900,15 @@ priv fn draw_tabs(s: tengen.app.State, u: Ui, look: Look, on_board: bool, width:
     // A tab is as wide as its name, up to its share of the room.
     let (front, each) = share_tabs(width - 2.0 * GAP, all.len() + 1)
     v.row("tabs", ui.Box { h: .Fixed(TABS), gap: 4.0, align: .Center, pad: ui.Insets { left: GAP, right: GAP } }) { mut v =>
-        let (sign, name): (str, Text) = match page {
-            .NewGame => ("plus", .NewGame)
-            .Records => ("clock", .Records)
-            .Settings => ("gearshape", .Settings)
-            .Home | .Welcome => ("house", .Home)
-            .Problems | .Board => ("square.grid.3x3", .LevelName(u.level))
+        let (sign, name): (str, str) = match page {
+            .NewGame => ("plus", look.say(.NewGame))
+            .Records => ("clock", look.say(.Records))
+            .Settings => ("gearshape", look.say(.Settings))
+            .Home | .Welcome => ("house", look.say(.Home))
+            .Lesson => ("book", if s.studying.is_empty() { look.say(.Lessons) } else { s.studying[0].lesson.name.show_in(look.language) })
+            .Problems | .Board => ("square.grid.3x3", look.say(.LevelName(u.level)))
         }
-        tab(look, mut v, if on_board { each } else { front }, 0, 1, !on_board, look.say(name), look.say(name), .None, .Act(.Go(if page is .Board | .Welcome { .Home } else { page }))) { mut v => look.sign(mut v, sign, 11.0, look.p.dim) }
+        tab(look, mut v, if on_board { each } else { front }, 0, 1, !on_board, name, name, .None, .Act(.Go(if page is .Board | .Welcome { .Home } else { page }))) { mut v => look.sign(mut v, sign, 11.0, look.p.dim) }
         for i in 0..all.len() {
             let id = all[i]
             let here = s.table != .Empty && s.tab == id

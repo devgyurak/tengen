@@ -1,0 +1,188 @@
+/// A lesson on the page: a part of a board on the left, the words on the right, and below them where to go on.
+namespace tengen.gui
+
+priv const WORDS: f32 = 340.0
+/// So many lines are shown at least, so that the stones of all pages have about one size.
+priv const LINES: f32 = 11.0
+
+/// What has to be seen of the board: the stones, all moves that are shown, and the letters.
+priv fn points_shown(page: tengen.core.LessonPage) -> Vec<tengen.core.Point> {
+    let out: Vec<tengen.core.Point> = []
+    for i in 0..tengen.core.POINTS { if tengen.core.Point.from_index(i) is .Some(p) { if page.start.at(p) is .Some(_) { out.push(p) } } }
+    for t in page.turns { if t.play is .Play(p) { out.push(p) } }
+    for x in page.letters { out.push(x.0) }
+    move out
+}
+
+fn draw_lesson(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32, mut v: ui.View<Msg>) {
+    let now = s.studying[0].clone()
+    let pages = now.lesson.pages.len()
+    draw_notice(s, look, mut v)
+    let side = std.num.clamp<f32>(std.num.min<f32>(width - 2.0 * EDGE - HOME_GAP - WORDS, height - 48.0), 290.0, 620.0).floor()
+    v.scroll("lesson", ui.Box { h: .Fill }) { mut v => v.col("place", ui.Box { align: .Center, pad: ui.Insets { top: 24.0, bottom: 24.0 } }) { mut v => v.row_ix(now.page, ui.Box { w: .Fixed(side + HOME_GAP + WORDS), gap: HOME_GAP }) { mut v =>
+        draw_lesson_board(now, u, look, side, mut v)
+        v.col("words", ui.Box { w: .Fixed(WORDS), gap: 14.0 }) { mut v =>
+            v.row("title", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                look.one_line(mut v, "name", now.lesson.name.show_in(look.language), .Title)
+                v.describe_heading()
+                look.code(mut v, "${now.page + 1} / $pages", SMALL, look.p.faint)
+            }
+            look.words(mut v, now.now().words.show_in(look.language), .Plain)
+            draw_outcome(now, look, mut v)
+            draw_ways_on(s, now, look, mut v)
+            if now.lesson.review is .Machine { look.words(mut v, look.say(.LessonUnreviewed), .Faint) }
+        }
+    } } }
+}
+
+/// The result of an exercise, or what is to be said about the last click. Nothing changes its height but the words.
+priv fn draw_outcome(now: tengen.app.Studying, look: Look, mut v: ui.View<Msg>) {
+    let page = now.now()
+    if page.aim is .None { return }
+    let (sign, ink, text): (str, u32, str) = match now.drill.verdict() {
+        .Some(.Solved) => ("checkmark", look.p.good, if page.after is .Some(w) { w.show_in(look.language) } else { look.say(.PageSolved) })
+        // The tree ends with the move of the user when no answer is needed.
+        .Some(.Failed) => ("xmark", look.p.text, look.say(if now.drill.turns().len() % 2 == 0 { .PageFailed } else { .PageFailedAlone }))
+        .None => match now.remark {
+            .Some(.NotCovered) => ("info.circle", look.p.dim, look.say(.NotCovered))
+            .Some(.Illegal(why)) => ("info.circle", look.p.dim, look.say(.Refused(why)))
+            .None => return
+        }
+    }
+    v.row("outcome", ui.Box { gap: 9.0 }) { mut v =>
+        v.row("sign", ui.Box { w: .Fixed(14.0), h: .Fixed(look.grown(20.0)), align: .Center }) { mut v => look.sign(mut v, sign, 11.0, ink) }
+        v.col("text", ui.Box {}) { mut v => look.words(mut v, text, .Strong) }
+    }
+    v.describe_live_polite()
+}
+
+/// The moves of a page one by one, then the pages, and after the last one what comes next. At most one button stands out:
+/// the one that most users want now.
+priv fn draw_ways_on(s: tengen.app.State, now: tengen.app.Studying, look: Look, mut v: ui.View<Msg>) {
+    let page = now.now()
+    let all = page.turns.len()
+    if all > 0 {
+        v.row("moves", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+            look.sign_button(mut v, "first", "backward.end", .FirstMove, .Act(.ShowPageMoves { shown: 0 }))
+            look.sign_button(mut v, "previous", "chevron.left", .PreviousMove, .Act(.ShowPageMoves { shown: now.shown - std.num.min<u64>(now.shown, 1) }))
+            look.code(mut v, "${now.shown}/$all", CODE, look.p.dim)
+            look.sign_button(mut v, "next", "chevron.right", .NextMove, .Act(.ShowPageMoves { shown: now.shown + 1 }))
+        }
+    }
+    let last = now.page + 1 == now.lesson.pages.len()
+    let failed = now.drill.verdict() == .Some(.Failed)
+    let unseen = now.shown < all
+    let kind: Kind = if now.is_done(now.page) && !failed && !unseen { .Main } else { .Normal }
+    v.row("go on", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+        if failed { look.button(mut v, "again", .PageAgain, .Main, .Act(.PageAgain)) }
+        if unseen { look.button(mut v, "play", .NextMove, .Main, .Act(.ShowPageMoves { shown: now.shown + 1 })) }
+        if now.page > 0 { look.button(mut v, "back", .Back, .Quiet, .Act(.TurnPage { page: now.page - 1 })) }
+        if !last { look.button(mut v, "forward", .Forward, kind, .Act(.TurnPage { page: now.page + 1 })) }
+    }
+    if !last { return }
+    // After the last lesson of a level come its problems.
+    let next = s.next_lesson()
+    let same = if next is .Some(i) { s.lessons[i].level == now.lesson.level } else { false }
+    v.row("after", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        if same {
+            if next is .Some(i) { look.button(mut v, "next", .NextLesson { name: s.lessons[i].name.show_in(look.language) }, kind, .Act(.OpenLesson { id: s.lessons[i].id.clone() })) }
+        } else { look.button(mut v, "problems", .ProblemsOf(now.lesson.level), kind, .PickLevel(now.lesson.level)) }
+    }
+}
+
+priv fn draw_lesson_board(now: tengen.app.Studying, u: Ui, look: Look, side: f32, mut v: ui.View<Msg>) {
+    let page = now.now()
+    let position = now.position()
+    let part = points_shown(page)
+    let .Some(crop) = crop_of(part, side, side, LINES) else { return }
+    let takes = now.takes_moves()
+    let latest: Option<tengen.core.Point> = if now.last() is .Some(t) { if t.play is .Play(p) { .Some(p) } else { .None } } else { .None }
+    let signs: Vec<(tengen.core.Point, str)> = []
+    for x in page.letters { if position.at(x.0) is .None { signs.push((x.0, x.1.clone())) } }
+    if now.shown == page.turns.len() { for p in page.forbidden.list() { if !signs.any({ x => x.0 == p }) { signs.push((p, "×")) } } }
+    let preview: Option<(tengen.core.Point, tengen.core.Color)> = if u.hover is .Some(p) { if takes && position.at(p) is .None { .Some((p, position.turn())) } else { .None } } else { .None }
+    draw_diagram(position, [], true, side, side, look, mut v, part, LINES, Signs { letters: signs, latest, preview })
+    let name = look.say(.LessonBoard { latest: match latest { .Some(p) => p.name(), .None => look.say(.NoMove) } })
+    if takes {
+        let hover = u.hover
+        v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave)) { move e =>
+            match e.kind {
+                .Down { button: .Left, .. } => if crop.point_at(e.x, e.y) is .Some(p) { .Send(.Act(.LessonMove(p))) } else { .Pass }
+                .Move => {
+                    let at = crop.point_at(e.x, e.y)
+                    if at == hover { .Pass } else { .Send(.Hover(at)) }
+                }
+                .Leave => if hover is .None { .Pass } else { .Send(.Hover(.None)) }
+                _ => .Pass
+            }
+        }
+    }
+    v.describe_image(name)
+}
+
+// ---------------------------------------------------------------- in the explorer
+
+/// The lessons of a level, in the order in which they build on each other.
+fn draw_lessons_of(s: tengen.app.State, u: Ui, level: tengen.core.Level, i: u64, look: Look, mut v: ui.View<Msg>) {
+    let c = s.course(level)
+    if c.lessons == 0 { return }
+    let open = u.course == level && !u.course_folded
+    let name = look.say(.LevelName(level))
+    if i > 0 { v.spacer("over $i", .Fixed(1.0), .Fixed(8.0)) }
+    tree_row(look, mut v, "lessons", i, 4.0, false, false, "$name, ${c.learned}/${c.lessons}", .TurnLessons(level), .None) { mut v =>
+        look.sign(mut v, if open { "chevron.down" } else { "chevron.right" }, 8.0, look.p.faint)
+        look.one_line(mut v, "name", name, .Title)
+        look.code(mut v, if c.learned > 0 { "${c.learned}/${c.lessons}" } else { "${c.lessons}" }, SMALL, look.p.faint)
+    }
+    if !open { return }
+    let n: u64 = 0
+    for l in s.lessons {
+        if l.level != level { continue }
+        n += 1
+        let here = s.screen == .Lesson && s.studying.any({ x => x.lesson.id == l.id })
+        let learned = s.learned.contains(l.id)
+        let title = l.name.show_in(look.language)
+        tree_row(look, mut v, "lesson $i", n, 8.0, here, false, if learned { "$title, ${look.say(.Learned)}" } else { title.clone() }, .Act(.OpenLesson { id: l.id.clone() }), .None) { mut v =>
+            look.code(mut v, if n < 10 { "0$n" } else { "$n" }, SMALL, look.p.faint)
+            look.one_line(mut v, "name", title, .Plain)
+            if learned { look.sign(mut v, "checkmark", 9.0, look.p.good) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- what to do next
+
+/// The way through the level of the user, with the button for the next step. It recommends and locks nothing.
+fn draw_course(s: tengen.app.State, level: tengen.core.Level, look: Look, mut v: ui.View<Msg>) {
+    let c = s.course(level)
+    let at: u64 = match c.next { .Lesson(_) => 0, .Problem(_) => 1, .Game => 2 }
+    v.row("course", ui.Box { gap: HOME_GAP }) { mut v =>
+        draw_course_step(look, mut v, 0, at == 0, c.learned == c.lessons, .Lessons, "${c.learned}/${c.lessons}", if c.next is .Lesson(i) { s.lessons[i].name.show_in(look.language) } else { "" })
+        draw_course_step(look, mut v, 1, at == 1, c.solved == c.problems, .Problems, "${c.solved}/${c.problems}", if c.next is .Problem(i) { problem_name(look, s, s.problems[i]) } else { "" })
+        draw_course_step(look, mut v, 2, at == 2, false, .PlayKataGo, "", "")
+    }
+    v.row("go", ui.Box { gap: 8.0, align: .Center, pad: ui.Insets { top: 10.0 } }) { mut v =>
+        match c.next {
+            .Lesson(i) => look.button(mut v, "next", if c.learned == 0 { .StartHere } else { .Continue }, .Main, .Act(.OpenLesson { id: s.lessons[i].id.clone() }))
+            .Problem(i) => look.button(mut v, "next", .Solve, .Main, .Act(.OpenProblem { id: s.problems[i].id.clone() }))
+            .Game => look.button(mut v, "next", .NewGame, .Main, .Act(.Go(.NewGame)))
+        }
+        if c.then is .Some(l) { look.button(mut v, "then", .GoOnWith(l), .Normal, .Act(.SetLevel(l))) }
+    }
+}
+
+/// A step with its number, or a tick when all of it is done.
+priv fn draw_course_step(look: Look, mut v: ui.View<Msg>, i: u64, here: bool, done: bool, name: Text, count: str, what: str) {
+    v.row_ix(i, ui.Box { gap: 10.0 }) { mut v =>
+        v.row("sign", ui.Box { w: .Fixed(16.0), h: .Fixed(look.grown(20.0)), align: .Center }) { mut v =>
+            if done { look.sign(mut v, "checkmark", 11.0, look.p.good) } else { look.code(mut v, "${i + 1}", CODE, if here { look.p.text } else { look.p.faint }) }
+        }
+        v.col("text", ui.Box { gap: 2.0 }) { mut v =>
+            v.row("name", ui.Box { h: .Fixed(look.grown(20.0)), gap: 8.0, align: .Center }) { mut v =>
+                look.line(mut v, look.say(name), if here { .Strong } else { .Soft })
+                if count.len > 0 { look.code(mut v, count, SMALL, look.p.faint) }
+            }
+            if here && what.len > 0 { look.words(mut v, what, .Soft) }
+        }
+    }
+}

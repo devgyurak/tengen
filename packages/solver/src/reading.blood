@@ -1,0 +1,190 @@
+/// Reads whether stones can be taken, and whether stones can be kept apart. It looks only where such a fight is decided: at
+/// the liberties of the stones, next to them, and at attackers that are short of liberties themselves.
+///
+/// What it finds to be taken is taken. What it does not find within its depth counts as safe, so the lessons keep to fights
+/// that end soon.
+namespace tengen.solver
+
+/// A chain with more liberties than these is out of reach.
+const MOST_LIBERTIES: u64 = 4
+/// How many moves are read when an exercise does not say how many it has.
+pub const DEEPEST: u64 = 13
+/// Taking an attacker with more liberties than these comes too late.
+priv const MOST_COUNTER: u64 = 3
+const MOST_READ: u64 = 3_000_000
+
+struct Reader {
+    /// How many moves the attacker needs from a position, or `NO` when the stones get away within the depth.
+    known: std.Map<u64, u32>
+    read: u64 = 0
+    /// How many positions it may read.
+    most: u64
+    /// It had to stop before the end, so nothing it found may be used.
+    gave_up: bool = false
+}
+
+fn Reader.new() -> Reader { Reader { known: std.Map.new(), most: MOST_READ } }
+
+@overflow(wrap)
+priv fn name_of(p: tengen.core.Position, target: tengen.core.Points, depth: u64) -> u64 {
+    // The state holds stones, turn and ko.
+    let out = p.state() ^ (depth + 1) * 0xc2b2_ae3d_27d4_eb4f
+    for x in target.list() { out = out * 31 + x.index() + 1 }
+    out
+}
+
+/// The chains of the target. Nothing when one of its stones is off the board.
+priv fn chains_of(p: tengen.core.Position, target: tengen.core.Points, owner: tengen.core.Color) -> Option<Vec<tengen.core.Group>> {
+    let out: Vec<tengen.core.Group> = []
+    for x in target.list() {
+        if p.at(x) != .Some(owner) { return .None }
+        if out.any({ g => g.stones.has(x) }) { continue }
+        if p.board().group(x) is .Some(g) { out.push(g) }
+    }
+    .Some(move out)
+}
+
+/// The moves of both sides until one of the target stones is off the board, when `attacker` wants that and the other side
+/// holds out as long as it can. `NO` when all of them get away.
+fn Reader.moves_to_take(mut r: Reader, p: tengen.core.Position, target: tengen.core.Points, attacker: tengen.core.Color, depth: u64) -> u32 {
+    let .Some(chains) = chains_of(p, target, attacker.other()) else { return 0 }
+    let free = MOST_LIBERTIES + 1
+    for g in chains { free = std.num.min<u64>(free, g.liberties.len()) }
+    if depth == 0 || free > MOST_LIBERTIES { return NO }
+    if r.read >= r.most { r.gave_up = true }
+    if r.gave_up { return NO }
+    // Each liberty needs a move of the attacker, with one of the other side between two.
+    let least = if p.turn() == attacker { 2 * free - 1 } else { 2 * free }
+    if least > depth { return NO }
+    let name = name_of(p, target, depth)
+    if r.known.get_cloned(name) is .Some(n) { return n }
+    r.read += 1
+    let out = if p.turn() == attacker { r.attack(p, chains, target, attacker, depth) } else { r.escape(p, chains, target, attacker, depth) }
+    r.known.insert(name, out)
+    out
+}
+
+priv fn Reader.attack(mut r: Reader, p: tengen.core.Position, chains: Vec<tengen.core.Group>, target: tengen.core.Points, attacker: tengen.core.Color, depth: u64) -> u32 {
+    // A chain with one liberty is taken with it, unless that is a ko.
+    for g in chains {
+        if g.liberties.len() != 1 { continue }
+        if p.check(.Play(g.liberties.list()[0])) is .None { return 1 }
+    }
+    let best = NO
+    for at in around_liberties(p, chains) {
+        let next = p.clone()
+        let done = try next.play(.Play(at))
+        if done is .Err(_) { continue }
+        // Further than this only a chase is read, in which each move leaves one liberty.
+        if depth > DEEPEST && !is_short(next, target, attacker.other()) { continue }
+        // Only something quicker is of interest now.
+        let left = if best == NO { depth - 1 } else { best.to_u64() - 2 }
+        let n = r.moves_to_take(next, target, attacker, left)
+        if n != NO && (best == NO || n + 1 < best) { best = n + 1 }
+        if best != NO && best <= 2 { break }
+    }
+    best
+}
+
+priv fn Reader.escape(mut r: Reader, p: tengen.core.Position, chains: Vec<tengen.core.Group>, target: tengen.core.Points, attacker: tengen.core.Color, depth: u64) -> u32 {
+    let most = 0u32
+    for m in escapes(p, chains, attacker) {
+        let next = p.clone()
+        let done = try next.play(m)
+        if done is .Err(_) { continue }
+        let n = r.moves_to_take(next, target, attacker, depth - 1)
+        if n == NO { return NO }
+        most = std.num.max<u32>(most, n + 1)
+    }
+    most
+}
+
+priv fn is_short(p: tengen.core.Position, target: tengen.core.Points, owner: tengen.core.Color) -> bool {
+    let .Some(chains) = chains_of(p, target, owner) else { return true }
+    chains.any({ g => g.liberties.len() <= 1 })
+}
+
+/// The liberties of the chains, then the free points next to them.
+fn around_liberties(p: tengen.core.Position, chains: Vec<tengen.core.Group>) -> Vec<tengen.core.Point> {
+    let free = tengen.core.Points.none()
+    for g in chains { free.add_all(g.liberties) }
+    let out = free.list()
+    for at in free.list() { for n in at.neighbours() { if p.at(n) is .None && !out.contains(n) { out.push(n) } } }
+    move out
+}
+
+/// What can help the chains: their liberties and the points next to them, taking an attacker next to them, and doing nothing.
+fn escapes(p: tengen.core.Position, chains: Vec<tengen.core.Group>, attacker: tengen.core.Color) -> Vec<tengen.core.Move> {
+    let points = around_liberties(p, chains)
+    let seen = tengen.core.Points.none()
+    for g in chains {
+        for at in g.stones.list() {
+            for n in at.neighbours() {
+                if p.at(n) != .Some(attacker) || seen.has(n) { continue }
+                let .Some(other) = p.board().group(n) else { continue }
+                seen.add_all(other.stones)
+                if other.liberties.len() > MOST_COUNTER { continue }
+                for x in other.liberties.list() { if !points.contains(x) { points.push(x) } }
+            }
+        }
+    }
+    let out: Vec<tengen.core.Move> = points.map({ x => .Play(x) })
+    out.push(.Pass)
+    move out
+}
+
+/// Whether all stones of the target belong together: as one chain, or over points where the other side may not play.
+fn is_joined(p: tengen.core.Position, target: tengen.core.Points) -> bool {
+    let all = target.list()
+    if all.is_empty() { return false }
+    let .Some(mine) = p.at(all[0]) else { return false }
+    let yours = p.clone()
+    if yours.turn() == mine { let _ = try yours.play(.Pass) }
+    let reached = tengen.core.Points.none()
+    let todo: Vec<tengen.core.Point> = [all[0]]
+    while !todo.is_empty() {
+        let at = todo.pop() catch { NotFound => break }
+        if reached.has(at) { continue }
+        let .Some(g) = p.board().group(at) else { continue }
+        reached.add_all(g.stones)
+        for free in g.liberties.list() {
+            if yours.check(.Play(free)) is .None { continue }
+            for n in free.neighbours() { if p.at(n) == .Some(mine) { todo.push(n) } }
+        }
+    }
+    all.all({ x => reached.has(x) })
+}
+
+/// Whether the target belongs together whatever the other side does, when `p.turn()` moves next and both look only near it.
+fn stays_joined(p: tengen.core.Position, target: tengen.core.Points, depth: u64) -> bool {
+    let all = target.list()
+    if !all.all({ x => p.at(x) is .Some(_) }) { return false }
+    let .Some(mine) = p.at(all[0]) else { return false }
+    if is_joined(p, target) { return true }
+    if depth == 0 { return false }
+    let here = p.turn() == mine
+    for at in near(p, target) {
+        let next = p.clone()
+        let done = try next.play(.Play(at))
+        if done is .Err(_) { continue }
+        if stays_joined(next, target, depth - 1) == here { return here }
+    }
+    // Doing nothing is a choice of whoever wants to cut too.
+    if here { false } else {
+        let next = p.clone()
+        let _ = try next.play(.Pass)
+        stays_joined(next, target, depth - 1)
+    }
+}
+
+/// The free points up to two steps from the target.
+priv fn near(p: tengen.core.Position, target: tengen.core.Points) -> Vec<tengen.core.Point> {
+    let out: Vec<tengen.core.Point> = []
+    for x in target.list() {
+        for a in x.neighbours() {
+            if p.at(a) is .None && !out.contains(a) { out.push(a) }
+            for b in a.neighbours() { if p.at(b) is .None && !out.contains(b) { out.push(b) } }
+        }
+    }
+    move out
+}

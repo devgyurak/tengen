@@ -9,7 +9,7 @@ static        generated agents and skills, links, English, secrets, and the conv
 architecture  which package may use what (architecture.py)
 docs          documents changed together with the code they describe (doc_sync.py)
 blood         compiler check, lint and tests
-problems      every problem in content/ solved completely and compared with its file
+problems      every problem and lesson in content/ solved completely and compared with its file
 selftest      tests of the hooks and of these checks
 """
 
@@ -171,8 +171,9 @@ def blood(root=ROOT):
 
 
 LEVELS = ("introductory", "elementary", "intermediate", "advanced")
-# What a result of a user refers to. Hints, key points, source and review can change without another version.
-WORDS = re.compile(r"(?:TGVE|TGHE|TGKE|TGSO|TGPE|TGRV)(?:\s*\[(?:\\.|[^\]\\])*\])+", re.S)
+# What a result of a user refers to. Hints, key points, source, review and the words of a lesson can change without another
+# version.
+WORDS = re.compile(r"(?:TGVE|TGHE|TGKE|TGSO|TGPE|TGRV|TGNA|TGTX|TGAF)(?:\s*\[(?:\\.|[^\]\\])*\])+", re.S)
 
 
 def value(key, text):
@@ -180,7 +181,7 @@ def value(key, text):
 
 
 def committed(root=ROOT):
-    """The problems in the last commit, and where the work began that is checked: in CI all of it is committed already."""
+    """The problems and lessons in the last commit, and where the work began that is checked: in CI all of it is committed already."""
     commits, base = ["HEAD"], os.environ.get("TENGEN_BASE")
     if base:
         code, out = run(["git", "merge-base", base, "HEAD"], cwd=root)
@@ -189,7 +190,7 @@ def committed(root=ROOT):
         commits.append(out.strip())
     found = []
     for commit in dict.fromkeys(commits):
-        code, out = run(["git", "ls-tree", "-r", "--name-only", commit, "content/problems/"], cwd=root)
+        code, out = run(["git", "ls-tree", "-r", "--name-only", commit, "content/"], cwd=root)
         names = [] if code else [n for n in out.splitlines() if n.endswith(".sgf")]
         with ThreadPoolExecutor(8) as pool:
             found += [out for code, out in pool.map(lambda n, commit=commit: run(["git", "show", f"{commit}:{n}"], cwd=root), names) if not code]
@@ -197,31 +198,38 @@ def committed(root=ROOT):
 
 
 def problems(root=ROOT, before=None):
-    """`before` holds the earlier texts. Results refer to a problem by its TGID, so the name of the file may change."""
+    """`before` holds the earlier texts. Results refer to a problem by its TGID and to a lesson by its TGLE, so the name of the file may change."""
     earlier = {}
+    key = lambda text: ("TGLE", value("TGLE", text)) if value("TGLE", text) else ("TGID", value("TGID", text))
     for old in committed(root) if before is None else before:
-        earlier.setdefault(value("TGID", old), []).append(old)
-    names = [n for n in files(root) if n.startswith("content/problems/") and n.endswith(".sgf")]
-    out, ids, seen = [], {}, set()
+        earlier.setdefault(key(old), []).append(old)
+    names = [n for n in files(root) if n.startswith(("content/problems/", "content/lessons/")) and n.endswith(".sgf")]
+    lessons = [n for n in names if n.startswith("content/lessons/")]
+    out, ids, seen, taught = [], {}, set(), set()
     for name in names:
         text = Path(root, name).read_text(encoding="utf-8")
-        if value("TGID", text) in ids:
-            out.append(f"{name}: {ids[value('TGID', text)]} has the same TGID")
-        ids[value("TGID", text)] = name
-        seen.add((value("TGLV", text), value("TGGO", text)))
+        if key(text) in ids:
+            out.append(f"{name}: {ids[key(text)]} has the same {key(text)[0]}")
+        ids[key(text)] = name
+        if name in lessons:
+            taught.add(value("TGLV", text))
+        else:
+            seen.add((value("TGLV", text), value("TGGO", text)))
         bare = lambda text: re.sub(r"\s", "", WORDS.sub("", text))
         version = int(value("TGVE", text) or 0)
-        for old in earlier.get(value("TGID", text), []):
+        for old in earlier.get(key(text), []):
             was = int(value("TGVE", old) or 0)
             if version < was:
                 out.append(f"{name}: TGVE was {was} already and cannot go down")
             elif version == was and bare(old) != bare(text):
                 out.append(f"{name}: position, moves or level changed, so TGVE has to go up (.agents/rules/problems.md)")
     out += [f"content/problems/: no problem to {goal} at the level {level}" for level in LEVELS for goal in ("live", "kill") if (level, goal) not in seen]
-    if not names:
-        return out
-    code, text = run([Path(root, "scripts/problems"), "check", *names], cwd=root, timeout=400)
-    return out + ([f"scripts/problems check:\n{tail(text)}"] if code else [])
+    out += [f"content/lessons/: no lesson at the level {level}" for level in LEVELS if level not in taught]
+    for command, found in (("check", [n for n in names if n not in lessons]), ("lessons", lessons)):
+        if found:
+            code, text = run([Path(root, "scripts/problems"), command, *found], cwd=root, timeout=400)
+            out += [f"scripts/problems {command}:\n{tail(text)}"] if code else []
+    return out
 
 
 def selftest(root=ROOT):

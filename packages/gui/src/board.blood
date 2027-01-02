@@ -345,9 +345,21 @@ priv fn draw_cross(g: Grid, p: tengen.core.Point, ink: u32, mut c: ui.canvas.Ctx
 
 /// Where A19 would be in a diagram of a part of the board, and how far its lines are apart.
 @derive(Copy)
-priv struct Crop { x: f32, y: f32, cell: f32 }
+struct Crop { x: f32, y: f32, cell: f32, w: f32, h: f32 }
 
-priv fn Crop.at(c: Crop, col: u64, row: u64) -> ui.canvas.Pt { ui.canvas.Pt { x: c.x + col.to_f32() * c.cell, y: c.y + row.to_f32() * c.cell } }
+fn Crop.at(c: Crop, col: u64, row: u64) -> ui.canvas.Pt { ui.canvas.Pt { x: c.x + col.to_f32() * c.cell, y: c.y + row.to_f32() * c.cell } }
+
+/// The point that is meant by a place on the diagram: the nearest one, if the diagram shows it.
+fn Crop.point_at(c: Crop, x: f32, y: f32) -> Option<tengen.core.Point> {
+    let col = (x - c.x) / c.cell + 0.5
+    let row = (y - c.y) / c.cell + 0.5
+    if !(col >= 0.0 && row >= 0.0 && col < 19.0 && row < 19.0) { return .None }
+    let middle = c.at(col.floor().to_u64(), row.floor().to_u64())
+    if !c.shows(middle) { return .None }
+    tengen.core.Point.at(col.floor().to_u64(), row.floor().to_u64())
+}
+
+fn Crop.shows(c: Crop, middle: ui.canvas.Pt) -> bool { middle.x >= 0.0 && middle.y >= 0.0 && middle.x <= c.w && middle.y <= c.h }
 
 /// Where line 0 is, when the lines from `first` to `last` are shown: an edge of the board lies at the edge of the diagram.
 priv fn start(first: u64, last: u64, size: f32, cell: f32) -> f32 {
@@ -362,27 +374,45 @@ priv fn span(low: u64, high: u64) -> (u64, u64) { (if low <= 2 { 0 } else { low 
 /// Below this distance of the lines a number on a stone cannot be read.
 priv const READABLE: f32 = 11.0
 
-/// A small board: the part of the position that matters, which is where its stones and moves are, or `part` when that has
-/// points. The moves lie on it with their numbers, also those that are captured later, and only the first where two are on one point.
-fn draw_diagram(position: tengen.core.Position, moves: Vec<tengen.core.Turn>, whole: bool, w: f32, h: f32, look: Look, mut v: ui.View<Msg>, part: Vec<tengen.core.Point> = [], lines: f32 = 9.0) {
-    let numbers: Vec<(tengen.core.Point, tengen.core.Color, u64)> = []
-    for i in 0..moves.len() { if moves[i].play is .Play(p) { if !numbers.any({ n => n.0 == p }) { numbers.push((p, moves[i].color, i + 1)) } } }
+/// What a diagram shows besides stones and moves.
+struct Signs {
+    /// Letters on empty points.
+    letters: Vec<(tengen.core.Point, str)> = []
+    latest: Option<tengen.core.Point> = .None
+    /// The stone that a click would put there.
+    preview: Option<(tengen.core.Point, tengen.core.Color)> = .None
+}
+
+/// The part of the board that a diagram of this size shows, when it has to show these points.
+fn crop_of(points: Vec<tengen.core.Point>, w: f32, h: f32, lines: f32) -> Option<Crop> {
     let (left, right, top, bottom): (u64, u64, u64, u64) = (18, 0, 18, 0)
-    for i in 0..tengen.core.POINTS {
-        let .Some(p) = tengen.core.Point.from_index(i) else { continue }
-        if part.is_empty() { if !(whole && position.at(p) is .Some(_)) && !numbers.any({ n => n.0 == p }) { continue } } else if !part.contains(p) { continue }
+    for p in points {
         left = std.num.min<u64>(left, p.col())
         right = std.num.max<u64>(right, p.col())
         top = std.num.min<u64>(top, p.row())
         bottom = std.num.max<u64>(bottom, p.row())
     }
-    if left > right { return }
+    if left > right { return .None }
     let (cols, rows) = (span(left, right), span(top, bottom))
     let wide = (cols.1 - cols.0 + 1).to_f32() + 0.4
     let high = (rows.1 - rows.0 + 1).to_f32() + 0.4
     // No diagram shows fewer than `lines` of them across, so that all of one kind have stones of about one size.
     let cell = std.num.min<f32>(std.num.min<f32>(w / wide, h / high), w / (lines + 0.4))
-    let crop = Crop { x: start(cols.0, cols.1, w, cell), y: start(rows.0, rows.1, h, cell), cell }
+    .Some(Crop { x: start(cols.0, cols.1, w, cell), y: start(rows.0, rows.1, h, cell), cell, w, h })
+}
+
+/// A small board: the part of the position that matters, which is where its stones and moves are, or `part` when that has
+/// points. The moves lie on it with their numbers, also those that are captured later, and only the first where two are on one point.
+fn draw_diagram(position: tengen.core.Position, moves: Vec<tengen.core.Turn>, whole: bool, w: f32, h: f32, look: Look, mut v: ui.View<Msg>, part: Vec<tengen.core.Point> = [], lines: f32 = 9.0, signs: Signs = Signs {}) {
+    let numbers: Vec<(tengen.core.Point, tengen.core.Color, u64)> = []
+    for i in 0..moves.len() { if moves[i].play is .Play(p) { if !numbers.any({ n => n.0 == p }) { numbers.push((p, moves[i].color, i + 1)) } } }
+    let seen: Vec<tengen.core.Point> = []
+    for i in 0..tengen.core.POINTS {
+        let .Some(p) = tengen.core.Point.from_index(i) else { continue }
+        if if part.is_empty() { (whole && position.at(p) is .Some(_)) || numbers.any({ n => n.0 == p }) } else { part.contains(p) } { seen.push(p) }
+    }
+    let .Some(crop) = crop_of(seen, w, h, lines) else { return }
+    let cell = crop.cell
     let size = cell * 0.94
     let styles = (v.style(stone_style(.Black, size, 1.0)), v.style(stone_style(.White, size, 1.0)))
     v.stack("diagram", ui.Box.fixed(w, h).with_style(v.style(small_wood_style(look.p)))) { mut v =>
@@ -410,7 +440,7 @@ fn draw_diagram(position: tengen.core.Position, moves: Vec<tengen.core.Turn>, wh
         for i in 0..tengen.core.POINTS {
             let .Some(p) = tengen.core.Point.from_index(i) else { continue }
             let middle = crop.at(p.col(), p.row())
-            if middle.x < 0.0 || middle.y < 0.0 || middle.x > w || middle.y > h { continue }
+            if !crop.shows(middle) { continue }
             let color = position.at(p)
             let number: u64 = 0
             for n in numbers {
@@ -422,8 +452,23 @@ fn draw_diagram(position: tengen.core.Position, moves: Vec<tengen.core.Turn>, wh
             v.col_at("stone", i, ui.Box { w: .Hug, pad: ui.Insets { left: middle.x - size / 2.0, top: middle.y - size / 2.0 } }) { mut v =>
                 v.row("in", ui.Box.fixed(size, size).with_align(.Center).with_justify(.Center).with_style(if shown == .Black { styles.0 } else { styles.1 })) { mut v =>
                     if number > 0 && cell >= READABLE { v.label_styled("$number", v.style(ui.Style { font: ui.Font.sized(cell * 0.56, 2), color: .Some(color_of(on_stone(shown))) })) }
+                    if signs.latest == .Some(p) { v.rect("latest", ui.Box.fixed(cell * 0.44, cell * 0.44).with_style(v.style(ui.Style { border: .Some(color_of(on_stone(shown))), border_w: 2.0, corners: .Circle }))) }
                 }
             }
+        }
+        for x in signs.letters {
+            let at = crop.at(x.0.col(), x.0.row())
+            // The lines end around a letter, or it could not be read.
+            v.col_at("letter", x.0.index(), ui.Box { w: .Hug, pad: ui.Insets { left: at.x - cell * 0.35, top: at.y - cell * 0.35 } }) { mut v =>
+                // About the middle of the wood, which is lighter at the top, so that no line goes through the letter.
+                v.row("in", ui.Box.fixed(cell * 0.7, cell * 0.7).with_align(.Center).with_justify(.Center).with_style(v.style(ui.Style { bg: .Some(color_of(if look.p.dark { 0xcea560 } else { 0xe3bd7a })), corners: .Circle }))) { mut v =>
+                    v.label_styled(x.1, v.style(ui.Style { font: ui.Font.sized(cell * 0.52, 2), color: .Some(color_of(ON_WOOD)) }))
+                }
+            }
+        }
+        if signs.preview is .Some(x) {
+            let at = crop.at(x.0.col(), x.0.row())
+            v.col("preview", ui.Box { w: .Hug, pad: ui.Insets { left: at.x - size / 2.0, top: at.y - size / 2.0 } }) { mut v => v.rect("in", ui.Box.fixed(size, size).with_style(v.style(stone_style(x.1, size, 0.55)))) }
         }
     }
     v.decorative()

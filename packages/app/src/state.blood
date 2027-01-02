@@ -157,6 +157,11 @@ pub struct State {
     pub first_start: bool = false
     pub settings: Settings
     pub problems: Vec<tengen.core.Problem> = []
+    pub lessons: Vec<tengen.core.Lesson> = []
+    /// The lessons that the user has gone through.
+    pub learned: Vec<str> = []
+    /// The lesson that is open, if any. It stays as it was left.
+    pub studying: Vec<Studying> = []
     pub results: Vec<Tried> = []
     pub games: Vec<GameEntry> = []
     /// For the service that is chosen.

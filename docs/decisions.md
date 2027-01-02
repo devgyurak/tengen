@@ -80,6 +80,12 @@ The user asked on 2027-01-02 to have the app built to the end and to hear about 
 | The program sets the cursor at the edge of a pane | A view of `ui` cannot name a cursor of its own. Tests see that the window knows the edge, not the cursor |
 | The page with the records is grouped by day and can be narrowed to a kind; the explorer stays grouped by kind | The user asked for both orders on 2027-01-02. Sorted by another column than the day there are no groups |
 | Pictures of records are read while the list is shown, a few in each round | Reading all records at the start would take longer with every game. A column for them would have to be filled for old games anyway |
+| Lessons and a recommended order: lessons, problems, a game | The user asked for both on 2027-01-02, in the order of most textbooks. Introductory books begin with liberties, capture, forbidden points, connecting, ladder, net, ko and two eyes; snapback, races, seki and eye space follow |
+| 22 lessons: 12, 6, 3 and 1 by level | Beginners need the ideas most. Throw-in, bent four in the corner and shortage of liberties have no lesson of their own yet |
+| A lesson is an SGF with a branch for each page | The same reader, rights and review as for problems, and any Go editor opens it |
+| Exercises are worked out by the solver, which has a second search for the open board | The solver of closed areas cannot see a ladder or a net. The search finds forced captures only |
+| The step that is recommended has the strongest button of the home page; "Solve" and "New game" are ordinary ones | There is one such button for each screen |
+| Lessons are not in the statistics | They explain. The number that shows learning is about problems solved on a later day |
 | The sizes of letters are 1, 1.12 and 1.25 times the usual one. Letters on the board follow the board | With more, names of buttons no longer fit in the smallest window |
 | A question copied from its field has ↵ where its lines end | The window library has no order to copy a text, and its field keeps one line. Pasted back into the question it is lines again |
 | `app` hands over estimates as values, and the window writes them in words | "W+2.7" in a sentence is read by people who know Go programs only. In the prompt the short form stays |

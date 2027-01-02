@@ -1,6 +1,6 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.10 · 2027-01-02 · draft
+Product spec v0.11 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
@@ -13,6 +13,7 @@ The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what t
 - v0.8: in a problem KataGo answers only in the area that the problem is about. Before, it could play elsewhere, and did so as soon as it took the stones for safe.
 - v0.9: game records are sorted by how the game ended and can be replayed from any move. KataGo can play on from there. The colour of the user can be drawn by lot.
 - v0.10: records are listed with their last position and can be searched and sorted. Explorer and chat have a width of the user's choice, the letters three sizes, and the connection to the LLM service can be tested.
+- v0.11: short [lessons](#lessons) explain the ideas of the game, and the app [recommends where to begin](#where-to-begin).
 
 Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
@@ -30,6 +31,7 @@ The first users know the basic rules and study alone, by solving life-and-death 
 | A native desktop app in Blood first; GPUI if the choice falls on Rust | Verify on macOS with Apple silicon first |
 | A local KataGo calculates moves, an LLM API explains them | The user brings the service and its key (BYOK): any service with an OpenAI-compatible API, also one on the own computer |
 | **A 19×19 game against the local KataGo is required** | Part of the release criteria of every phase. When time is short, ship fewer problems, never without the game |
+| **Lessons on the ideas of the game** | Short pages with a board and an exercise, in the same four levels as the problems |
 | **Korean and Chinese rules** | The user chooses before each game |
 | **Life-and-death problems by level of difficulty** | Four levels. 30 reviewed problems for the private test, then 100; every level has problems each time |
 | **The app in English, Chinese, Korean and Japanese** | All four from the private test on |
@@ -65,6 +67,22 @@ Every problem has one level. The user can pick any level at any time; none is lo
 - Every level has problems to live and problems to kill.
 - The list shows per level what is solved, what is due for review and what is left. The next problem comes from the same level; the app only suggests moving to another.
 - If the success rate in the private test contradicts the order of the levels, the level of that problem is reviewed again.
+
+### Lessons
+
+A lesson explains one idea, such as the tiger's mouth, the ladder, the net, ko or seki. It has one to four pages, and each page has a board. Some pages show moves one after another. Others are an exercise: the user plays on the board, and a wrong move gets its refutation.
+
+- Lessons have the four levels of the problems and come first in the explorer. None is locked.
+- A lesson is done when the user has seen its pages and solved its exercises.
+- What a page claims about the life or the connection of stones, and every exercise, are checked by calculation. A person reviews the words and the level before a release: no program reads whether the words say the same.
+- Lessons say nothing about how well somebody plays and do not count in the numbers for [learning](#7-checking-that-users-learn).
+
+### Where to begin
+
+The user picks a level at the first start. The app then recommends the order that most textbooks have: the lessons of the level, its problems, and a 19×19 game. The home page shows these three steps and the next thing to do. It is advice: everything stays open at any time.
+
+- What was failed today does not hold the user up. It comes back on another day, and the game is recommended meanwhile.
+- When a level has nothing left, the app names the next one.
 
 ### The 19×19 game against KataGo (required)
 
@@ -111,14 +129,14 @@ The app supports English, Chinese, Korean and Japanese.
 
 ### Home and first start
 
-- The app opens with a home page: go on with what is open, what is due for review today, and the progress per level.
+- The app opens with a home page: the [recommended next step](#where-to-begin), go on with what is open, what is due for review today, and the progress per level.
 - On the first start one short page asks for the language, with the one of the system already chosen, and the level to begin with. After it a short introduction shows how the app is used. Both can be skipped.
 
 ### Areas
 
 | Area | Default behaviour |
 | --- | --- |
-| Navigation on the left | Continue, problems by level, 19×19 game, game records, settings |
+| Navigation on the left | Continue, lessons and problems by level, 19×19 game, game records, settings |
 | Board in the centre | Preview of the move, last move, target stones, numbers and marks of variations |
 | Below the board | Previous and next move, back to the fork, back to the main line, try again |
 | Study panel on the right, which can be folded away | Goal and level of the problem, hints by step, conversation, evidence from the analysis |
@@ -191,6 +209,7 @@ If something cannot be solved with Blood, isolate that feature first. The 19×19
 - [ ] All 30 problems have a source, reviewed variations, refutations, hints and a level.
 - [ ] Each of the four levels has problems to live and problems to kill. Proposal: 8 introductory, 10 elementary, 8 intermediate, 4 advanced.
 - [ ] The user can pick problems by level and see the progress per level.
+- [ ] Every level has lessons, and a person has reviewed each of them.
 - [ ] The user can play a move outside the solution, go through free research and return to the problem.
 - [ ] A 19×19 game against KataGo is played from the first move to the count, without API key and network, once by Korean and once by Chinese rules.
 - [ ] The same final positions are counted correctly by both rules, including prisoners, dead stones and seki.

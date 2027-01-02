@@ -35,8 +35,8 @@ code = [
 docs = ["docs/architecture.md"]
 
 [[rule]]
-why = "What a problem file holds, where the problems come from, and how they are checked and reviewed"
-code = ["content/**", "packages/solver/**", "packages/core/src/problem.blood"]
+why = "What a problem or lesson file holds, where they come from, and how they are checked and reviewed"
+code = ["content/**", "packages/solver/**", "packages/core/src/problem.blood", "packages/core/src/lesson.blood"]
 docs = ["docs/problems.md"]
 
 [[rule]]

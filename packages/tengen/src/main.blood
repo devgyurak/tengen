@@ -62,6 +62,9 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
     for name in found.broken { log("not a valid problem: $name") }
     stored.broken_problems = found.broken.len()
     stored.problems = found.problems.clone()
+    let taught = tengen.store.read_lessons("$resources/lessons")
+    for name in taught.broken { log("not a valid lesson: $name") }
+    stored.lessons = taught.lessons.clone()
     // Reading the keychain can make the system ask the user, so it happens at the start only once: when settings of an older
     // version do not say which services have a key.
     if stored.settings is .Some(s) { if s.keys is .None { stored.has_key = tengen.store.has_key(s.service.origin()) } }

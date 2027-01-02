@@ -13,6 +13,7 @@ pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.
         .SaveResult(t) => written(try save_result(t))
         .SaveSettings(s) => written(try save_settings(s))
         .SaveHelp(h) => written(try save_help(h))
+        .SaveLearned(ids) => written(try save_learned(ids))
         .DeleteSavedGame { id } => written(try delete_game(id))
         .OpenSavedGame { id } => {
             let .Ok(sgf) = try open_game(id) else { return .Some(.StoreFailed(.Read)) }
@@ -71,30 +72,53 @@ priv fn export(name: str, sgf: Vec<u8>) -> tengen.app.Event needs { std.sys.Fs, 
     .FileSaved
 }
 
-/// The problems of a folder, easy ones first, and the names of the files that are no valid problem.
+/// The problems and the lessons that the app brings along, easy ones first, and the names of the files that are neither.
 pub struct Found {
-    pub problems: Vec<tengen.core.Problem>
-    pub broken: Vec<str>
+    pub problems: Vec<tengen.core.Problem> = []
+    pub lessons: Vec<tengen.core.Lesson> = []
+    pub broken: Vec<str> = []
 }
 
 pub fn read_problems(folder: str) -> Found needs { std.sys.Fs } {
-    let out = Found { problems: [], broken: [] }
-    let names: Vec<str> = []
-    for entry in std.sys.Fs.list(folder) catch { std.sys.IoError => return move out } {
-        if entry.name.ends_with(".sgf") { names.push(entry.name.clone()) }
-    }
-    names.sort()
+    let out = Found {}
     let all: Vec<tengen.core.Problem> = []
-    for name in names {
-        let bytes = std.sys.Fs.read("$folder/$name") catch { std.sys.IoError => {
-            out.broken.push(name.clone())
-            continue
-        } }
+    for (name, bytes) in files_of(folder, mut out.broken) {
         match try tengen.core.Problem.read(bytes) {
             .Ok(p) => all.push(p.clone())
             .Err(why) => out.broken.push("$name: $why")
         }
     }
     for level in tengen.core.LEVELS { for p in all { if p.level == level { out.problems.push(p.clone()) } } }
+    move out
+}
+
+pub fn read_lessons(folder: str) -> Found needs { std.sys.Fs } {
+    let out = Found {}
+    let all: Vec<tengen.core.Lesson> = []
+    for (name, bytes) in files_of(folder, mut out.broken) {
+        match try tengen.core.Lesson.read(bytes) {
+            .Ok(l) => all.push(l.clone())
+            .Err(why) => out.broken.push("$name: $why")
+        }
+    }
+    for level in tengen.core.LEVELS { for l in all { if l.level == level { out.lessons.push(l.clone()) } } }
+    move out
+}
+
+/// The SGF files of a folder in the order of their names.
+priv fn files_of(folder: str, mut broken: Vec<str>) -> Vec<(str, Vec<u8>)> needs { std.sys.Fs } {
+    let out: Vec<(str, Vec<u8>)> = []
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(folder) catch { std.sys.IoError => return move out } {
+        if entry.name.ends_with(".sgf") { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    for name in names {
+        let bytes = std.sys.Fs.read("$folder/$name") catch { std.sys.IoError => {
+            broken.push(name.clone())
+            continue
+        } }
+        out.push((name.clone(), move bytes))
+    }
     move out
 }

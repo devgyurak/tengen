@@ -1,0 +1,8 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[race]TGVE[1]TGLV[elementary]TGRV[machine]TGSO[Tengen project]TGPE[made for this project]TGNA[en:Capturing races][zh:对杀][ko:수상전][ja:攻め合い];PL[B]AB[ea][ia][eb][hb][ib][ec][fc][gc][ed]AW[ga][ka][gb][kb][hc][ic][jc][kc]TGTA[ga][gb]TGAI[capture]TGTX[en:Neither group has two eyes, so the one with more liberties wins; with the same number, whoever moves first. Count them, then fill those of White from the outside.][zh:双方都没有两只眼，气多的一方获胜；气数相同，先下的一方获胜。先数气，再从外面紧白棋的气。][ko:양쪽 모두 두 눈이 없으면 활로가 많은 쪽이 이깁니다. 수가 같으면 먼저 두는 쪽이 이깁니다. 먼저 활로를 세고, 백의 활로를 바깥부터 메우세요.][ja:どちらにも二眼がないときは、呼吸点の多いほうが勝ちます。同じ数なら先に打つほうの勝ちです。まず数えて、白の呼吸点を外側から詰めてください。]TGAF[en:Fill the outside first. A liberty that both share takes one of your own too.][zh:先紧外气。紧公气的同时，自己的气也会减少。][ko:바깥 활로부터 메웁니다. 함께 쓰는 활로를 메우면 내 활로도 줄어듭니다.][ja:外側のダメから詰めます。共有のダメを詰めると、自分の呼吸点も減ります。](;B[fb];W[ja](;B[ha];W[jb]TGRE[failed])
+(;B[fa];W[jb];B[ha]TGRE[solved])
+)
+(;B[ha];W[ja]TGRE[failed])
+(;B[fa];W[ja](;B[fb];W[jb];B[ha]TGRE[solved])
+(;B[ha];W[jb]TGRE[failed])
+)
+)

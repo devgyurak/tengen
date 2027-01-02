@@ -585,8 +585,9 @@ class Architecture(unittest.TestCase):
 
 class Problems(unittest.TestCase):
     FILE = "content/problems/001.sgf"
+    LESSON = "content/lessons/01.sgf"
 
-    def found(self, change=lambda text: text):
+    def found(self, change=lambda text: text, name=FILE):
         """What the check says about a copy of content/ in which one file was changed, compared with that file before."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -595,8 +596,8 @@ class Problems(unittest.TestCase):
             (root / "scripts/problems").write_text("#!/bin/sh\nexit 0\n")  # The solver has its own tests.
             (root / "scripts/problems").chmod(0o755)
             git("init", "-q", cwd=root)
-            before = (root / self.FILE).read_text(encoding="utf-8")
-            (root / self.FILE).write_text(change(before), encoding="utf-8")
+            before = (root / name).read_text(encoding="utf-8")
+            (root / name).write_text(change(before), encoding="utf-8")
             return "\n".join(checks.problems(root, [before]))
 
     def test_the_problems_as_they_are(self):
@@ -631,6 +632,28 @@ class Problems(unittest.TestCase):
 
     def test_two_problems_with_one_name(self):
         self.assertIn("has the same TGID", self.found(lambda t: t.replace("TGID[tengen-001]", "TGID[tengen-002]")))
+
+    def test_two_lessons_with_one_name(self):
+        self.assertIn("has the same TGLE", self.found(lambda t: t.replace("TGLE[liberties]", "TGLE[capture]"), self.LESSON))
+
+    def test_a_changed_board_of_a_lesson_needs_another_version_and_other_words_need_none(self):
+        self.assertIn("TGVE has to go up", self.found(lambda t: t.replace("AB[", "AB[aa][", 1), self.LESSON))
+        self.assertEqual("", self.found(lambda t: t.replace("[en:", "[en:Look. "), self.LESSON))
+
+    def test_a_level_without_a_lesson(self):
+        self.assertIn("no lesson at the level advanced", self.found(lambda t: t.replace("TGLV[advanced]", "TGLV[intermediate]").replace("TGVE[1]", "TGVE[2]"), "content/lessons/22.sgf"))
+
+    def test_the_solver_checks_lessons_and_problems_in_their_own_way(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copytree(ROOT / "content", root / "content")
+            (root / "scripts").mkdir()
+            (root / "scripts/problems").write_text("#!/bin/sh\necho $1 $2; exit 1\n")
+            (root / "scripts/problems").chmod(0o755)
+            git("init", "-q", cwd=root)
+            found = "\n".join(checks.problems(root, []))
+        self.assertIn("scripts/problems check:\ncheck content/problems/001.sgf", found)
+        self.assertIn("scripts/problems lessons:\nlessons content/lessons/01.sgf", found)
 
 
 class DocsProject(Project):

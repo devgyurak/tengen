@@ -18,12 +18,12 @@ To change a version, change name and checksum in the script, run it, and run the
 
 ## The app
 
-`python3 scripts/release/bundle.py` builds `build/Tengen.app`: the program, KataGo with its network, the problems, the icon and all licenses. It runs on macOS 15 or later on Apple silicon, without developer tools and without a network. The script stops when the program needs a library that other computers do not have.
+`python3 scripts/release/bundle.py` builds `build/Tengen.app`: the program, KataGo with its network, the problems, the lessons, the icon and all licenses. It runs on macOS 15 or later on Apple silicon, without developer tools and without a network. The script stops when the program needs a library that other computers do not have.
 
 | Build | Problems |
 | --- | --- |
 | Without an option: a preview | All. Those that no person has reviewed have a mark in the app, and their results count in no statistics |
-| `--final`: for users | Refuses to build while one problem has no review by a person ([problems](problems.md#review-by-a-person)) |
+| `--final`: for users | Refuses to build while one problem or lesson has no review by a person ([problems](problems.md#review-by-a-person)) |
 
 The app is signed for this computer only (`codesign --sign -`). To give it to others, the owner of an Apple developer account signs it with a Developer ID and has it notarized; otherwise macOS refuses to open a download.
 

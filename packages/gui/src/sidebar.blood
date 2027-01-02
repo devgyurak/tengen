@@ -1,4 +1,4 @@
-/// The explorer on the left, with the problems or the games and the moves of what is open, and the line at the bottom.
+/// The explorer on the left, with the lessons, the problems or the games, and the moves of what is open, and the line at the bottom.
 namespace tengen.gui
 
 priv const TREE_ROW: f32 = 27.0
@@ -7,7 +7,7 @@ priv const MOVE_ROW: f32 = 22.0
 priv const PROBLEM_ROW: f32 = 46.0
 
 /// A row that leads somewhere. What needs the user lies on a breath of the signal until it is open.
-priv fn tree_row(look: Look, mut v: ui.View<Msg>, key: str, id: u64, left: f32, here: bool, waits: bool, label: str, move msg: Msg, menu: Option<MenuKind>, body: |mut ui.View<Msg>| -> ()) {
+fn tree_row(look: Look, mut v: ui.View<Msg>, key: str, id: u64, left: f32, here: bool, waits: bool, label: str, move msg: Msg, menu: Option<MenuKind>, body: |mut ui.View<Msg>| -> ()) {
     let p = look.p
     let base = look.live(here, v.id_at(key, id))
     let style = v.style(if waits && !here { ui.Style { bg: .Some(color_of(p.waiting)), hover_bg: .Some(color_of(p.waiting)), ..base } } else { base })
@@ -21,6 +21,7 @@ priv fn tree_row(look: Look, mut v: ui.View<Msg>, key: str, id: u64, left: f32, 
 
 fn draw_explorer(s: tengen.app.State, u: Ui, look: Look, on_board: bool, height: f32, mut v: ui.View<Msg>) {
     v.row("title", ui.Box { h: .Fixed(TABS), align: .Center, pad: ui.Insets { left: 6.0, right: 6.0 } }) { mut v =>
+        draw_side(u, look, .Lessons, .Lessons, mut v)
         draw_side(u, look, .Problems, .Problems, mut v)
         draw_side(u, look, .Games, .Games, mut v)
         v.spacer("gap", .Fill, .Fixed(1.0))
@@ -29,9 +30,11 @@ fn draw_explorer(s: tengen.app.State, u: Ui, look: Look, on_board: bool, height:
         }
     }
     v.scroll("tree", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { gap: 1.0, pad: ui.Insets { left: 6.0, right: 6.0, bottom: 10.0 } }) { mut v =>
-        if u.side == .Problems {
-            for i in 0..tengen.core.LEVELS.len() { draw_level(s, u, tengen.core.LEVELS[i], i, look, on_board, mut v) }
-        } else { draw_games(s, u, look, on_board, mut v) }
+        match u.side {
+            .Lessons => for i in 0..tengen.core.LEVELS.len() { draw_lessons_of(s, u, tengen.core.LEVELS[i], i, look, mut v) }
+            .Problems => for i in 0..tengen.core.LEVELS.len() { draw_level(s, u, tengen.core.LEVELS[i], i, look, on_board, mut v) }
+            .Games => draw_games(s, u, look, on_board, mut v)
+        }
     } }
     // Below the list and not in it, so that it is there however many games there are.
     if u.side == .Games {
@@ -53,7 +56,7 @@ fn draw_explorer(s: tengen.app.State, u: Ui, look: Look, on_board: bool, height:
 /// The name of one half of the explorer. The one that is shown is strong.
 priv fn draw_side(u: Ui, look: Look, side: Side, name: Text, mut v: ui.View<Msg>) {
     let here = u.side == side
-    let key = if side == .Problems { "problems" } else { "games" }
+    let key = match side { .Lessons => "lessons", .Problems => "problems", .Games => "games" }
     let style = v.style(if here { ui.Style { radius: ROUND } } else { look.live(false, v.scope_id().child(key)) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(CONTROL), align: .Center, style, pad: ui.Insets { left: 7.0, right: 7.0 } }) { mut v => look.line(mut v, look.say(name), if here { .Strong } else { .Soft }) }
     if !here { v.on_click(.Explore { side, open: true }) }

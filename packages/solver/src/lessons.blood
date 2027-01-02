@@ -1,0 +1,294 @@
+/// Checks the pages of a lesson, and writes the trees of its exercises. Nobody has to trust that a move in a file is right:
+/// the tree is what the solver or the reader finds, and the gate finds it again.
+namespace tengen.solver
+
+@derive(Copy, Eq, Show)
+pub enum LessonDoubt {
+    /// The solver cannot say anything about the target of this page.
+    Area { page: u64, why: NoArea }
+    TooLarge { page: u64 }
+    /// What the page says about its target is not so.
+    WrongClaim { page: u64 }
+    /// No move does what the exercise asks for, or nothing has to be done.
+    NoExercise { page: u64 }
+    /// The tree in the file is another one than the one that is found.
+    OtherTree { page: u64 }
+}
+
+pub fn check_lesson(l: tengen.core.Lesson) -> Vec<LessonDoubt> {
+    let out: Vec<LessonDoubt> = []
+    for i in 0..l.pages.len() {
+        let page = l.pages[i].clone()
+        if page.claim is .Some(claim) {
+            let shown = page.at(page.turns.len())
+            let holds: Result<bool, Unsolved> = try holds_up(claim, shown, page.target)
+            match holds {
+                .Ok(so) => if !so { out.push(.WrongClaim { page: i }) }
+                .Err(why) => out.push(doubt_of(i, why))
+            }
+        }
+        if page.aim is .None { continue }
+        match try tree_for(page) {
+            .Ok(tree) => if tree.is_empty() { out.push(.NoExercise { page: i }) } else if !is_same(page.tree(), 0, tree) { out.push(.OtherTree { page: i }) }
+            .Err(why) => out.push(doubt_of(i, why))
+        }
+    }
+    move out
+}
+
+/// Whether what a page says about its target is so, whoever moves first.
+priv fn holds_up(claim: tengen.core.Claim, p: tengen.core.Position, target: tengen.core.Points) -> bool fails { Unsolved } {
+    match claim {
+        .Seki => is_seki(p, target)?
+        .Joined => {
+            // The other side moves first.
+            let first = p.clone()
+            if first.at(target.list()[0]) == .Some(first.turn()) { let _ = try first.play(.Pass) }
+            stays_joined(first, target, CUTS)
+        }
+        .Alive | .Dead => {
+            let v = area_of(p, target)?
+            let wanted: Option<Side> = if claim == .Alive { .Some(.Defender) } else { .Some(.Attacker) }
+            v.winner(0) == wanted && v.winner(1) == wanted
+        }
+    }
+}
+
+/// Whether the target stones of both sides live only because nobody can begin: they share liberties, neither side can take
+/// the other one even by moving first, and whoever fills a shared liberty is taken. Two eyes would make that harmless.
+fn is_seki(p: tengen.core.Position, target: tengen.core.Points) -> bool fails { Unsolved } {
+    let r = Reader.new()
+    let .Some(black) = chains_of(p, tengen.core.Points.of(target.list().filter({ x => p.at(x) == .Some(.Black) })), .Black) else { return false }
+    let .Some(white) = chains_of(p, tengen.core.Points.of(target.list().filter({ x => p.at(x) == .Some(.White) })), .White) else { return false }
+    let shared: Vec<tengen.core.Point> = []
+    for b in black { for x in b.liberties.list() { if white.any({ w => w.liberties.has(x) }) && !shared.contains(x) { shared.push(x) } } }
+    if shared.is_empty() { return false }
+    for color in [tengen.core.Color.Black, tengen.core.Color.White] {
+        let theirs = tengen.core.Points.of(target.list().filter({ x => p.at(x) == .Some(color) }))
+        if theirs.is_empty() { return false }
+        let start = p.as_start()
+        start.turn = color.other()
+        let .Ok(first) = try tengen.core.Position.open(start) else { return false }
+        if r.moves_to_take(first, theirs, color.other(), DEEPEST) != NO { return false }
+        let own = tengen.core.Points.of(target.list().filter({ x => p.at(x) == .Some(color.other()) }))
+        for x in shared {
+            let next = first.clone()
+            let done = try next.play(.Play(x))
+            if done is .Err(_) { continue }
+            if r.moves_to_take(next, own, color, DEEPEST) == NO { return false }
+        }
+    }
+    if r.gave_up { fail Unsolved.TooLarge }
+    true
+}
+
+@derive(Copy)
+pub enum Unsolved { Area(NoArea), TooLarge }
+
+priv fn doubt_of(page: u64, why: Unsolved) -> LessonDoubt { match why { .Area(x) => .Area { page, why: x }, .TooLarge => .TooLarge { page } } }
+
+priv fn area_of(p: tengen.core.Position, target: tengen.core.Points) -> Solved fails { Unsolved } {
+    let (area, stones) = Area.around(p.board(), target) catch { why => fail Unsolved.Area(why) }
+    (move area).solve(stones) catch { TooLarge { .. } => fail Unsolved.TooLarge }
+}
+
+/// A move of a tree: its point, its result if it has one, and what follows.
+pub struct Step { pub point: tengen.core.Point, pub verdict: Option<tengen.core.Verdict>, pub next: Vec<Step> }
+
+/// The tree of an exercise. Empty when there is nothing to solve.
+pub fn tree_for(page: tengen.core.LessonPage) -> Vec<Step> fails { Unsolved } { tree_within(page, MOST_READ)? }
+
+/// The same with a limit on the positions that may be read. A move that could not be read to the end is not a mistake, so
+/// there is no tree then.
+fn tree_within(page: tengen.core.LessonPage, most: u64) -> Vec<Step> fails { Unsolved } {
+    let .Some(aim) = page.aim else { return [] }
+    let p = page.start.clone()
+    let me = p.turn()
+    if aim is .Live | .Kill {
+        let v = area_of(p, page.target)?
+        let .Some(found) = v.problem(if aim == .Kill { .Attacker } else { .Defender }) else { return [] }
+        return steps_of(v, found.tree)
+    }
+    let r = Reader { most, ..Reader.new() }
+    let quiet = p.clone()
+    let _ = try quiet.play(.Pass)
+    let tree: Vec<Step> = match aim {
+        .Capture => r.hunt(p, page.target, me, page.within ?? DEEPEST)
+        .Save => if r.moves_to_take(quiet, page.target, me.other(), DEEPEST) == NO { [] } else { r.rescue(p, page.target, me) }
+        .Connect => if stays_joined(quiet, page.target, CUTS) { [] } else { join(p, page.target, true) }
+        _ => if !stays_joined(quiet, page.target, CUTS) { [] } else { join(p, page.target, false) }
+    }
+    if r.gave_up { fail Unsolved.TooLarge }
+    if tree.any({ x => is_solved(x) }) { tree } else { [] }
+}
+
+priv fn is_solved(x: Step) -> bool { x.verdict == .Some(.Solved) || x.next.any({ y => is_solved(y) }) }
+
+priv fn steps_of(v: Solved, nodes: Vec<Node>) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for n in nodes { out.push(Step { point: v.area.points[n.point], verdict: n.verdict, next: steps_of(v, n.next) }) }
+    move out
+}
+
+/// How many moves a fight about a connection is followed.
+priv const CUTS: u64 = 3
+/// How far is looked when the exercise itself ends with the move of the user.
+priv const SHOWN: u64 = 3
+/// An exercise with more moves ends after the first right one.
+priv const PLAYED_OUT: u32 = 11
+
+/// Every move next to the target: those that take it are played until it is gone, the others up to the answer that saves it.
+priv fn Reader.hunt(mut r: Reader, p: tengen.core.Position, target: tengen.core.Points, me: tengen.core.Color, depth: u64) -> Vec<Step> {
+    let out: Vec<Step> = []
+    let .Some(chains) = chains_of(p, target, me.other()) else { return move out }
+    for at in around_liberties(p, chains) {
+        let next = p.clone()
+        let done = try next.play(.Play(at))
+        if done is .Err(_) { continue }
+        let n = r.moves_to_take(next, target, me, depth - 1)
+        if n == NO {
+            let answer = r.best_escape(next, target, me, depth - 1)
+            out.push(if answer is .Some(x) { Step { point: at, verdict: .None, next: [Step { point: x, verdict: .Some(.Failed), next: [] }] } } else { Step { point: at, verdict: .Some(.Failed), next: [] } })
+            continue
+        }
+        let answer: Option<tengen.core.Point> = if n == 0 || n > PLAYED_OUT { .None } else { r.longest(next, target, me, n.to_u64()) }
+        if answer is .Some(x) {
+            let _ = try next.play(.Play(x))
+            out.push(Step { point: at, verdict: .None, next: [Step { point: x, verdict: .None, next: r.hunt(next, target, me, depth - 2) }] })
+        } else { out.push(Step { point: at, verdict: .Some(.Solved), next: [] }) }
+    }
+    move out
+}
+
+/// The answer with which the stones get away with the most liberties. Nothing when none is needed.
+priv fn Reader.best_escape(mut r: Reader, p: tengen.core.Position, target: tengen.core.Points, attacker: tengen.core.Color, depth: u64) -> Option<tengen.core.Point> {
+    // The exercise has no move left, and still the answer shows how the stones get away.
+    if depth == 0 { return r.best_escape(p, target, attacker, SHOWN) }
+    let best: Option<tengen.core.Point> = .None
+    let most = 0u64
+    let .Some(chains) = chains_of(p, target, attacker.other()) else { return .None }
+    for m in escapes(p, chains, attacker) {
+        let .Play(at) = m else { continue }
+        let next = p.clone()
+        let done = try next.play(m)
+        if done is .Err(_) { continue }
+        if r.moves_to_take(next, target, attacker, depth - 1) != NO { continue }
+        let .Some(after) = chains_of(next, target, attacker.other()) else { continue }
+        let free = 99u64
+        for g in after { free = std.num.min<u64>(free, g.liberties.len()) }
+        if best is .None || free > most {
+            best = .Some(at)
+            most = free
+        }
+    }
+    best
+}
+
+/// The answer after which it takes longest. Nothing when doing nothing holds out longer.
+priv fn Reader.longest(mut r: Reader, p: tengen.core.Position, target: tengen.core.Points, attacker: tengen.core.Color, n: u64) -> Option<tengen.core.Point> {
+    let best: Option<tengen.core.Point> = .None
+    let most = 0u32
+    let .Some(chains) = chains_of(p, target, attacker.other()) else { return .None }
+    for m in escapes(p, chains, attacker) {
+        let next = p.clone()
+        let done = try next.play(m)
+        if done is .Err(_) { continue }
+        let k = r.moves_to_take(next, target, attacker, n)
+        if k == NO { continue }
+        match m {
+            .Play(at) => if best is .None || k > most {
+                best = .Some(at)
+                most = k
+            }
+            .Pass => if k > most { return .None }
+        }
+    }
+    best
+}
+
+/// Every move that could help, and for the others how the stones are taken.
+priv fn Reader.rescue(mut r: Reader, p: tengen.core.Position, target: tengen.core.Points, me: tengen.core.Color) -> Vec<Step> {
+    let out: Vec<Step> = []
+    let .Some(chains) = chains_of(p, target, me) else { return move out }
+    for m in escapes(p, chains, me.other()) {
+        let .Play(at) = m else { continue }
+        let next = p.clone()
+        let done = try next.play(m)
+        if done is .Err(_) { continue }
+        if r.moves_to_take(next, target, me.other(), DEEPEST) == NO {
+            out.push(Step { point: at, verdict: .Some(.Solved), next: [] })
+            continue
+        }
+        let quickest: Option<tengen.core.Point> = .None
+        let least = NO
+        let .Some(now) = chains_of(next, target, me) else { continue }
+        for x in around_liberties(next, now) {
+            let then = next.clone()
+            let hit = try then.play(.Play(x))
+            if hit is .Err(_) { continue }
+            let n = r.moves_to_take(then, target, me.other(), DEEPEST)
+            if n < least {
+                least = n
+                quickest = .Some(x)
+            }
+        }
+        if quickest is .Some(x) { out.push(Step { point: at, verdict: .None, next: [Step { point: x, verdict: .Some(.Failed), next: [] }] }) }
+    }
+    move out
+}
+
+/// Every move near the target, which shall be one chain or no more one.
+priv fn join(p: tengen.core.Position, target: tengen.core.Points, wanted: bool) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for at in near(p, target) {
+        let next = p.clone()
+        let done = try next.play(.Play(at))
+        if done is .Err(_) { continue }
+        if stays_joined(next, target, CUTS) == wanted {
+            out.push(Step { point: at, verdict: .Some(.Solved), next: [] })
+            continue
+        }
+        for x in near(next, target) {
+            let then = next.clone()
+            let hit = try then.play(.Play(x))
+            if hit is .Err(_) { continue }
+            if stays_joined(then, target, CUTS - 1) == wanted { continue }
+            out.push(Step { point: at, verdict: .None, next: [Step { point: x, verdict: .Some(.Failed), next: [] }] })
+            break
+        }
+    }
+    move out
+}
+
+/// Whether a tree in a file has the same moves with the same results, in any order.
+priv fn is_same(tree: Vec<tengen.core.Branching>, node: u64, steps: Vec<Step>) -> bool {
+    if tree[node].children.len() != steps.len() { return false }
+    for c in tree[node].children {
+        let .Some(t) = tree[c].turn else { return false }
+        let found = false
+        for x in steps {
+            if t.play == .Play(x.point) { found = tree[c].verdict == x.verdict && is_same(tree, c, x.next) }
+        }
+        if !found { return false }
+    }
+    true
+}
+
+/// The file of a lesson with the trees of its exercises as they are found.
+pub fn with_trees(sgf: tengen.core.Sgf, pages: Vec<(u64, tengen.core.Color, Vec<Step>)>) -> tengen.core.Sgf {
+    let out = sgf.clone()
+    for (node, color, steps) in pages {
+        out.cut_below(node)
+        put_steps(mut out, node, color, steps)
+    }
+    move out
+}
+
+priv fn put_steps(mut s: tengen.core.Sgf, node: u64, color: tengen.core.Color, steps: Vec<Step>) {
+    for x in steps {
+        let n = s.add(node)
+        s.put(n, color.sgf(), [x.point.sgf()])
+        if x.verdict is .Some(v) { s.put(n, "TGRE", [if v == .Solved { "solved" } else { "failed" }]) }
+        put_steps(mut s, n, color.other(), x.next)
+    }
+}

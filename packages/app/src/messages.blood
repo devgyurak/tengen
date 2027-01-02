@@ -23,6 +23,16 @@ pub enum Action {
     /// After a failure: the user wants to see how the problem is solved.
     ShowSolution
 
+    OpenLesson { id: str }
+    /// A page of the lesson that is open, counted from 0.
+    TurnPage { page: u64 }
+    /// How many of the moves that a page shows are on its board.
+    ShowPageMoves { shown: u64 }
+    /// A move in the exercise of a page.
+    LessonMove(tengen.core.Point)
+    /// Begins a page again.
+    PageAgain
+
     NewGame { me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi }
     /// The app draws the colour of the user.
     NewGameByLot { rules: tengen.core.Rules, komi: tengen.core.Komi }
@@ -105,6 +115,7 @@ pub enum Screen {
     Welcome
     Home
     Problems
+    Lesson
     NewGame
     Board
     Records
@@ -193,6 +204,8 @@ pub enum Request {
     SaveResult(Tried)
     SaveSettings(Settings)
     SaveHelp(Help)
+    /// The lessons that the user has gone through.
+    SaveLearned(Vec<str>)
     /// A key belongs to the service it was entered for, named by its origin. No other service gets it.
     SaveKey { origin: str, key: str }
     RemoveKey { origin: str }
@@ -212,6 +225,9 @@ pub struct Stored {
     pub problems: Vec<tengen.core.Problem>
     /// Files that are no valid problem. They are not shown to the user, but to whoever looks at the log.
     pub broken_problems: u64 = 0
+    pub lessons: Vec<tengen.core.Lesson> = []
+    /// The lessons that the user has gone through, by their identifiers.
+    pub learned: Vec<str> = []
     pub results: Vec<Tried>
     pub games: Vec<GameEntry>
     /// Nothing on the first start.

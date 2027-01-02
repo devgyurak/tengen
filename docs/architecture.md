@@ -15,7 +15,7 @@ One workspace member per row. A folder appears with its first file.
 | `packages/store/` | `tengen.store` | adapter | `Clock`, `Env`, `Fs`, `Random`, `Stdio` | `sql`, `sql.sqlite`, `ui.desktop` | Games and solving history in SQLite, problem files, API keys in the keychain, file dialogs |
 | `packages/gui/` | `tengen.gui` | adapter | `Clock`, `Env`, `Fs`, `Process`, `Scheduler`, `Stdio` | `ui`, `ui.app`, `ui.tokens` | Window, board, chat |
 | `packages/tengen/` | `tengen` | bin | `Clock`, `Env`, `Fs`, `Process`, `Random`, `Scheduler`, `Stdio` | `sql`, `sql.sqlite`, `ui`, `ui.app`, `ui.desktop` | `main`: provides the adapters to the use cases |
-| `packages/solver/` | `tengen.solver` | tool | `Env`, `Fs`, `Stdio` | - | Solves life-and-death problems completely, to check the files in `content/` and to find new ones. Not in the app |
+| `packages/solver/` | `tengen.solver` | tool | `Env`, `Fs`, `Stdio` | - | Solves life-and-death problems completely and reads out captures, to check the files in `content/` and to find new ones. Not in the app |
 
 Problem data is in `content/`, not in a package.
 
@@ -62,6 +62,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `line` | `MainLine` and `Branch` are two types, so code for explanations cannot change a game. `PositionId` names a position in a request and its answer |
 | `record` | A game: an SGF with rules, komi, moves, result and bookmarks. Rules that it does not name are for the user to choose |
 | `problem` | A problem, its reviewed tree, and attempts at it. A move outside the tree gets no verdict |
+| `lesson` | A lesson and its pages: words, a board, moves to look at, or an exercise (`Drill`) |
 
 ## The use cases
 
@@ -75,6 +76,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `update` | The use cases |
 | `study` | A question with its evidence, and the check of an explanation |
 | `history` | Results of problems: what is due again, which problem comes next, and the number that shows learning |
+| `lessons` | A lesson that is open, and the recommended way through a level (`course`) |
 | `view` | What KataGo can show about a game without being asked: recommended moves, areas and the lead after each move. Nothing of it is there in a problem |
 
 - **What KataGo calculates is derived, not commanded.** After every change `reconcile` lists what the state needs: the next move of the game, an estimate of dead stones, an answer in the branch, evidence for a question. Requests that are no longer needed are stopped, missing ones are sent. An answer counts only while its request is waiting, so late and double ones fall away in one place.
@@ -132,7 +134,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 - Games, results and settings are in one SQLite file. Each game is saved after every move, as SGF with a few columns for the list. The last position, for the picture in the list, is not stored: while the list is shown, `app` asks for `READ_AT_ONCE` games in each round (`ReadBoards`).
 - The schema is a list of migrations. A new version is added at the end and tested with a database of the version before. A file of a newer app is refused, not changed; the app then runs without saving and says so.
 - API keys are in the keychain of macOS only, one for each origin of a service. A key is read for a request to the LLM and never kept in the state. Reading can make the system ask the user, so which origins have a key is written in the settings, by name only (`Settings.keys`).
-- Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log. The gate solves every problem again ([problems](problems.md)), so a release cannot contain one.
+- Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log. The gate solves every problem again ([problems](problems.md)), so a release cannot contain one. Lessons are `content/lessons/*.sgf` and are treated alike.
 - Files of the user are read up to 2 MB, and only when the user picks them in the dialog of the system.
 
 ## The window
@@ -143,11 +145,12 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | --- | --- |
 | `window` | Messages, what only the window knows (typed text, forms, a question like "really resign?", the finder), the areas of the window with their edges, the tabs |
 | `bars` | What is above and below the board: whose turn it is, what can be done, the graph of the lead, and the menus (`menu_rows`) |
-| `sidebar` | The explorer with the problems or the games, the list of moves, and the line at the bottom with the state of KataGo and the coach |
+| `sidebar` | The explorer with the lessons, the problems or the games, the list of moves, and the line at the bottom with the state of KataGo and the coach |
 | `finder` | ⌘K: everything that can be opened or done, found by a few letters (`commands`) |
 | `board` | The board: points to places and back (`Grid`), everything marked on it (`marks`), and the small boards of problems and variations (`draw_diagram`) |
 | `compose`, `flow` | Places to write, and how a text is parted into lines, with the moves in it that can be clicked |
 | `chat` | The chat beside the board: task, hints, result, count, questions with the steps of their answers, and the field for the next one |
+| `lessons` | The page of a lesson, the lessons in the explorer, and the three recommended steps on the home page |
 | `start` | The home page (the next problem and the last game as two boards, `going_on`, what is due, a bar for each level) and the introduction of the first start |
 | `pages` | Problems, new game, and the settings in four parts (`Part`) |
 | `records` | The table of game records: what is listed and in which order (`listed`), and which columns have room (`columns_for`) |

@@ -1,0 +1,239 @@
+/// A lesson about one idea of the game, such as the ladder or the ko: a few pages, each with a position and a few words.
+/// A page shows moves, or it is an exercise: then a tree of moves says what is right, as in a problem.
+///
+/// A lesson is one SGF. The root holds what belongs to all of it, and each variation from the root is a page. Properties of
+/// our own start with TG. In the root:
+///   TGLE identifier, TGVE version, TGSO source, TGPE grounds for use, TGLV level, TGNA the name as `en:...`, `zh:...`,
+///   `ko:...`, `ja:...`, TGRV who reviewed it.
+/// In the first node of a page, beside the stones, the player in turn and letters on points (LB):
+///   TGTX the words, TGAF the words once the exercise is solved, TGNO points where the player in turn may not play after the
+///   moves that are shown, TGCL what is claimed about the stones in TGTA (alive, dead or seki), TGAI what the exercise asks
+///   for, and TGMV within how many moves of both sides. In a node where an exercise ends: TGRE solved or failed.
+namespace tengen.core
+
+/// What an exercise asks for, always about its target stones.
+@derive(Copy, Eq, Show)
+pub enum Aim {
+    /// Take one of them.
+    Capture
+    /// Keep them from being taken.
+    Save
+    /// Make one chain of them, or something that cannot be cut.
+    Connect
+    /// Keep them from that.
+    Cut
+    Live
+    Kill
+}
+
+/// What a page says about its target, whoever moves first. Joined stones cannot be cut apart.
+@derive(Copy, Eq, Show)
+pub enum Claim { Alive, Dead, Seki, Joined }
+
+pub struct LessonPage {
+    pub words: Words
+    pub after: Option<Words>
+    pub start: Position
+    /// Moves that are shown one after the other. An exercise has none.
+    pub turns: Vec<Turn>
+    /// Letters that the words refer to.
+    pub letters: Vec<(Point, str)>
+    pub forbidden: Points
+    pub target: Points
+    pub claim: Option<Claim>
+    pub aim: Option<Aim>
+    /// The moves of both sides that the exercise may take, when it is to be done sooner than it could be.
+    pub within: Option<u64>
+    priv tree: Vec<Branching>
+}
+
+pub struct Lesson {
+    pub id: str
+    pub version: u64
+    pub level: Level
+    pub name: Words
+    pub source: str
+    pub permission: str
+    pub review: Review
+    pub pages: Vec<LessonPage>
+}
+
+pub fn Lesson.read(bytes: Vec<u8>) -> Lesson fails { BadProblem } { read_lesson(bytes, false)? }
+
+/// Reads a file whose exercises have no trees yet, for the program that writes them.
+pub fn Lesson.draft(bytes: Vec<u8>) -> Lesson fails { BadProblem } { read_lesson(bytes, true)? }
+
+priv fn read_lesson(bytes: Vec<u8>, draft: bool) -> Lesson fails { BadProblem } {
+    let sgf = Sgf.read(bytes) catch { e => fail BadProblem.Record(.Sgf(e)) }
+    let .Some(version) = number(required(sgf, "TGVE")?) else { fail BadProblem.Unreadable { name: "TGVE" } }
+    let pages: Vec<LessonPage> = []
+    for node in sgf.children(0) { pages.push(page_of(sgf, node, draft)?) }
+    if pages.is_empty() { fail BadProblem.Missing { name: "page" } }
+    Lesson {
+        id: required(sgf, "TGLE")?
+        version
+        level: level_of(required(sgf, "TGLV")?)?
+        name: words_of(sgf, 0, "TGNA")?
+        source: required(sgf, "TGSO")?
+        permission: required(sgf, "TGPE")?
+        review: review_of(required(sgf, "TGRV")?)?
+        pages: move pages
+    }
+}
+
+priv fn page_of(s: Sgf, node: u64, draft: bool) -> LessonPage fails { BadProblem } {
+    let rules = Rules.Chinese
+    let start = Start { rules, komi: rules.usual_komi() }
+    put_stones(s, node, mut start.board) catch { e => fail BadProblem.Record(e) }
+    let turn = named_turn(s, node) catch { e => fail BadProblem.Record(e) }
+    start.turn = turn ?? .Black
+    let first = Position.open(start) catch { NoLiberty { at } => fail BadProblem.Record(.NoLiberty { at }) }
+    let aim: Option<Aim> = match s.text(node, "TGAI") {
+        .None => .None
+        .Some(name) => .Some(match name {
+            "capture" => Aim.Capture
+            "save" => .Save
+            "connect" => .Connect
+            "cut" => .Cut
+            "live" => .Live
+            "kill" => .Kill
+            _ => fail BadProblem.Unreadable { name: "TGAI" }
+        })
+    }
+    let claim: Option<Claim> = match s.text(node, "TGCL") {
+        .None => .None
+        .Some(name) => .Some(match name {
+            "alive" => Claim.Alive
+            "dead" => .Dead
+            "seki" => .Seki
+            "joined" => .Joined
+            _ => fail BadProblem.Unreadable { name: "TGCL" }
+        })
+    }
+    let within: Option<u64> = .None
+    if s.text(node, "TGMV") is .Some(text) {
+        within = number(text)
+        if within is .None | .Some(0) { fail BadProblem.Unreadable { name: "TGMV" } }
+    }
+    let out = LessonPage {
+        words: words_of(s, node, "TGTX")?
+        after: if s.has(node, "TGAF") { .Some(words_of(s, node, "TGAF")?) } else { .None }
+        start: first
+        turns: []
+        letters: letters_of(s, node)?
+        forbidden: if s.has(node, "TGNO") { points_at(s, node, "TGNO")? } else { Points.none() }
+        target: if s.has(node, "TGTA") { points_at(s, node, "TGTA")? } else { Points.none() }
+        claim
+        aim
+        within
+        tree: [Branching { turn: .None, parent: .None, children: [], verdict: .None }]
+    }
+    if out.target.is_empty() && (aim is .Some(_) || claim is .Some(_)) { fail BadProblem.Missing { name: "TGTA" } }
+    for p in out.target.list() { if out.start.at(p) is .None { fail BadProblem.WrongTarget } }
+    if aim is .Some(_) {
+        if draft { return move out }
+        out.tree = tree_below(s, node)?
+    } else { out.turns = turns_below(s, node)? }
+    out.check()?
+    move out
+}
+
+/// Moves without variations.
+priv fn turns_below(s: Sgf, node: u64) -> Vec<Turn> fails { BadProblem } {
+    let out: Vec<Turn> = []
+    let at = node
+    while true {
+        let next = s.children(at)
+        if next.is_empty() { break }
+        // A page without an exercise shows one line. Which of two is meant would be a guess.
+        if next.len() > 1 { fail BadProblem.OpenAnswer { node: at } }
+        at = next[0]
+        let .Some(t) = move_of(s, at) catch { e => fail BadProblem.Record(e) } else { fail BadProblem.Record(.Unreadable { node: at }) }
+        out.push(t)
+    }
+    move out
+}
+
+/// The part of the file below a node as a tree of its own, with that node as its start.
+priv fn tree_below(s: Sgf, node: u64) -> Vec<Branching> fails { BadProblem } {
+    let out: Vec<Branching> = [Branching { turn: .None, parent: .None, children: [], verdict: .None }]
+    let todo: Vec<(u64, u64)> = [(node, 0)]
+    while !todo.is_empty() {
+        let (from, to) = todo.pop() catch { NotFound => break }
+        for child in s.children(from) {
+            let .Some(turn) = move_of(s, child) catch { e => fail BadProblem.Record(e) } else { fail BadProblem.Record(.Unreadable { node: child }) }
+            let id = out.len()
+            out.push(Branching { turn: .Some(turn), parent: .Some(to), children: [], verdict: verdict_of(s, child)? })
+            out[to].children.push(id)
+            todo.push((child, id))
+        }
+    }
+    move out
+}
+
+priv fn letters_of(s: Sgf, node: u64) -> Vec<(Point, str)> fails { BadProblem } {
+    let out: Vec<(Point, str)> = []
+    for text in s.texts(node, "LB") {
+        let parts = text.split(":")
+        if parts.len() != 2 || parts[1].len == 0 { fail BadProblem.Unreadable { name: "LB" } }
+        let .Some(p) = Point.from_sgf(parts[0]) else { fail BadProblem.Unreadable { name: "LB" } }
+        out.push((p, parts[1].clone()))
+    }
+    move out
+}
+
+priv fn LessonPage.check(p: LessonPage) fails { BadProblem } {
+    let end = p.start.clone()
+    for i in 0..p.turns.len() {
+        if p.turns[i].color != end.turn() { fail BadProblem.IllegalMove { node: i, why: .Occupied } }
+        let _ = end.play(p.turns[i].play) catch { why => fail BadProblem.IllegalMove { node: i, why } }
+    }
+    // What the words call forbidden has to be so by the rules.
+    for at in p.forbidden.list() { if end.check(.Play(at)) is .None { fail BadProblem.Unreadable { name: "TGNO" } } }
+    if p.aim is .None { return }
+    let solved = false
+    for (node, _) in ends_of(p.start, p.tree)? { if p.tree[node].verdict == .Some(.Solved) { solved = true } }
+    if !solved { fail BadProblem.NoSolution }
+}
+
+/// The reviewed moves of an exercise, for whoever checks them. The first node is the start.
+pub fn LessonPage.tree(p: LessonPage) -> Vec<Branching> { p.tree.clone() }
+
+/// Where the board stands after so many of the moves that are shown.
+pub fn LessonPage.at(p: LessonPage, ply: u64) -> Position {
+    let out = p.start.clone()
+    for i in 0..std.num.min<u64>(ply, p.turns.len()) { let _ = try out.play(p.turns[i].play) }
+    move out
+}
+
+/// A try at an exercise.
+pub struct Drill {
+    priv tree: Vec<Branching>
+    priv line: MainLine
+    priv node: u64 = 0
+}
+
+pub fn LessonPage.drill(p: LessonPage) -> Drill { Drill { tree: p.tree.clone(), line: MainLine.open(p.start) } }
+
+pub fn Drill.turns(d: Drill) -> Vec<Turn> { d.line.turns() }
+pub fn Drill.position(d: Drill) -> Position { d.line.last() }
+pub fn Drill.verdict(d: Drill) -> Option<Verdict> { d.tree[d.node].verdict }
+
+/// Plays a move of the user and the answer to it. A move that nobody reviewed is not played and gets no verdict.
+pub fn Drill.play(mut d: Drill, m: Move) -> Step fails { Illegal } {
+    if d.line.last().check(m) is .Some(why) { fail why }
+    if d.verdict() is .Some(_) { return .Outside }
+    let .Some(mine) = child_with(d.tree, d.node, m) else { return .Outside }
+    let _ = d.line.play(m)?
+    d.node = mine
+    let answer: Option<Move> = .None
+    if !d.tree[mine].children.is_empty() {
+        let reply = d.tree[mine].children[0]
+        if d.tree[reply].turn is .Some(t) {
+            let _ = d.line.play(t.play)?
+            d.node = reply
+            answer = .Some(t.play)
+        }
+    }
+    .Reviewed { answer, verdict: d.verdict() }
+}

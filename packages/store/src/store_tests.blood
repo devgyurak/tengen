@@ -252,6 +252,20 @@ test "given two games of which one cannot be read, when their last positions are
     }
 }
 
+test "given two lessons that were gone through, when the app starts again, then they are known" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        save_learned(["ladder", "net"])?
+
+        // When
+        let found = load()?
+
+        // Then
+        assert found.learned == ["ladder", "net"] && found.settings is .None
+    }
+}
+
 test "given a game by rules that the app does not know, when its last position is wanted, then there is none" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         // Given

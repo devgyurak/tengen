@@ -1,0 +1,183 @@
+/// Lessons about one idea each, and the order in which to learn: the ideas of a level, then its problems, then a game.
+/// A lesson has a board of its own and nothing to do with KataGo. What is open on the large board goes on behind it:
+/// KataGo still answers the last move of a game there, as it does behind every other page.
+namespace tengen.app
+
+/// Why the last click in an exercise put no stone on the board.
+@derive(Copy, Eq, Show)
+pub enum Remark {
+    Illegal(tengen.core.Illegal)
+    /// No reviewed move. It is not wrong, so nothing is graded.
+    NotCovered
+}
+
+pub struct Studying {
+    pub lesson: tengen.core.Lesson
+    pub page: u64 = 0
+    /// How many of the moves that the page shows are on the board.
+    pub shown: u64 = 0
+    pub drill: tengen.core.Drill
+    pub remark: Option<Remark> = .None
+    /// Which pages were read or solved.
+    priv done: Vec<bool>
+}
+
+priv fn Studying.begin(l: tengen.core.Lesson) -> Studying {
+    let out = Studying { lesson: l.clone(), drill: l.pages[0].drill(), done: std.Vec.filled(l.pages.len(), false) }
+    out.note()
+    move out
+}
+
+pub fn Studying.now(s: Studying) -> tengen.core.LessonPage { s.lesson.pages[s.page].clone() }
+
+/// The position that is shown.
+pub fn Studying.position(s: Studying) -> tengen.core.Position {
+    if s.lesson.pages[s.page].aim is .Some(_) { s.drill.position() } else { s.lesson.pages[s.page].at(s.shown) }
+}
+
+/// The last move that is on the board.
+pub fn Studying.last(s: Studying) -> Option<tengen.core.Turn> {
+    if s.lesson.pages[s.page].aim is .Some(_) {
+        let turns = s.drill.turns()
+        return if turns.is_empty() { .None } else { .Some(turns[turns.len() - 1]) }
+    }
+    if s.shown == 0 { .None } else { .Some(s.lesson.pages[s.page].turns[s.shown - 1]) }
+}
+
+/// Whether a click may put a stone on the board.
+pub fn Studying.takes_moves(s: Studying) -> bool { s.lesson.pages[s.page].aim is .Some(_) && s.drill.verdict() is .None }
+
+pub fn Studying.is_done(s: Studying, page: u64) -> bool { s.done[page] }
+
+/// A page without an exercise is done when it was seen with all of its moves, one with an exercise when that was solved.
+priv fn Studying.note(mut s: Studying) {
+    let page = s.now()
+    if if page.aim is .None { s.shown == page.turns.len() } else { s.drill.verdict() == .Some(.Solved) } { s.done[s.page] = true }
+}
+
+priv fn Studying.turn_to(mut s: Studying, page: u64) {
+    if page >= s.lesson.pages.len() { return }
+    s.page = page
+    s.again()
+}
+
+priv fn Studying.again(mut s: Studying) {
+    s.shown = 0
+    s.remark = .None
+    s.drill = s.lesson.pages[s.page].drill()
+    s.note()
+}
+
+fn State.open_lesson(mut s: State, id: str) {
+    if s.studying.any({ x => x.lesson.id == id }) {
+        s.screen = .Lesson
+        return
+    }
+    for l in s.lessons {
+        if l.id != id { continue }
+        s.studying = [Studying.begin(l)]
+        s.screen = .Lesson
+        s.learn()
+        return
+    }
+}
+
+fn State.turn_page(mut s: State, page: u64) {
+    if s.studying.is_empty() { return }
+    s.studying[0].turn_to(page)
+    s.learn()
+}
+
+fn State.page_again(mut s: State) { if !s.studying.is_empty() { s.studying[0].again() } }
+
+fn State.show_page_moves(mut s: State, shown: u64) {
+    if s.studying.is_empty() { return }
+    s.studying[0].shown = std.num.min<u64>(shown, s.studying[0].lesson.pages[s.studying[0].page].turns.len())
+    s.studying[0].note()
+    s.learn()
+}
+
+fn State.lesson_move(mut s: State, p: tengen.core.Point) {
+    if s.studying.is_empty() || !s.studying[0].takes_moves() { return }
+    s.studying[0].remark = .None
+    match try s.studying[0].drill.play(.Play(p)) {
+        .Ok(.Outside) => s.studying[0].remark = .Some(.NotCovered)
+        .Ok(_) => {}
+        .Err(why) => s.studying[0].remark = .Some(.Illegal(why))
+    }
+    s.studying[0].note()
+    s.learn()
+}
+
+/// Writes the lesson down once all of its pages are done.
+priv fn State.learn(mut s: State) {
+    if !s.studying[0].done.all({ x => x }) { return }
+    let id = s.studying[0].lesson.id.clone()
+    if s.learned.contains(id) { return }
+    s.learned.push(move id)
+    s.out.push(.SaveLearned(s.learned.clone()))
+}
+
+/// The lesson after the one that is open.
+pub fn State.next_lesson(s: State) -> Option<u64> {
+    if s.studying.is_empty() { return .None }
+    for i in 0..s.lessons.len() { if s.lessons[i].id == s.studying[0].lesson.id && i + 1 < s.lessons.len() { return .Some(i + 1) } }
+    .None
+}
+
+// ---------------------------------------------------------------- what to do next
+
+/// What the app recommends. It locks nothing: everything else can be opened at any time.
+@derive(Copy, Eq, Show)
+pub enum Advice {
+    /// By their place in `State.lessons` and `State.problems`.
+    Lesson(u64)
+    Problem(u64)
+    Game
+}
+
+/// The way through one level, in the order of most textbooks: its ideas, then its problems, and then a whole game.
+@derive(Copy, Eq, Show)
+pub struct Course {
+    pub lessons: u64 = 0
+    pub learned: u64 = 0
+    pub problems: u64 = 0
+    /// Solved without help, also those that no person has reviewed yet: this only says what comes next.
+    pub solved: u64 = 0
+    pub next: Advice = .Game
+    /// The level to go on with when nothing of this one is left.
+    pub then: Option<tengen.core.Level> = .None
+}
+
+pub fn State.course(s: State, level: tengen.core.Level) -> Course {
+    let out = Course {}
+    let lesson: Option<u64> = .None
+    for i in 0..s.lessons.len() {
+        if s.lessons[i].level != level { continue }
+        out.lessons += 1
+        if s.learned.contains(s.lessons[i].id) { out.learned += 1 } else if lesson is .None { lesson = .Some(i) }
+    }
+    for p in s.problems {
+        if p.level != level { continue }
+        out.problems += 1
+        if standing(s.results, p, s.day) == .Solved { out.solved += 1 }
+    }
+    if lesson is .Some(i) {
+        out.next = .Lesson(i)
+        return out
+    }
+    if out.solved < out.problems {
+        // What was failed today comes back another day, so it holds nobody up.
+        for wanted in [Standing.Due, Standing.New] {
+            for i in 0..s.problems.len() {
+                if s.problems[i].level == level && standing(s.results, s.problems[i], s.day) == wanted {
+                    out.next = .Problem(i)
+                    return out
+                }
+            }
+        }
+        return out
+    }
+    for i in 0..tengen.core.LEVELS.len() { if tengen.core.LEVELS[i] == level && i + 1 < tengen.core.LEVELS.len() { out.then = .Some(tengen.core.LEVELS[i + 1]) } }
+    out
+}

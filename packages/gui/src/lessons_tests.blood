@@ -1,0 +1,136 @@
+/// The page of a lesson, and what the home page recommends.
+namespace tengen.gui
+
+fn with_lesson() -> Both fails { tengen.core.BadProblem } {
+    let words = "[en:a][zh:b][ko:c][ja:d]"
+    let head = "TGLE[l1]TGVE[1]TGLV[elementary]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
+    let read = "(;PL[B]AB[ab]AW[aa]TGTX${words}LB[ba:a];B[ba])"
+    let solve = "(;PL[B]AB[ab]AW[aa]TGTX${words}TGTA[aa]TGAI[capture](;B[ba]TGRE[solved])(;B[bb];W[ba]TGRE[failed]))"
+    let s = with_problem()?
+    s.lessons = [tengen.core.Lesson.read(std.bytes.of_str("(;SZ[19]$head$read$solve)"))?]
+    Both { app: move s, window: Ui.new(0) }
+}
+
+fn in_lesson() -> ui.Id { in_body("area").child("page").child("lesson").child("place") }
+
+test "given the exercise of a lesson, when a point of its board is clicked, then the move is played there" {
+    // Given
+    let b = with_lesson()?
+    let _ = b.app.act(.OpenLesson { id: "l1" })
+    let _ = b.app.act(.ShowPageMoves { shown: 1 })
+    let _ = b.app.act(.TurnPage { page: 1 })
+    let scene = shown(b, 1280.0, 820.0)
+    let board = scene.rect_of(in_lesson().index(1).child("diagram")).get()?
+    let crop = crop_of([spot("A19")?, spot("A18")?], board.w, board.h, 11.0).get()?
+    let to = crop.at(1, 0)
+
+    // When
+    scene.input_with(mut b, .Down { x: board.x + to.x, y: board.y + to.y }, paint_both, on_both)
+
+    // Then
+    assert b.app.learned == ["l1"]
+}
+
+test "given a part of the board at each corner, when its points are drawn, then the pointer finds each of them" {
+    // Given
+    let corners = [spot("A19")?, spot("T19")?, spot("A1")?, spot("T1")?, spot("K10")?]
+
+    // When
+    let missed = corners.to_vec().filter { p =>
+        let found = false
+        if crop_of([p], 480.0, 480.0, 11.0) is .Some(c) {
+            let at = c.at(p.col(), p.row())
+            found = c.point_at(at.x, at.y) == .Some(p) && at.x > 0.0 && at.y > 0.0 && at.x < 480.0 && at.y < 480.0
+        }
+        !found
+    }
+
+    // Then
+    assert missed.is_empty()
+}
+
+test "given a lesson on a small window, when it is drawn, then board and words lie beside each other on the page" {
+    // Given
+    let b = with_lesson()?
+    let _ = b.app.act(.OpenLesson { id: "l1" })
+
+    // When
+    let scene = shown(b, 960.0, 640.0)
+
+    // Then
+    let page = scene.rect_of(in_body("area").child("page")).get()?
+    let board = scene.rect_of(in_lesson().index(0).child("diagram")).get()?
+    let words = scene.rect_of(in_lesson().index(0).child("words")).get()?
+    assert board.x >= page.x && board.x + board.w < words.x && words.x + words.w <= page.x + page.w
+}
+
+test "given a lesson that is opened from anywhere, when the explorer is drawn, then it shows the lessons of its level" {
+    // Given
+    let b = with_lesson()?
+    b.window.side = .Games
+
+    // When
+    let _ = b.window.on(b.app, .Act(.OpenLesson { id: "l1" }))
+
+    // Then
+    assert b.window.side == .Lessons && b.window.course == .Elementary && !b.window.course_folded
+}
+
+test "given the lessons of a level in the explorer, when its row is clicked twice, then they unfold and fold" {
+    // Given
+    let b = with_lesson()?
+    b.window.course = .Advanced
+
+    // When
+    let first = b.window.on(b.app, .TurnLessons(.Elementary))
+    let opened = b.window.course == .Elementary && !b.window.course_folded
+    let second = b.window.on(b.app, .TurnLessons(.Elementary))
+
+    // Then
+    assert opened && b.window.course_folded && first is .None && second is .None
+}
+
+test "given the end of the introduction, when the app begins, then the explorer shows the lessons" {
+    // Given
+    let b = with_lesson()?
+
+    // When
+    let _ = b.window.on(b.app, .Begin)
+
+    // Then
+    assert b.window.side == .Lessons
+}
+
+test "given a lesson, when its name is typed in the finder, then it is found" {
+    // Given
+    let b = with_lesson()?
+    b.app.lessons[0].name.english = "Snapback"
+
+    // When
+    let found = commands(b.app, b.window, "snapb")
+
+    // Then
+    assert found.len() == 1 && found[0].msg is .Act(.OpenLesson { .. })
+}
+
+test "given the page of a level of problems, when another level of lessons is unfolded, then the page keeps its level" {
+    // Given
+    let b = with_lesson()?
+    let _ = b.app.act(.Go(.Problems))
+    let before = b.window.level
+
+    // When
+    let _ = b.window.on(b.app, .TurnLessons(.Advanced))
+
+    // Then
+    assert b.window.level == before
+}
+
+test "given a point whose middle lies outside of a diagram, when its edge is clicked, then no point is meant" {
+    // Given
+    let crop = crop_of([spot("K10")?], 480.0, 480.0, 11.0).get()?
+    let d10 = crop.at(3, 9)
+
+    // When / Then
+    assert d10.x < 0.0 && crop.point_at(0.0, d10.y) is .None
+}

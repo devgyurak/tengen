@@ -83,7 +83,10 @@ pub fn load() -> tengen.app.Stored needs { sql.Db } fails { sql.Error } {
         out.results.push(tengen.app.Tried { problem: r.problem.clone(), version: r.version, level, day: r.day, solved: r.solved, helped: r.helped, reviewed: r.reviewed })
     }
     let rows = sql"SELECT name, value FROM settings".query_as<SettingRow>()?
-    for r in rows { if r.name == HELP { out.help = help_of(r.value) } }
+    for r in rows {
+        if r.name == HELP { out.help = help_of(r.value) }
+        if r.name == LEARNED && r.value.len > 0 { for id in r.value.split("\n") { out.learned.push("$id") } }
+    }
     out.settings = settings_of(rows)
     move out
 }
@@ -139,6 +142,14 @@ pub fn save_help(h: tengen.app.Help) needs { sql.Db } fails { sql.Error } {
     let text = "${h.day}"
     for p in h.problems { text.push("\n$p") }
     let _ = sql"INSERT OR REPLACE INTO settings(name, value) VALUES($HELP, $text)".exec()?
+}
+
+/// The same for the lessons that were gone through, with a line for each.
+priv const LEARNED: str = "learned"
+
+pub fn save_learned(ids: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    let text = std.text.join(ids, "\n")
+    let _ = sql"INSERT OR REPLACE INTO settings(name, value) VALUES($LEARNED, $text)".exec()?
 }
 
 priv fn help_of(text: str) -> Option<tengen.app.Help> {

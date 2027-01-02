@@ -10,4 +10,5 @@ paths:
 - Do not copy problems from books, sites or other apps. Without a documented right to distribute it, a problem stays out.
 - A difficulty level follows the criteria in the spec. Each level has problems to live and problems to kill.
 - Leave out what depends on ko, seki or outside stones while only plain results are graded.
+- Lessons (`content/lessons/`): what a page claims about stones goes into `TGCL` or `TGNO`, so that it is checked. Nothing compares the words with it, so read them again yourself. Work out the moves of an exercise with `scripts/problems trees`, never by hand.
 - Any change of position, variations or difficulty raises the version, because old results refer to it.

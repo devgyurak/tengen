@@ -34,6 +34,23 @@ pub enum Text {
     Cancel
     Close
 
+    // Lessons and what to do next
+    Lessons
+    LessonUnreviewed
+    PageSolved
+    PageFailed
+    PageFailedAlone
+    NotCovered
+    PageAgain
+    Learned
+    StartHere
+    NextLesson { name: str }
+    ProblemsOf(tengen.core.Level)
+    CourseTitle(tengen.core.Level)
+    GoOnWith(tengen.core.Level)
+    StartAdvice { level: tengen.core.Level, lessons: u64, problems: u64 }
+    LessonBoard { latest: str }
+
     // Problems
     LevelName(tengen.core.Level)
     LevelGuide(tengen.core.Level)

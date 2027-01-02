@@ -1,0 +1,206 @@
+namespace tengen.app
+
+/// Two lessons of the first level and the problem of `corner`. The first lesson has a page to read and an exercise.
+fn with_lessons() -> State fails { tengen.core.BadProblem } {
+    let words = "[en:a][zh:b][ko:c][ja:d]"
+    let taught: Vec<tengen.core.Lesson> = []
+    for id in ["first", "second"] {
+        let head = "TGLE[$id]TGVE[1]TGLV[introductory]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
+        let read = "(;PL[B]AB[ab]AW[aa]TGTX$words;B[ba])"
+        let solve = "(;PL[B]AB[ab]AW[aa]TGTX${words}TGTA[aa]TGAI[capture](;B[ba]TGRE[solved])(;B[bb];W[ba]TGRE[failed]))"
+        taught.push(tengen.core.Lesson.read(std.bytes.of_str("(;SZ[19]$head$read$solve)"))?)
+    }
+    let s = State.new()
+    let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
+    let _ = s.hear(.Started(Stored { problems: [corner()?], lessons: taught, results: [], games: [], settings: .None, system_language: .None }))
+    s
+}
+
+fn learned_in(requests: Vec<Request>) -> Vec<str> {
+    for r in requests { if r is .SaveLearned(ids) { return ids.clone() } }
+    []
+}
+
+test "given a lesson whose exercise is not solved, when all its pages were seen, then it is not done" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+
+    // When
+    let _ = s.act(.ShowPageMoves { shown: 1 })
+    let _ = s.act(.TurnPage { page: 1 })
+
+    // Then
+    assert s.screen == .Lesson && s.learned.is_empty() && s.studying[0].is_done(0) && !s.studying[0].is_done(1)
+}
+
+test "given a lesson that was read, when its exercise is solved, then it is done and written down" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+    let _ = s.act(.ShowPageMoves { shown: 1 })
+    let _ = s.act(.TurnPage { page: 1 })
+
+    // When
+    let requests = s.act(.LessonMove(at(1, 0)?))
+
+    // Then
+    assert learned_in(requests) == ["first"] && s.learned == ["first"]
+}
+
+test "given a lesson that is done, when its exercise is solved once more, then nothing is written again" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+    let _ = s.act(.ShowPageMoves { shown: 1 })
+    let _ = s.act(.TurnPage { page: 1 })
+    let _ = s.act(.LessonMove(at(1, 0)?))
+    let _ = s.act(.PageAgain)
+
+    // When
+    let requests = s.act(.LessonMove(at(1, 0)?))
+
+    // Then
+    assert requests.is_empty() && s.learned.len() == 1
+}
+
+test "given an exercise, when a move is not reviewed or not legal, then it stays open and says why" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+    let _ = s.act(.TurnPage { page: 1 })
+
+    // When
+    let _ = s.act(.LessonMove(at(10, 10)?))
+    let outside = s.studying[0].remark
+    let _ = s.act(.LessonMove(at(0, 0)?))
+
+    // Then
+    assert outside == .Some(.NotCovered) && s.studying[0].remark == .Some(.Illegal(.Occupied))
+    assert s.studying[0].takes_moves() && s.studying[0].drill.turns().is_empty()
+}
+
+test "given an exercise that failed, when it is begun again, then its board is as at first" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+    let _ = s.act(.TurnPage { page: 1 })
+    let _ = s.act(.LessonMove(at(1, 1)?))
+
+    // When
+    let _ = s.act(.PageAgain)
+
+    // Then
+    assert s.studying[0].takes_moves() && s.studying[0].position().at(at(1, 1)?) is .None
+}
+
+test "given a page that shows one move, when more are wanted, then it stays at the last one" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+
+    // When
+    let _ = s.act(.ShowPageMoves { shown: 9 })
+
+    // Then
+    assert s.studying[0].shown == 1 && s.studying[0].last() is .Some(_)
+}
+
+test "given a lesson left in the middle, when it is opened again, then it is where it was" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+    let _ = s.act(.TurnPage { page: 1 })
+    let _ = s.act(.Go(.Home))
+
+    // When
+    let _ = s.act(.OpenLesson { id: "first" })
+
+    // Then
+    assert s.screen == .Lesson && s.studying[0].page == 1
+}
+
+test "given a game on the board, when a lesson is solved, then the game is as it was" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let place = s.place()
+    let _ = s.act(.OpenLesson { id: "first" })
+    let _ = s.act(.TurnPage { page: 1 })
+
+    // When
+    let _ = s.act(.LessonMove(at(1, 0)?))
+
+    // Then
+    assert s.place() == place && s.playing[0].record.len() == 0
+}
+
+test "given a level of which one lesson is done, when the way is asked for, then the next lesson comes before the problems" {
+    // Given
+    let s = with_lessons()?
+    s.learned = ["first"]
+
+    // When
+    let c = s.course(.Introductory)
+
+    // Then
+    assert c.next == .Lesson(1) && c.learned == 1 && c.lessons == 2 && c.then is .None
+}
+
+test "given a level whose lessons are done, when a problem is left, then that comes next" {
+    // Given
+    let s = with_lessons()?
+
+    // When
+    let c = s.course(.Elementary)
+
+    // Then
+    assert c.next == .Problem(0) && c.problems == 1 && c.then is .None
+}
+
+test "given a level with nothing left, when the way is asked for, then a game comes next and after it the next level" {
+    // Given
+    let s = with_lessons()?
+    s.learned = ["first", "second"]
+
+    // When
+    let c = s.course(.Introductory)
+
+    // Then
+    assert c.next == .Game && c.then == .Some(.Elementary)
+}
+
+test "given a problem that failed today, when nothing else is left, then a game comes next but not the next level" {
+    // Given
+    let s = with_lessons()?
+    s.results = [Tried { problem: "t1", version: 1, level: .Elementary, day: 100, solved: false, helped: false, reviewed: false }]
+
+    // When
+    let c = s.course(.Elementary)
+
+    // Then
+    assert c.next == .Game && c.then is .None
+}
+
+test "given lessons that were written down, when the app starts, then they are done" {
+    // Given
+    let s = State.new()
+
+    // When
+    let _ = s.hear(.Started(Stored { problems: [], learned: ["first"], results: [], games: [], settings: .None, system_language: .None }))
+
+    // Then
+    assert s.learned == ["first"]
+}
+
+test "given a page that shows moves, when it is left before they were seen, then it is not done" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.act(.OpenLesson { id: "first" })
+
+    // When
+    let _ = s.act(.TurnPage { page: 1 })
+
+    // Then
+    assert !s.studying[0].is_done(0)
+}

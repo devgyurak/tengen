@@ -1,0 +1,178 @@
+namespace tengen.solver
+
+/// How many moves it takes to capture the stone at `target`, when its enemy moves first or second.
+priv fn needed(rows: Vec<str>, target: str, first: bool) -> u32 fails { tengen.core.NoLiberty, std.NotFound } {
+    let board = tengen.core.Board.from_drawing(rows)
+    let at = tengen.core.Point.from_name(target).get()?
+    let owner = board.at(at).get()?
+    let start = tengen.core.Start { board, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi(), turn: if first { owner.other() } else { owner } }
+    let p = tengen.core.Position.open(start)?
+    let r = Reader.new()
+    r.moves_to_take(p, tengen.core.Points.of([at]), owner.other(), 23)
+}
+
+priv const EXERCISE: str = "TGLE[l1]TGVE[1]TGLV[introductory]TGNA[en:a][zh:b][ko:c][ja:d]TGSO[made for a test]TGPE[own work]TGRV[machine]"
+priv fn taught(page: str) -> tengen.core.Lesson fails { tengen.core.BadProblem } {
+    tengen.core.Lesson.read(std.bytes.of_str("(;SZ[19]$EXERCISE(;PL[B]TGTX[en:a][zh:b][ko:c][ja:d]$page))"))?
+}
+
+test "given a stone with one liberty, when its enemy moves, then one move takes it" {
+    // Given
+    let rows: Vec<str> = [".X.", "XO.", ".X."]
+
+    // When / Then
+    assert needed(rows, "B18", true)? == 1
+}
+
+test "given a stone that is free on two sides, when it moves first, then it gets away" {
+    // Given
+    let rows: Vec<str> = ["....", ".X..", "..O.", "...."]
+
+    // When / Then
+    assert needed(rows, "C17", false)? == NO
+}
+
+test "given three stones that can take one and then lose all, when their enemy moves, then the snapback takes them" {
+    // Given
+    let rows: Vec<str> = ["X..OO.", "XOOXO.", "XXXXO."]
+
+    // When / Then
+    assert needed(rows, "B18", true)? == 3
+}
+
+test "given a ladder that runs to the edge, when it begins, then it takes the stone" {
+    // Given
+    let rows: Vec<str> = ["......", "......", "......", ".....X", "....OX", "....X."]
+
+    // When / Then
+    assert needed(rows, "E15", true)? != NO
+}
+
+test "given the same ladder with a stone in its way, when it begins, then the stone gets away" {
+    // Given
+    let rows: Vec<str> = ["......", ".O....", "......", ".....X", "....OX", "....X."]
+
+    // When / Then
+    assert needed(rows, "E15", true)? == NO
+}
+
+test "given a stone in a ko, when its enemy moves, then one move takes it" {
+    // Given
+    let rows: Vec<str> = [".XO.", "XO.O", ".XO."]
+
+    // When / Then
+    assert needed(rows, "B18", true)? == 1
+}
+
+test "given a tiger's mouth between two stones, when the other side moves first, then they stay together" {
+    // Given
+    let board = tengen.core.Board.from_drawing([".....", ".OOX.", "..X..", "...X.", "....."])
+    let start = tengen.core.Start { board, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi(), turn: .White }
+    let p = tengen.core.Position.open(start)?
+    let pair = tengen.core.Points.of([tengen.core.Point.from_name("D18").get()?, tengen.core.Point.from_name("C17").get()?])
+
+    // When / Then
+    assert stays_joined(p, pair, 3)
+}
+
+test "given a cutting point that nothing protects, when the other side moves first, then the stones are cut" {
+    // Given
+    let board = tengen.core.Board.from_drawing([".....", ".OOX.", "..X.O", ".....", "....."])
+    let start = tengen.core.Start { board, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi(), turn: .White }
+    let p = tengen.core.Position.open(start)?
+    let pair = tengen.core.Points.of([tengen.core.Point.from_name("D18").get()?, tengen.core.Point.from_name("C17").get()?])
+
+    // When / Then
+    assert !stays_joined(p, pair, 3)
+}
+
+test "given a page that calls a living group dead, when it is checked, then the claim is refused" {
+    // Given
+    let l = taught("AB[ea][ab][bb][cb][db][eb]AW[fa][fb][ac][bc][cc][dc][ec][fc]TGTA[ea][ab][bb][cb][db][eb]TGCL[dead]")?
+
+    // When / Then
+    assert check_lesson(l) == [.WrongClaim { page: 0 }]
+}
+
+test "given the same page with the truth, when it is checked, then nothing is wrong" {
+    // Given
+    let l = taught("AB[ea][ab][bb][cb][db][eb]AW[fa][fb][ac][bc][cc][dc][ec][fc]TGTA[ea][ab][bb][cb][db][eb]TGCL[alive]")?
+
+    // When / Then
+    assert check_lesson(l).is_empty()
+}
+
+test "given two groups that can take each other, when they are called a seki, then the claim is refused" {
+    // Given
+    let l = taught("AB[ab][bb]AW[aa][ba]TGTA[aa][bb]TGCL[seki]")?
+
+    // When / Then
+    assert check_lesson(l) == [.WrongClaim { page: 0 }]
+}
+
+test "given an exercise whose tree calls a wrong move right, when it is checked, then the tree is refused" {
+    // Given
+    let l = taught("AB[ab]AW[aa]TGTA[aa]TGAI[capture]TGMV[1](;B[bb]TGRE[solved])(;B[ba]TGRE[solved])")?
+
+    // When / Then
+    assert check_lesson(l) == [.OtherTree { page: 0 }]
+}
+
+test "given an exercise that is too large to read, when its tree is asked for, then no move is called a mistake" {
+    // Given
+    let page = taught("AB[ab]AW[aa]TGTA[aa]TGAI[capture](;B[ba]TGRE[solved])(;B[bb];W[ba]TGRE[failed])")?.pages[0].clone()
+
+    // When
+    let tree = try tree_within(page, 1)
+
+    // Then
+    assert tree is .Err(.TooLarge)
+}
+
+test "given two stones far from each other, when a page calls them seki, then the claim is refused" {
+    // Given
+    let l = taught("AB[dp]AW[pd]TGTA[dp][pd]TGCL[seki]")?
+
+    // When
+    let doubts = check_lesson(l)
+
+    // Then
+    assert doubts == [LessonDoubt.WrongClaim { page: 0 }]
+}
+
+test "given two living groups side by side, when a page calls them seki, then the claim is refused" {
+    // Given
+    // Black has the eyes A19 and C19, White E19 and G19. Nobody has to fear anything.
+    let black = "AB[ba][ab][bb][cb][da][db]"
+    let white = "AW[ea][eb][fb][gb][ha][hb][ga]"
+    let l = taught("${black}${white}TGTA[db][eb]TGCL[seki]")?
+
+    // When
+    let doubts = check_lesson(l)
+
+    // Then
+    assert doubts == [LessonDoubt.WrongClaim { page: 0 }]
+}
+
+test "given a page with a true claim and an exercise with a wrong tree, when it is checked, then the tree is refused" {
+    // Given
+    // The two stones of Black at A17 and B17 belong together.
+    let l = taught("AB[ab][ac][bc]AW[aa]TGTA[ac][bc]TGCL[joined]TGAI[save](;B[ss]TGRE[solved])")?
+
+    // When
+    let doubts = check_lesson(l)
+
+    // Then
+    assert doubts.len() == 1
+}
+
+test "given two stones that can be cut, when a page calls them joined, then the claim is refused" {
+    // Given
+    let l = taught("AB[dd][ee]AW[ed]TGTA[dd][ee]TGCL[joined]")?
+
+    // When
+    let doubts = check_lesson(l)
+
+    // Then
+    assert doubts == [LessonDoubt.WrongClaim { page: 0 }]
+}

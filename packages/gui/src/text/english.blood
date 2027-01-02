@@ -43,6 +43,21 @@ fn english(t: Text) -> str {
         .Begin => "Begin"
         // Navigation
         .Continue => "Continue"
+        .Lessons => "Lessons"
+        .LessonUnreviewed => "A program has checked the moves of this lesson. No person has reviewed it yet."
+        .PageSolved => "That is right."
+        .PageFailed => "This does not work: look at the answer on the board."
+        .PageFailedAlone => "This move does not do it. Try another one."
+        .NotCovered => "This move is not part of the exercise. Look closer to the fight."
+        .PageAgain => "Try again"
+        .Learned => "Done"
+        .StartHere => "Start here"
+        .NextLesson { name } => "Next: $name"
+        .ProblemsOf(x) => "Problems: ${level_en(x)}"
+        .CourseTitle(x) => "Recommended order: ${level_en(x)}"
+        .GoOnWith(x) => "Go on to ${level_en(x)}"
+        .StartAdvice { level, lessons, problems } => "Recommended for ${level_en(level)}: ${if lessons == 1 { "1 lesson" } else { "$lessons lessons" }} first, then ${if problems == 1 { "1 problem" } else { "$problems problems" }}, then a 19×19 game. You can open anything at any time."
+        .LessonBoard { latest } => "Part of a board. Last move: $latest"
         .Problems => "Life and death"
         .Games => "Games"
         .PlayKataGo => "Play KataGo"
@@ -154,8 +169,8 @@ fn english(t: Text) -> str {
         }
         .Disputed => "The marks differed from what KataGo thinks."
         // Below the board
-        .PreviousMove => "Previous"
-        .NextMove => "Next"
+        .PreviousMove => "Previous move"
+        .NextMove => "Next move"
         .More => "More"
         .AidName(a) => aid_en(a)
         .SwitchAid { aid, on } => "${if on { "Show" } else { "Hide" }}: ${aid_en(aid)}"

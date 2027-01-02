@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Builds the app: build/Tengen.app, with KataGo, its network, the problems and all licenses inside.
+"""Builds the app: build/Tengen.app, with KataGo, its network, the problems, the lessons and all licenses inside.
 
-    python3 scripts/release/bundle.py            # preview: may hold problems that no person has reviewed; the app marks them
-    python3 scripts/release/bundle.py --final    # for users: refuses such problems
+    python3 scripts/release/bundle.py            # preview: may hold problems and lessons that no person has reviewed; the app marks them
+    python3 scripts/release/bundle.py --final    # for users: refuses them
 
 The app is signed for this computer only. Other people need a signature with an Apple developer account and a
 notarization, which is for the owner of the account (docs/release.md).
@@ -20,6 +20,7 @@ import icon
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "build/Tengen.app"
 VERSION = "0.1.0"
+KINDS = ("problems", "lessons")
 INFO = {
     "CFBundleIdentifier": "app.tengen",
     "CFBundleName": "Tengen",
@@ -41,7 +42,7 @@ INFO = {
 
 
 def unreviewed(folder):
-    """The problems that no person has reviewed."""
+    """The problems or lessons that no person has reviewed."""
     done = subprocess.run([str(ROOT / "scripts/problems"), "reviewed", *map(str, sorted(folder.glob("*.sgf")))], capture_output=True, text=True, cwd=ROOT)
     if done.returncode not in (0, 1):
         sys.exit(f"scripts/problems reviewed: {done.stdout}{done.stderr}")
@@ -58,11 +59,11 @@ def outside(program):
 
 
 def main():
-    problems = ROOT / "content/problems"
-    if not any(problems.glob("*.sgf")):
-        sys.exit("there are no problems in content/problems/")
-    if "--final" in sys.argv[1:] and (names := unreviewed(problems)):
-        sys.exit(f"{len(names)} problems were reviewed by no person: {', '.join(names)}")
+    for kind in KINDS:
+        if not any((ROOT / "content" / kind).glob("*.sgf")):
+            sys.exit(f"there are no {kind} in content/{kind}/")
+        if "--final" in sys.argv[1:] and (names := unreviewed(ROOT / "content" / kind)):
+            sys.exit(f"{len(names)} {kind} were reviewed by no person: {', '.join(names)}")
     if not fetch_katago.complete():
         sys.exit("build/katago/ is missing or old. Run: python3 scripts/release/fetch_katago.py")
     stage = ROOT / "build/Tengen.new"
@@ -74,9 +75,10 @@ def main():
     if foreign := outside(program):
         sys.exit(f"the program needs libraries that users do not have: {', '.join(foreign)}")
     shutil.copytree(fetch_katago.TARGET, resources / "katago")
-    (resources / "problems").mkdir()
-    for path in problems.glob("*.sgf"):
-        shutil.copy(path, resources / "problems")
+    for kind in KINDS:
+        (resources / kind).mkdir()
+        for path in (ROOT / "content" / kind).glob("*.sgf"):
+            shutil.copy(path, resources / kind)
     icon.write(resources / "tengen.icns")
     (stage / "Contents/Info.plist").write_bytes(plistlib.dumps(INFO))
     for path in [*(resources / "katago/lib").glob("*.dylib"), resources / "katago/katago", stage]:
