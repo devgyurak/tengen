@@ -216,7 +216,7 @@ fn engine_doing(s: tengen.app.State) -> Doing {
     match s.engine {
         .Starting => .Starting
         .Stopped(_) => .Stopped
-        .Ready => if s.is_calculating() { .Working } else { .Idle }
+        .Ready => if s.tuning == .Running { .Measuring } else if s.is_calculating() { .Working } else { .Idle }
     }
 }
 

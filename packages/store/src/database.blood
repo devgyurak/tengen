@@ -124,6 +124,9 @@ pub fn save_settings(s: tengen.app.Settings) needs { sql.Db } fails { sql.Error 
             ("panes", "${s.panes.explorer} ${s.panes.chat} ${if s.panes.folded { "folded" } else { "open" }}"),
             ("by_lot", if s.by_lot { "yes" } else { "no" }),
             ("text_size", text_size_name(s.text_size)),
+            ("katago", s.engine.program.clone()),
+            ("network", s.engine.network.clone()),
+            ("threads", "${s.threads}"),
         ] {
             let _ = tx.exec(sql"INSERT OR REPLACE INTO settings(name, value) VALUES($name, $value)")?
         }
@@ -206,6 +209,18 @@ priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
             }
             "panes" => {
                 out.panes = panes_of(r.value)
+                continue
+            }
+            "katago" => {
+                out.engine.program = r.value.clone()
+                continue
+            }
+            "network" => {
+                out.engine.network = r.value.clone()
+                continue
+            }
+            "threads" => {
+                out.threads = std.num.parse_u64(r.value) catch { std.Malformed => 0, std.Overflow => 0 }
                 continue
             }
             "text_size" => {

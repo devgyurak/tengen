@@ -280,3 +280,18 @@ test "given a game by rules that the app does not know, when its last position i
         assert boards.len() == 1 && boards[0].1 is .None
     }
 }
+
+test "given a KataGo that the user chose and its threads, when the app starts again, then both are known" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        let files = tengen.app.EngineFiles { program: "/opt/my katago", network: "" }
+        save_settings(tengen.app.Settings { engine: files.clone(), threads: 12, ..tengen.app.Settings.first(.None) })?
+
+        // When
+        let found = load()?.settings.get()?
+
+        // Then
+        assert found.engine == files && found.threads == 12
+    }
+}

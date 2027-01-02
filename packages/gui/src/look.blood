@@ -345,7 +345,7 @@ priv const FIELD: f32 = 440.0
 /// What an agent does. Each state has its own shape, so that nobody needs to tell colours apart, and none is a disc or a
 /// ring: those are stones.
 @derive(Copy, Eq, Show)
-pub enum Doing { Off, Starting, Idle, Working, NeedsYou, Done, Stopped }
+pub enum Doing { Off, Starting, Idle, Measuring, Working, NeedsYou, Done, Stopped }
 
 priv const MARK: f32 = 10.0
 
@@ -354,7 +354,7 @@ fn Look.mark(l: Look, mut v: ui.View<Msg>, d: Doing) {
         match d {
             .NeedsYou => v.rect("m", ui.Box.fixed(MARK - 1.0, MARK - 1.0).with_style(v.style(ui.Style { bg: .Some(color_of(l.p.beacon)), radius: 2.0 })))
             // An arc that turns by itself, without another frame of the whole window.
-            .Working | .Starting => v.canvas("m", ui.Size { w: MARK, h: MARK }) { mut c, _ =>
+            .Working | .Measuring | .Starting => v.canvas("m", ui.Size { w: MARK, h: MARK }) { mut c, _ =>
                 c.arc(ui.canvas.Pt { x: MARK / 2.0, y: MARK / 2.0 }, 3.9, 0.0, 4.2, ui.canvas.StrokeStyle { width: 1.6, ink: color_of(l.p.text), drift: .Spin { rad_per_s: 4.0 } })
             }
             .Done => v.canvas_static("m", ui.Size { w: MARK, h: MARK }) { mut c => draw_tick(MARK / 2.0, MARK / 2.0, MARK * 0.42, 1.7, l.p.text, mut c) }

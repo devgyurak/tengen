@@ -225,8 +225,7 @@ fn State.perform(mut s: State, move a: Action) {
         .CancelImport => s.importing = .None
         .SetLanguage(l) => {
             s.settings.language = l
-            // Saved settings mean that the first start is over, so nothing is saved before its end.
-            if !s.first_start { s.out.push(.SaveSettings(s.settings.clone())) }
+            s.save_settings()
         }
         .SetLevel(level) => {
             s.settings.level = level
@@ -255,7 +254,16 @@ fn State.perform(mut s: State, move a: Action) {
             s.stop_trial()
             s.out.push(.RemoveKey { origin: s.settings.service.origin() })
         }
-        .RetryEngine => s.wake_engine()
+        .RetryEngine => {
+            // While another one runs in its place, nothing is started, and it stays the one in use.
+            if s.engine is .Stopped(_) { s.own_engine_failed = false }
+            s.wake_engine()
+        }
+        .UseEngine(files) => s.use_engine(files)
+        .LookForEngines => s.out.push(.FindEngines)
+        .PickEngineFile { network } => s.out.push(.PickEngineFile { network })
+        .Tune => s.start_tuning()
+        .StopTuning => s.refuse_tuning()
         .CloseNotice => s.notice = .None
     }
 }
@@ -283,6 +291,16 @@ fn State.take_in(mut s: State, move e: Event) {
         }
         .EngineReady => s.engine = .Ready
         .EngineStopped(why) => s.engine_stopped(why)
+        .EnginesFound(found) => s.found = found.clone()
+        .EngineFilePicked { network, path } => {
+            // The other file is the one that the user chose before, also when that choice did not run: the new file may be what
+            // it lacked. Without a choice it is the one that runs.
+            let files = if s.settings.engine.is_own() { s.engine_setup().files } else { s.settings.engine.clone() }
+            if network { files.network = path.clone() } else { files.program = path.clone() }
+            s.use_engine(files)
+        }
+        .Tuned { threads } => s.tuned(threads)
+        .TuningFailed => s.tuning_failed()
         .Analysed { id, analysis } => s.analysed(id, move analysis)
         .AnalysisFailed { id } => if s.no_longer_waiting(id) is .Some(want) { s.give_up(want, .EngineConfused) }
         .Explained { id, text } => {
@@ -368,22 +386,27 @@ fn State.start_with(mut s: State, move stored: Stored) {
         s.out.push(.SaveSettings(s.settings.clone()))
     } }
     s.has_key = s.settings.has_key()
+    // Before KataGo is started: an app without one takes what is found.
+    s.out.push(.FindEngines)
     s.start_engine()
 }
 
 fn State.start_engine(mut s: State) {
     s.engine = .Starting
-    s.out.push(.StartEngine)
+    s.out.push(.StartEngine(s.engine_setup()))
 }
 
 fn State.engine_stopped(mut s: State, why: EngineTrouble) {
+    // Files of the user that never came up would take as long again each time.
+    let hopeless = s.engine == .Starting && !s.engine_setup().files.is_own()
     s.engine = .Stopped(why)
     // What was asked is asked again from the current position when it runs.
     s.waiting = []
-    if why == .Died && s.engine_tries < ENGINE_TRIES {
+    s.stop_tuning()
+    if why == .Died && !hopeless && s.engine_tries < ENGINE_TRIES {
         s.engine_tries += 1
         s.start_engine()
-    } else {
+    } else if !s.take_other_engine(why) {
         if s.is_watching() { s.research[0].watch = false }
         // That nothing is saved matters more. What KataGo does is at the bottom of the window too.
         if !(s.notice is .Some(.Store(_))) { s.notice = .Some(.Engine(why)) }
@@ -429,6 +452,7 @@ fn State.tick(mut s: State, at_ms: u64, unix: i64, day: i64) {
         }
     }
     s.read_boards()
+    s.tune_when_idle()
 }
 
 // ---------------------------------------------------------------- what KataGo should calculate
@@ -515,6 +539,7 @@ fn State.reconcile(mut s: State) {
         if wanted.contains(w.want) { kept.push(w.clone()) } else { s.out.push(.StopAnalysis { id: w.id }) }
     }
     s.waiting = move kept
+    s.make_way()
     if s.engine != .Ready { return }
     for want in wanted {
         if s.given_up.contains(want) || s.is_waiting_for(want) { continue }

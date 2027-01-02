@@ -23,7 +23,7 @@ priv fn whole_game(rules: tengen.core.Rules) -> Played needs { std.sys.Clock, st
     let e = Engine.new("build/katago")
     defer e.close()
     let _ = s.hear(.Started(tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }))
-    let _ = e.start(0)
+    let _ = e.start(own(), 0)
     for event in wait_until(mut e, 120_000, 1) { carry_out(mut e, s.hear(event.clone()), 1) }
     carry_out(mut e, s.act(.NewGame { me: .Black, rules, komi: rules.usual_komi() }), 1)
     let asked: u64 = 0
@@ -103,7 +103,7 @@ priv fn answers_far_away(p: tengen.core.Problem) -> (u64, u64) needs { std.sys.C
     let e = Engine.new("build/katago")
     defer e.close()
     let _ = s.hear(.Started(tengen.app.Stored { problems: [p.clone()], results: [], games: [], settings: .None, system_language: .None }))
-    let _ = e.start(0)
+    let _ = e.start(own(), 0)
     for event in wait_until(mut e, 120_000, 1) { carry_out(mut e, s.hear(event.clone()), 1) }
     let _ = s.act(.OpenProblem { id: "t1" })
     let (inside, passes) = (0u64, 0u64)
@@ -140,7 +140,7 @@ priv fn alone_to_the_end() -> tengen.app.State needs { std.sys.Clock, std.sys.Fs
     let e = Engine.new("build/katago")
     defer e.close()
     let _ = s.hear(.Started(tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }))
-    let _ = e.start(0)
+    let _ = e.start(own(), 0)
     for event in wait_until(mut e, 120_000, 1) { carry_out(mut e, s.hear(event.clone()), 1) }
     carry_out(mut e, s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() }), 1)
     if tengen.core.Point.from_name("Q16") is .Some(p) { carry_out(mut e, s.act(.Click(p)), 1) }
@@ -166,5 +166,34 @@ test "given the real KataGo, when it plays on alone, then it ends with two passe
         // Then
         assert !s.is_watching() && s.notice is .None && s.position().passes() == 2
         assert s.research[0].branch.len() > 100 && s.playing[0].record.len() == moves_of_the_game
+    }
+}
+
+/// The threads that were recommended, after at most two minutes of real time. Zero when nothing was.
+priv fn measured_threads(mut t: Tuner) -> u64 needs { std.sys.Clock, std.sys.Process } {
+    for _ in 0..2400u64 {
+        for event in t.poll(1) { return if event is .Tuned { threads } { threads } else { 0 } }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    0
+}
+
+@tag("live_katago")
+test "given the real KataGo, when it is measured, then it recommends a number of threads and starts with it" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let t = Tuner.new()
+        defer t.close()
+        let e = Engine.new("build/katago")
+        defer e.close()
+        let _ = t.start("build/katago", own(), 0)
+
+        // When
+        let threads = measured_threads(mut t)
+        let _ = e.start(tengen.app.EngineSetup { files: tengen.app.EngineFiles {}, threads }, 0)
+        let ready = wait_until(mut e, 120_000, 1)
+
+        // Then
+        assert threads >= 1 && ready[0] is .EngineReady
     }
 }

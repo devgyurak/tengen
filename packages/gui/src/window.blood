@@ -975,6 +975,7 @@ fn notice_text(n: tengen.app.Notice) -> Text {
         .Illegal(why) => .Refused(why)
         .Engine(.Missing) => .EngineState(.Stopped(.Missing))
         .Engine(.Died) => .EngineDied
+        .OwnEngineFailed => .OwnEngineFailed
         .EngineSlow => .EngineSlow
         .EngineConfused => .EngineConfused
         .BadRecord(why) => .RecordRefused(why)

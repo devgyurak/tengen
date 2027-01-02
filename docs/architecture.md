@@ -76,6 +76,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `update` | The use cases |
 | `study` | A question with its evidence, and the check of an explanation |
 | `history` | Results of problems: what is due again, which problem comes next, and the number that shows learning |
+| `katago` | Which KataGo runs, what happens when it does not, and when it is measured |
 | `lessons` | A lesson that is open, and the recommended way through a level (`course`) |
 | `view` | What KataGo can show about a game without being asked: recommended moves, areas and the lead after each move. Nothing of it is there in a problem |
 
@@ -93,11 +94,14 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 `packages/engine/` runs KataGo as a child process and translates between its JSON lines and the requests and events of `app`. The main loop calls `Engine.poll` again and again; no call waits.
 
-- All settings are arguments (`OPTIONS` in `engine.blood`), with `/dev/null` as the configuration file. KataGo writes no file.
+- Which files are started is the decision of `app` (`State.engine_setup`): those of the user, or those of the app where a path is empty.
+- All settings are arguments (`options_for` in `engine.blood`), with `/dev/null` as the configuration file. KataGo writes no file.
 - Every query asks for the lead, the chance to win, the ownership where it is needed, and the policy: how likely the network finds each move before any search. The policy names every point, so the move of a question has a share also when the search never tried it. In a problem none of these numbers is shown or sent, because they judge the whole board and not the local goal.
 - **In a problem it stays in the area of the problem** (`Problem.area`): the target and what can be reached from it without crossing the chain around it. Every other point is in `avoidMoves` for both players, for one move when it answers and for three in the variations of a question (`LOCAL_ANSWER`, `LOCAL_LINE`). Not for longer: with the board closed to the end, the search takes the territory outside for finished, and the fight hardly changes its result. A variation ends before the first move elsewhere, or with the first pass (`State.local_part`).
 - It counts as started when it answers `query_version`, which it does after loading the network. That took 12 to 41 seconds.
 - It counts as dead when it ends, when it has not started after three minutes, or when it does not confirm one of the stopped questions within 20 seconds. Then it is ended and `EngineStopped` goes to `app`, which decides about a new start. How long an answer may take is the business of `app`.
+- **The measuring is another process** (`tune`): `katago benchmark` with the same files. `app` starts it when KataGo is idle, no board is in front, also not that of a lesson, and no game is waiting to go on (`tune_when_idle`), and stops it before the next question. It took 10 seconds on the first computer and writes no file.
+- **The search for other files** (`find`) looks for names in known folders and starts nothing. Networks that imitate people by rank are left out.
 - It ends with the app. If the app is killed, its input closes, and KataGo ends by itself.
 - Tests with the tag `live_katago` play a whole game by each rule set with the use cases and the real KataGo, and compare the count with KataGo's estimate. Another one plays far away from a problem again and again and sees that KataGo does not follow.
 

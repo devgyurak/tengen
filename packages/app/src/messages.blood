@@ -106,6 +106,11 @@ pub enum Action {
     SetService { address: str, model: str, key: str, try_it: bool }
     RemoveKey
     RetryEngine
+    UseEngine(EngineFiles)
+    LookForEngines
+    PickEngineFile { network: bool }
+    Tune
+    StopTuning
     CloseNotice
 }
 
@@ -122,6 +127,10 @@ pub enum Screen {
     Settings
 }
 
+/// What the computer has of KataGo beside the app, by paths.
+@derive(Eq, Show)
+pub struct FoundEngines { pub programs: Vec<str> = [], pub networks: Vec<str> = [] }
+
 /// What the adapters report.
 pub enum Event {
     /// Time goes on: milliseconds of a clock that never jumps, seconds since 1970, and the day where the user is, as a
@@ -133,6 +142,10 @@ pub enum Event {
     EngineReady
     /// It is not running. It is started again a few times, and then only when the user asks.
     EngineStopped(EngineTrouble)
+    EnginesFound(FoundEngines)
+    EngineFilePicked { network: bool, path: str }
+    Tuned { threads: u64 }
+    TuningFailed
     Analysed { id: u64, analysis: Analysis }
     AnalysisFailed { id: u64 }
 
@@ -187,7 +200,14 @@ pub enum StoreTrouble { Read, Write, Key }
 
 /// What the adapters shall do.
 pub enum Request {
-    StartEngine
+    /// Starts KataGo, or this one in place of the one that runs.
+    StartEngine(EngineSetup)
+    /// Looks for programs and networks of KataGo on this computer.
+    FindEngines
+    /// Lets the user pick the program or the network.
+    PickEngineFile { network: bool }
+    Tune(EngineSetup)
+    StopTuning
     Analyse(Query)
     StopAnalysis { id: u64 }
 
@@ -322,6 +342,10 @@ pub struct Settings {
     pub by_lot: bool = false
     pub panes: Panes = Panes {}
     pub text_size: TextSize = .Usual
+    /// The KataGo that the user has chosen.
+    pub engine: EngineFiles = EngineFiles {}
+    /// How many threads were fastest with it on this computer. Zero before that was measured.
+    pub threads: u64 = 0
 }
 
 /// How wide the user made the explorer and the chat, in points, and whether the chat is folded away. Zero is a width that

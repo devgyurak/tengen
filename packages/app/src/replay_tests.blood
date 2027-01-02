@@ -225,7 +225,7 @@ test "given an engine that does not run, when KataGo is to play on, then it is s
     let _ = s.hear(.EngineStopped(.Missing))
 
     // Then
-    assert requests.any({ r => r is .StartEngine }) && s.notice == .Some(.Engine(.Missing))
+    assert requests.any({ r => r is .StartEngine(_) }) && s.notice == .Some(.Engine(.Missing))
 }
 
 /// KataGo answers with these moves, one after the other, as long as it is asked.

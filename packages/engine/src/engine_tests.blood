@@ -1,7 +1,10 @@
 namespace tengen.engine
 
+/// The KataGo of the folder.
+fn own() -> tengen.app.EngineSetup { tengen.app.EngineSetup { files: tengen.app.EngineFiles {} } }
+
 /// A folder with a program in place of KataGo: a script that gets its lines on standard input.
-priv fn in_place_of_katago(folder: str, script: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+fn in_place_of_katago(folder: str, script: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
     std.sys.Fs.write("$folder/network.bin.gz", [])?
     std.sys.Fs.write("$folder/katago", std.bytes.of_str("#!/bin/sh\n$script\n"))?
     let chmod = std.sys.command("/bin/chmod")
@@ -37,7 +40,7 @@ test "given no KataGo in the folder, when it is started, then it is missing" {
         defer e.close()
 
         // When
-        let events = e.start(0)
+        let events = e.start(own(), 0)
 
         // Then
         assert events.len() == 1 && events[0] is .EngineStopped(.Missing)
@@ -54,7 +57,7 @@ test "given a program that ends at once, when it is started, then it has died" {
         defer e.close()
 
         // When
-        let _ = e.start(0)
+        let _ = e.start(own(), 0)
         let events = wait_for(mut e)
 
         // Then
@@ -70,7 +73,7 @@ test "given a program that says nothing, when the time to start is over, then it
         in_place_of_katago(folder.path(), "exec sleep 60")?
         let e = Engine.new(folder.path())
         defer e.close()
-        let _ = e.start(0)
+        let _ = e.start(own(), 0)
 
         // When
         let before = e.poll(START_LIMIT_MS - 1)
@@ -89,7 +92,7 @@ test "given a program that stops answering, when a question is stopped and not c
         in_place_of_katago(folder.path(), "$SAYS_HELLO; exec sleep 60")?
         let e = Engine.new(folder.path())
         defer e.close()
-        let _ = e.start(0)
+        let _ = e.start(own(), 0)
         let ready = wait_for(mut e)
         e.ask(question(1))
 
@@ -97,7 +100,7 @@ test "given a program that stops answering, when a question is stopped and not c
         e.stop(1, 1000)
         let before = e.poll(1000 + STOP_LIMIT_MS - 1)
         let after = e.poll(1000 + STOP_LIMIT_MS)
-        let _ = e.start(0)
+        let _ = e.start(own(), 0)
         let again = wait_for(mut e)
 
         // Then
@@ -116,7 +119,7 @@ test "given an answer that arrives in two pieces and a log that is long, when bo
         in_place_of_katago(folder.path(), "$SAYS_HELLO; $log; read x; $answer; exec sleep 60")?
         let e = Engine.new(folder.path())
         defer e.close()
-        let _ = e.start(0)
+        let _ = e.start(own(), 0)
         let _ = wait_for(mut e)
 
         // When
@@ -137,7 +140,7 @@ test "given two questions that are stopped, when only the first is confirmed, th
         in_place_of_katago(folder.path(), "$SAYS_HELLO; read x; $answer; exec sleep 60")?
         let e = Engine.new(folder.path())
         defer e.close()
-        let _ = e.start(0)
+        let _ = e.start(own(), 0)
         let _ = wait_for(mut e)
         e.stop(1, 1000)
         e.stop(2, 1000)

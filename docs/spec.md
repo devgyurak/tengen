@@ -1,6 +1,6 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.11 · 2027-01-02 · draft
+Product spec v0.12 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
@@ -14,6 +14,7 @@ The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what t
 - v0.9: game records are sorted by how the game ended and can be replayed from any move. KataGo can play on from there. The colour of the user can be drawn by lot.
 - v0.10: records are listed with their last position and can be searched and sorted. Explorer and chat have a width of the user's choice, the letters three sizes, and the connection to the LLM service can be tested.
 - v0.11: short [lessons](#lessons) explain the ideas of the game, and the app [recommends where to begin](#where-to-begin).
+- v0.12: KataGo is [measured and can be replaced](#which-katago-and-how-fast) by one that is on the computer already.
 
 Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
@@ -183,6 +184,13 @@ The first set consists of problems to live and to kill in the corner and on the 
 4. Without enough evidence for a concrete explanation such as "false eye", "ladder" or "seki", show only the confirmed refutation.
 5. Every request carries the ID of its position. If the user takes back a move or opens another problem while waiting, the earlier answer cannot change the new board.
 6. Moves played while explaining go into the research branch only. In the main line the user confirms their own moves.
+
+### Which KataGo, and how fast
+
+- KataGo and its network are in the app, so nothing has to be downloaded and the first game needs no network.
+- At the first start, as soon as KataGo has nothing to do, the app measures with KataGo's own benchmark how many threads are fastest on this computer, and keeps the result. Whoever needs KataGo or opens a board comes first: then the measuring stops and is done another time. The user can repeat it in the settings, and when they stop it, it does not begin by itself again until the next start.
+- The app looks for other programs and networks of KataGo in the usual places and lists them in the settings. The user can choose one of them or any other file. One that does not run is replaced by the KataGo in the app, and the app says so.
+- An app without KataGo uses one that it finds, and the next one if that does not run.
 
 ### Offline use and privacy
 

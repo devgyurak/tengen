@@ -86,6 +86,10 @@ The user asked on 2027-01-02 to have the app built to the end and to hear about 
 | Exercises are worked out by the solver, which has a second search for the open board | The solver of closed areas cannot see a ladder or a net. The search finds forced captures only |
 | The step that is recommended has the strongest button of the home page; "Solve" and "New game" are ordinary ones | There is one such button for each screen |
 | Lessons are not in the statistics | They explain. The number that shows learning is about problems solved on a later day |
+| KataGo stays in the app, also now that it is measured at the first start | The user spoke of a download before the measuring on 2027-01-02. With KataGo inside there is nothing to wait for, and rule 1 wants a game without a network. A small app that downloads 98 MB would be possible later |
+| The benchmark runs with 100 visits on 3 positions and for searches of one second | That is how the app searches. The answer came after 10 seconds, and after 24 with the usual numbers of KataGo |
+| KataGo is measured beside the one that plays, which then starts anew with the result | The user can play at once. Starting first and measuring before the first game would keep them waiting |
+| Program and network are chosen apart | Most people have one program and several networks. Either can be combined with the one in the app |
 | The sizes of letters are 1, 1.12 and 1.25 times the usual one. Letters on the board follow the board | With more, names of buttons no longer fit in the smallest window |
 | A question copied from its field has ↵ where its lines end | The window library has no order to copy a text, and its field keeps one line. Pasted back into the question it is lines again |
 | `app` hands over estimates as values, and the window writes them in words | "W+2.7" in a sentence is read by people who know Go programs only. In the prompt the short form stays |

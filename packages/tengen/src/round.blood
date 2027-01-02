@@ -7,6 +7,11 @@ struct App {
     ui: tengen.gui.Ui
     /// The system shall reduce motion, so nothing in the window moves.
     still: bool = false
+    /// Where to look for another KataGo: the folder of the user, and the folders with programs.
+    home: str = ""
+    path: str = ""
+    /// Where the KataGo of the app is.
+    katago: str = ""
     /// What the use cases asked for while the window handled its input.
     requests: Vec<tengen.app.Request> = []
 }
@@ -23,8 +28,9 @@ fn App.hear(mut a: App, move e: tengen.app.Event) { for r in a.state.hear(move e
 
 /// Hears what has arrived, and does what the use cases ask for until they want nothing more. Returns whether there was
 /// anything.
-fn App.round(mut a: App, mut engine: tengen.engine.Engine, mut coach: tengen.coach.Coach, zone: i64) -> bool needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, ui.desktop.CredentialHost, ui.desktop.Host } {
+fn App.round(mut a: App, mut engine: tengen.engine.Engine, mut tuner: tengen.engine.Tuner, mut coach: tengen.coach.Coach, zone: i64) -> bool needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, ui.desktop.CredentialHost, ui.desktop.Host } {
     let events = engine.poll(now_ms())
+    for e in tuner.poll(now_ms()) { events.push(e.clone()) }
     for e in coach.poll() { events.push(e.clone()) }
     let changed = !events.is_empty() || !a.requests.is_empty()
     let (shown, replaying) = (a.state.view(), a.state.replaying is .Some(_))
@@ -34,7 +40,16 @@ fn App.round(mut a: App, mut engine: tengen.engine.Engine, mut coach: tengen.coa
     while !a.requests.is_empty() {
         changed = true
         for r in std.mem.take(mut a.requests) {
-            for e in carry_out(r, a.state.settings.language, mut engine, mut coach) { a.hear(e.clone()) }
+            let events: Vec<tengen.app.Event> = match r {
+                .FindEngines => [.EnginesFound(tengen.engine.find_engines(a.home, a.path))]
+                .Tune(setup) => tuner.start(a.katago, setup, now_ms())
+                .StopTuning => {
+                    tuner.stop()
+                    []
+                }
+                _ => carry_out(r, a.state.settings.language, mut engine, mut coach)
+            }
+            for e in events { a.hear(e.clone()) }
         }
     }
     // A replay goes on by the time alone.
@@ -44,7 +59,7 @@ fn App.round(mut a: App, mut engine: tengen.engine.Engine, mut coach: tengen.coa
 /// Gives a request to the adapter that can do it.
 priv fn carry_out(r: tengen.app.Request, l: tengen.core.Language, mut engine: tengen.engine.Engine, mut coach: tengen.coach.Coach) -> Vec<tengen.app.Event> needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, ui.desktop.CredentialHost, ui.desktop.Host } {
     match r {
-        .StartEngine => engine.start(now_ms())
+        .StartEngine(setup) => engine.start(setup, now_ms())
         .Analyse(q) => {
             engine.ask(q)
             []

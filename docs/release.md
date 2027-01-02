@@ -18,7 +18,7 @@ To change a version, change name and checksum in the script, run it, and run the
 
 ## The app
 
-`python3 scripts/release/bundle.py` builds `build/Tengen.app`: the program, KataGo with its network, the problems, the lessons, the icon and all licenses. It runs on macOS 15 or later on Apple silicon, without developer tools and without a network. The script stops when the program needs a library that other computers do not have.
+`python3 scripts/release/bundle.py` builds `build/Tengen.app`: the program, KataGo with its network, the problems, the lessons, the icon and all licenses. It runs on macOS 15 or later on Apple silicon, without developer tools and without a network. The script stops when the program needs a library that other computers do not have. A KataGo that is on the computer already is not needed, but the user can choose it in the settings.
 
 | Build | Problems |
 | --- | --- |

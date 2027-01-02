@@ -85,7 +85,7 @@ test "given an engine that dies while it thinks, when it runs again, then it is 
     let asked = queries(s.hear(.EngineReady))
 
     // Then
-    assert after.any { r => r is .StartEngine }
+    assert after.any { r => r is .StartEngine(_) }
     assert asked.len() == 1 && asked[0].turns.len() == 1
 }
 
@@ -100,7 +100,7 @@ test "given an engine that dies again and again, when it has been started three 
     let after = s.hear(.EngineStopped(.Died))
 
     // Then
-    assert !after.any { r => r is .StartEngine }
+    assert !after.any { r => r is .StartEngine(_) }
     assert s.notice == .Some(.Engine(.Died))
 }
 
@@ -484,7 +484,7 @@ test "given an engine that misses two answers in a row, when the user tries agai
     let after = s.act(.RetryEngine)
 
     // Then
-    assert after.any { r => r is .StartEngine } && s.engine == .Starting
+    assert after.any { r => r is .StartEngine(_) } && s.engine == .Starting
 }
 
 test "given a game that is being opened, when it is deleted, then it does not appear" {

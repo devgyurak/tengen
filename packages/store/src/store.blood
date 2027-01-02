@@ -31,6 +31,7 @@ pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.
             .Some(.KeyStored { origin: "$origin", there: false })
         }
         .PickFile => .Some(pick())
+        .PickEngineFile { network } => pick_engine_file(network)
         .ExportFile { name, sgf } => .Some(export(name, sgf))
         _ => .None
     }
@@ -62,6 +63,15 @@ priv fn pick() -> tengen.app.Event needs { std.sys.Fs, ui.desktop.Host } {
     if paths.is_empty() { return .FileCancelled }
     let bytes = std.sys.Fs.read_regular_bounded(paths[0], LARGEST_FILE) catch { std.sys.IoError => return .StoreFailed(.Read) }
     .FileOpened { sgf: bytes.into_vec() }
+}
+
+/// A dialog that is closed changes nothing.
+priv fn pick_engine_file(network: bool) -> Option<tengen.app.Event> needs { ui.desktop.Host } {
+    let options = ui.desktop.OpenFileOptions { allowed_extensions: if network { ["gz"] } else { [] } }
+    let .Ok(picked) = try ui.desktop.open_files(options) else { return .Some(.StoreFailed(.Read)) }
+    let .Some(paths) = picked else { return .None }
+    if paths.is_empty() { return .None }
+    .Some(.EngineFilePicked { network, path: paths[0].clone() })
 }
 
 priv fn export(name: str, sgf: Vec<u8>) -> tengen.app.Event needs { std.sys.Fs, ui.desktop.Host } {

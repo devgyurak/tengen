@@ -1,0 +1,359 @@
+namespace tengen.app
+
+/// The app on its home page with nothing to do for KataGo, after so many milliseconds.
+fn idle_for(mut s: State, ms: u64) -> Vec<Request> {
+    let _ = s.hear(.Tick { at_ms: s.at_ms + 1, unix: 0, day: 100 })
+    s.hear(.Tick { at_ms: s.at_ms + ms, unix: 0, day: 100 })
+}
+
+fn is_tuned(requests: Vec<Request>) -> bool { requests.any({ r => r is .Tune(_) }) }
+
+/// What KataGo is started with among these requests.
+fn setups(requests: Vec<Request>) -> Vec<EngineSetup> {
+    let out: Vec<EngineSetup> = []
+    for r in requests { if r is .StartEngine(x) { out.push(x.clone()) } }
+    move out
+}
+
+fn mine() -> EngineFiles { EngineFiles { program: "/opt/katago", network: "/opt/net.bin.gz" } }
+
+test "given the first start, when KataGo has had nothing to do for a while, then it is measured" {
+    // Given
+    let s = running()?
+
+    // When
+    let asked = idle_for(mut s, TUNE_AFTER_MS)
+
+    // Then
+    assert is_tuned(asked) && s.tuning == .Running
+}
+
+test "given a KataGo that was measured before, when it has nothing to do, then it is left alone" {
+    // Given
+    let s = running()?
+    s.settings.threads = 12
+
+    // When
+    let asked = idle_for(mut s, TUNE_AFTER_MS)
+
+    // Then
+    assert !is_tuned(asked) && s.tuning == .Idle
+}
+
+test "given a board in front, when nobody plays for a while, then KataGo is not measured" {
+    // Given
+    let s = game()?
+
+    // When
+    let asked = idle_for(mut s, TUNE_AFTER_MS)
+
+    // Then
+    assert !is_tuned(asked)
+}
+
+/// Where the order to stop the measuring and the first question stand among these requests.
+priv fn order_of(requests: Vec<Request>) -> (Option<u64>, Option<u64>) {
+    let (stop, question): (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 0..requests.len() {
+        if requests[i] is .StopTuning { stop = .Some(i) }
+        if requests[i] is .Analyse(_) && question is .None { question = .Some(i) }
+    }
+    (stop, question)
+}
+
+test "given a KataGo that is being measured, when a game begins in which it moves first, then the measuring ends before the question" {
+    // Given
+    let s = running()?
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+
+    // When
+    let asked = s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+
+    // Then
+    let (stop, question) = order_of(asked)
+    assert stop.get()? < question.get()? && s.tuning == .Idle
+}
+
+test "given measuring, when the user opens a game and thinks about the first move, then a result no longer starts KataGo anew" {
+    // Given
+    let s = running()?
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+    let begun = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+
+    // When
+    let after = s.hear(.Tuned { threads: 12 })
+
+    // Then
+    assert begun.any({ r => r is .StopTuning })
+    assert setups(after).is_empty() && s.engine == .Ready && s.settings.threads == 0
+}
+
+test "given measuring that was stopped for a game, when its result still arrives, then it changes nothing" {
+    // Given
+    let s = running()?
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+    let _ = s.act(.StopTuning)
+
+    // When
+    let after = s.hear(.Tuned { threads: 20 })
+
+    // Then
+    assert s.settings.threads == 0 && setups(after).is_empty()
+}
+
+test "given the result of the measuring, when it arrives, then it is saved and KataGo starts again with it" {
+    // Given
+    let s = running()?
+    let _ = s.act(.Begin { level: .Elementary })
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+
+    // When
+    let after = s.hear(.Tuned { threads: 12 })
+
+    // Then
+    assert setups(after) == [EngineSetup { files: EngineFiles {}, threads: 12 }] && s.engine == .Starting
+    assert after.any({ r => r is .SaveSettings(_) }) && s.settings.threads == 12
+}
+
+test "given measuring that failed, when KataGo is idle again, then it is not tried again by itself" {
+    // Given
+    let s = running()?
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+    let _ = s.hear(.TuningFailed)
+
+    // When
+    let asked = idle_for(mut s, TUNE_AGAIN_MS * 2)
+
+    // Then
+    assert !is_tuned(asked) && s.tuning == .Failed && s.engine == .Ready
+}
+
+test "given a measured KataGo, when the user chooses another one, then that is started, saved and not measured yet" {
+    // Given
+    let s = running()?
+    let _ = s.act(.Begin { level: .Elementary })
+    s.settings.threads = 12
+
+    // When
+    let after = s.act(.UseEngine(mine()))
+
+    // Then
+    assert setups(after) == [EngineSetup { files: mine(), threads: 0 }] && s.settings.engine == mine()
+    assert after.any({ r => r is .SaveSettings(_) })
+}
+
+test "given a move that KataGo thinks about, when another KataGo is chosen, then the new one is asked for it" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+    let _ = s.act(.UseEngine(mine()))
+
+    // When
+    let after = queries(s.hear(.EngineReady))
+
+    // Then
+    assert after.len() == 1 && after[0].turns.len() == 1
+}
+
+test "given a chosen KataGo that is gone, when it is started, then the one in the app takes its place and the choice stays" {
+    // Given
+    let s = running()?
+    let _ = s.act(.UseEngine(mine()))
+
+    // When
+    let after = s.hear(.EngineStopped(.Missing))
+
+    // Then
+    assert setups(after) == [EngineSetup { files: EngineFiles {} }] && s.notice == .Some(.OwnEngineFailed) && s.settings.engine == mine()
+}
+
+test "given a chosen KataGo and one in the app that both do not run, when the second one stops, then it ends there" {
+    // Given
+    let s = running()?
+    s.found = FoundEngines { programs: ["/opt/katago"], networks: ["/opt/net.bin.gz"] }
+    let _ = s.act(.UseEngine(mine()))
+    let _ = s.hear(.EngineStopped(.Missing))
+
+    // When
+    let after = s.hear(.EngineStopped(.Missing))
+
+    // Then
+    assert setups(after).is_empty() && s.engine == .Stopped(.Missing)
+}
+
+test "given an app without KataGo on a computer that has one, when it starts, then that one is used" {
+    // Given
+    let s = State.new()
+    let _ = s.hear(.Started(Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = s.hear(.EnginesFound(FoundEngines { programs: ["/opt/katago"], networks: ["/opt/net.bin.gz"] }))
+
+    // When
+    let after = s.hear(.EngineStopped(.Missing))
+
+    // Then
+    assert setups(after) == [EngineSetup { files: mine() }] && s.settings.engine == mine()
+}
+
+test "given the program of the user, when a network is picked too, then both belong to the choice" {
+    // Given
+    let s = running()?
+    let _ = s.hear(.EngineFilePicked { network: false, path: "/opt/katago" })
+
+    // When
+    let after = s.hear(.EngineFilePicked { network: true, path: "/opt/net.bin.gz" })
+
+    // Then
+    assert setups(after) == [EngineSetup { files: mine() }]
+}
+
+test "given a chosen KataGo that is gone and an app without one, when others were found, then they are tried one after the other" {
+    // Given
+    let s = running()?
+    s.found = FoundEngines { programs: ["/opt/katago", "/usr/a", "/usr/b"], networks: ["/opt/net.bin.gz"] }
+    let _ = s.act(.UseEngine(mine()))
+    let _ = s.hear(.EngineStopped(.Missing))
+
+    // When
+    let first = setups(s.hear(.EngineStopped(.Missing)))
+    let second = setups(s.hear(.EngineStopped(.Missing)))
+    let third = setups(s.hear(.EngineStopped(.Missing)))
+
+    // Then
+    assert first[0].files.program == "/usr/a" && second[0].files.program == "/usr/b" && third.is_empty()
+    assert s.settings.engine == mine() && s.engine == .Stopped(.Missing)
+}
+
+test "given the first start before its end, when KataGo is measured, then nothing is saved until the user begins" {
+    // Given
+    let s = running()?
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+
+    // When
+    let measured = s.hear(.Tuned { threads: 12 })
+    let begun = s.act(.Begin { level: .Elementary })
+
+    // Then
+    assert s.settings.threads == 12 && !measured.any({ r => r is .SaveSettings(_) }) && begun.any({ r => r is .SaveSettings(_) })
+}
+
+/// The chosen KataGo failed and the one in the app runs in its place.
+priv fn replaced() -> State fails { tengen.core.BadProblem } {
+    let s = running()?
+    let _ = s.act(.UseEngine(mine()))
+    let _ = s.hear(.EngineStopped(.Missing))
+    let _ = s.hear(.EngineReady)
+    s
+}
+
+test "given a KataGo that runs in place of the chosen one, when the user asks it to go on, then it stays the one in use" {
+    // Given
+    let s = replaced()?
+
+    // When
+    let _ = s.act(.RetryEngine)
+    let again = setups(s.act(.UseEngine(mine())))
+
+    // Then
+    assert again == [EngineSetup { files: mine() }]
+}
+
+test "given a KataGo that runs in place of the chosen one, when it shall be measured, then no number is kept for the chosen one" {
+    // Given
+    let s = replaced()?
+
+    // When
+    let asked = s.act(.Tune)
+
+    // Then
+    assert !is_tuned(asked) && s.tuning == .Idle
+}
+
+test "given a chosen program that did not run, when only a network is picked, then the program stays chosen" {
+    // Given
+    let s = replaced()?
+
+    // When
+    let after = setups(s.hear(.EngineFilePicked { network: true, path: "/other.bin.gz" }))
+
+    // Then
+    assert after == [EngineSetup { files: EngineFiles { program: "/opt/katago", network: "/other.bin.gz" } }] && s.settings.engine.program == "/opt/katago"
+}
+
+test "given a chosen KataGo that never gets ready, when it stops, then the one in the app starts at once" {
+    // Given
+    let s = running()?
+    let _ = s.act(.UseEngine(mine()))
+
+    // When
+    let after = setups(s.hear(.EngineStopped(.Died)))
+
+    // Then
+    assert after == [EngineSetup { files: EngineFiles {} }]
+}
+
+test "given measuring that the user stopped, when KataGo is idle for long, then it does not begin again by itself" {
+    // Given
+    let s = running()?
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+    let _ = s.act(.StopTuning)
+
+    // When
+    let asked = idle_for(mut s, TUNE_AGAIN_MS * 2)
+
+    // Then
+    assert !is_tuned(asked)
+}
+
+test "given a move that KataGo gave up on, when the user wants it measured, then the measuring goes on" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+    s.given_up = s.wants()
+    s.waiting = []
+    let _ = s.act(.Go(.Settings))
+    let _ = s.act(.Tune)
+
+    // When
+    let after = s.hear(.Tick { at_ms: s.at_ms + 50, unix: 0, day: 100 })
+
+    // Then
+    assert s.tuning == .Running && !after.any({ r => r is .StopTuning })
+}
+
+test "given a lesson in front, when nobody plays for a while, then KataGo is not measured" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.hear(.EngineReady)
+    let _ = s.act(.OpenLesson { id: "first" })
+
+    // When
+    let asked = idle_for(mut s, TUNE_AFTER_MS)
+
+    // Then
+    assert !is_tuned(asked)
+}
+
+test "given a KataGo that is being measured, when a lesson is opened, then the measuring ends" {
+    // Given
+    let s = with_lessons()?
+    let _ = s.hear(.EngineReady)
+    let _ = idle_for(mut s, TUNE_AFTER_MS)
+
+    // When
+    let asked = s.act(.OpenLesson { id: "first" })
+
+    // Then
+    assert asked.any({ r => r is .StopTuning }) && s.tuning == .Idle
+}
+
+test "given a game that goes on, when the user looks at the home page for a while, then KataGo is not measured" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Go(.Home))
+
+    // When
+    let asked = idle_for(mut s, TUNE_AFTER_MS)
+
+    // Then
+    assert !is_tuned(asked)
+}

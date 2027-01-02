@@ -252,6 +252,21 @@ pub enum Text {
     MaySend { host: str }
     EngineState(tengen.app.Engine)
     AskEngineAgain
+    OwnEngineFailed
+    EngineProgram
+    EngineNetwork
+    EngineOfApp
+    ChooseFile
+    LookAgain
+    EngineSpeed
+    Measuring
+    NotMeasurable
+    NotMeasured
+    /// Another KataGo runs in place of the chosen one.
+    NotTheChosen
+    StopMeasuring
+    MeasureNow
+    Measured { threads: u64 }
     Credits
 
     // Agents and the LLM service

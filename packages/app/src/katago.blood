@@ -1,0 +1,146 @@
+/// Which KataGo runs, and how many searches at once suit this computer.
+namespace tengen.app
+
+/// The files of a KataGo. An empty path stands for the one in the app.
+@derive(Eq, Show)
+pub struct EngineFiles { pub program: str = "", pub network: str = "" }
+
+pub fn EngineFiles.is_own(f: EngineFiles) -> bool { f.program.len == 0 && f.network.len == 0 }
+
+/// How KataGo is started. No threads means that they were not measured yet.
+@derive(Eq, Show)
+pub struct EngineSetup { pub files: EngineFiles, pub threads: u64 = 0 }
+
+/// Measuring how many threads make KataGo fastest here.
+@derive(Copy, Eq, Show)
+pub enum Tuning { Idle, Running, Failed }
+
+/// For how long KataGo has nothing to do before it is measured without being asked.
+const TUNE_AFTER_MS: u64 = 3_000
+/// For how long it is left alone after it was needed in the middle of that.
+const TUNE_AGAIN_MS: u64 = 120_000
+
+/// What KataGo is started with. Files of the user that did not work are left out until they are chosen again.
+pub fn State.engine_setup(s: State) -> EngineSetup {
+    if s.own_engine_failed { return EngineSetup { files: s.stand_in.clone() } }
+    EngineSetup { files: s.settings.engine.clone(), threads: s.settings.threads }
+}
+
+/// Settings that are saved mean that the first start is over, so nothing is saved before its end. `Begin` saves them then.
+fn State.save_settings(mut s: State) { if !s.first_start { s.out.push(.SaveSettings(s.settings.clone())) } }
+
+fn State.use_engine(mut s: State, files: EngineFiles) {
+    if files == s.settings.engine && !s.own_engine_failed { return }
+    s.stop_tuning()
+    s.settings.engine = files.clone()
+    // What was measured belongs to the files before.
+    s.settings.threads = 0
+    s.own_engine_failed = false
+    s.tuning = .Idle
+    s.tune_unasked = true
+    s.save_settings()
+    s.start_anew()
+}
+
+/// Starts KataGo in place of the one that runs. What it was asked is asked again.
+fn State.start_anew(mut s: State) {
+    s.engine_tries = 0
+    s.slow = 0
+    s.waiting = []
+    s.given_up = []
+    s.start_engine()
+}
+
+/// What can be made of the programs and networks that were found, without the choice that did not run.
+priv fn State.other_engines(s: State) -> Vec<EngineFiles> {
+    let out: Vec<EngineFiles> = []
+    for program in s.found.programs {
+        for network in s.found.networks {
+            let files = EngineFiles { program: program.clone(), network: network.clone() }
+            if files != s.settings.engine { out.push(files) }
+        }
+    }
+    move out
+}
+
+/// Goes on with another KataGo when one does not run: first with the one in the app, and if there is none, with those that
+/// were found, one after the other. The choice of the user stays in the settings. Returns whether there was another one.
+fn State.take_other_engine(mut s: State, why: EngineTrouble) -> bool {
+    if s.own_engine_failed {
+        // The one in the app is there and does not run. Then it is not the program that is at fault.
+        if s.stand_in.is_own() && why != .Missing { return false }
+        let others = s.other_engines()
+        let next = 0u64
+        for i in 0..others.len() { if others[i] == s.stand_in { next = i + 1 } }
+        if next >= others.len() { return false }
+        s.stand_in = others[next].clone()
+        s.start_anew()
+        return true
+    }
+    if !s.settings.engine.is_own() {
+        s.own_engine_failed = true
+        s.stand_in = EngineFiles {}
+        s.start_anew()
+        if !(s.notice is .Some(.Store(_))) { s.notice = .Some(.OwnEngineFailed) }
+        return true
+    }
+    // The app came without KataGo, and this computer has one.
+    if why != .Missing || s.found.programs.is_empty() || s.found.networks.is_empty() { return false }
+    s.use_engine(EngineFiles { program: s.found.programs[0].clone(), network: s.found.networks[0].clone() })
+    true
+}
+
+fn State.start_tuning(mut s: State) {
+    // What is measured belongs to the chosen files, so it waits while another KataGo runs in their place.
+    if s.engine != .Ready || s.tuning == .Running || s.own_engine_failed { return }
+    s.tuning = .Running
+    s.out.push(.Tune(s.engine_setup()))
+}
+
+fn State.stop_tuning(mut s: State) {
+    if s.tuning != .Running { return }
+    s.tuning = .Idle
+    s.tune_from_ms = s.at_ms + TUNE_AGAIN_MS
+    s.out.push(.StopTuning)
+}
+
+fn State.tuned(mut s: State, threads: u64) {
+    if s.tuning != .Running { return }
+    s.tuning = .Idle
+    let same = s.settings.threads == threads
+    s.settings.threads = threads
+    if same { return }
+    s.save_settings()
+    // No board is in front and nothing waits for KataGo, or the measuring would have been stopped.
+    s.start_anew()
+}
+
+fn State.tuning_failed(mut s: State) { if s.tuning == .Running { s.tuning = .Failed } }
+
+/// The user ends the measuring. Then it does not begin by itself again until the app is opened anew.
+fn State.refuse_tuning(mut s: State) {
+    s.stop_tuning()
+    s.tune_unasked = false
+}
+
+/// Whether KataGo is asked for anything. What it gave up on is not asked again.
+fn State.needs_engine(s: State) -> bool { !s.waiting.is_empty() || s.wants().any({ w => !s.given_up.contains(w) }) }
+
+/// Whether the user is at a board, be it that of a game, a problem or a lesson.
+priv fn State.is_at_board(s: State) -> bool { s.screen is .Board | .Lesson }
+
+/// Ends the measuring as soon as a board is in front or anything is asked. It runs before the question is sent, so that the
+/// two never share the computer, and no result can start KataGo anew while somebody plays.
+fn State.make_way(mut s: State) { if s.needs_engine() || s.is_at_board() { s.stop_tuning() } }
+
+/// KataGo is measured once, when it has nothing to do, no board is in front and no game waits behind another page. Whoever
+/// needs it comes first.
+fn State.tune_when_idle(mut s: State) {
+    if s.tuning == .Running { return }
+    let quiet = s.engine == .Ready && !s.is_at_board() && !s.needs_engine() && !(s.table == .Game && s.playing[0].me is .Some(_) && s.playing[0].outcome is .None)
+    if !quiet {
+        s.tune_from_ms = std.num.max<u64>(s.tune_from_ms, s.at_ms + TUNE_AFTER_MS)
+        return
+    }
+    if s.settings.threads == 0 && s.tuning == .Idle && s.tune_unasked && !s.own_engine_failed && s.at_ms >= s.tune_from_ms { s.start_tuning() }
+}

@@ -75,9 +75,11 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
     stored.system_is_dark = system_is_dark()
 
     let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError => 0 }
-    let app = App { state: tengen.app.State.new(), ui: tengen.gui.Ui.new(zone), still: reduces_motion() }
+    let app = App { state: tengen.app.State.new(), ui: tengen.gui.Ui.new(zone), still: reduces_motion(), home: home.clone(), path: std.sys.Env.var("PATH") ?? "", katago: "$resources/katago" }
     let engine = tengen.engine.Engine.new("$resources/katago")
     defer engine.close()
+    let tuner = tengen.engine.Tuner.new()
+    defer tuner.close()
     let coach = tengen.coach.Coach.new()
     defer coach.close()
     app.hear(tick(zone))
@@ -96,7 +98,7 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
         window.with_window(ui.app.MAIN) { mut w =>
             if pulls { let _ = w.set_cursor(.ResizeEW) } else if w.cursor == .ResizeEW { let _ = w.set_cursor(.Default) }
         }
-        let changed = app.round(mut engine, mut coach, zone)
+        let changed = app.round(mut engine, mut tuner, mut coach, zone)
         // Something can also be over because of the time alone.
         let now_s = now_ms() / 1000
         if changed || now_s != drawn_s {

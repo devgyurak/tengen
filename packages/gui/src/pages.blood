@@ -238,6 +238,57 @@ priv fn draw_engine(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
         }
         look.words(mut v, look.say(.Credits), .Faint)
     }
+    let now = s.engine_setup().files
+    setting(look, mut v, "program", look.say(.EngineProgram)) { mut v =>
+        draw_files(look, mut v, now.program, s.found.programs) { path => .UseEngine(tengen.app.EngineFiles { program: path.clone(), network: now.network.clone() }) }
+        v.row("more", ui.Box { gap: 8.0 }) { mut v =>
+            look.button(mut v, "choose", .ChooseFile, .Normal, .Act(.PickEngineFile { network: false }))
+            look.button(mut v, "look", .LookAgain, .Quiet, .Act(.LookForEngines))
+        }
+    }
+    setting(look, mut v, "network", look.say(.EngineNetwork)) { mut v =>
+        draw_files(look, mut v, now.network, s.found.networks) { path => .UseEngine(tengen.app.EngineFiles { program: now.program.clone(), network: path.clone() }) }
+        v.row("more", ui.Box { gap: 8.0 }) { mut v => look.button(mut v, "choose", .ChooseFile, .Normal, .Act(.PickEngineFile { network: true })) }
+    }
+    setting(look, mut v, "speed", look.say(.EngineSpeed)) { mut v =>
+        beside(look, mut v) { mut v =>
+            look.words(mut v, look.say(match s.tuning {
+                .Running => .Measuring
+                .Failed => .NotMeasurable
+                .Idle => if s.own_engine_failed { .NotTheChosen } else if s.engine_setup().threads > 0 { .Measured { threads: s.engine_setup().threads } } else { .NotMeasured }
+            }), .Soft)
+            if s.tuning == .Running {
+                look.button(mut v, "stop", .StopMeasuring, .Normal, .Act(.StopTuning))
+            } else if s.engine == .Ready && !s.own_engine_failed {
+                look.button(mut v, "measure", .MeasureNow, .Normal, .Act(.Tune))
+            }
+        }
+    }
+}
+
+priv const MOST_OF_PATH: u64 = 60
+
+/// The file of the app, those that were found, and the chosen one when it is none of them. One is in use.
+priv fn draw_files(look: Look, mut v: ui.View<Msg>, now: str, found: Vec<str>, act: |str| -> tengen.app.Action) {
+    let all: Vec<str> = [""]
+    for f in found { all.push(f.clone()) }
+    if !all.contains(now) { all.push(now.clone()) }
+    v.col("files", ui.Box { gap: 2.0, max_w: 560.0 }) { mut v =>
+        for i in 0..all.len() {
+            let chosen = all[i] == now
+            let name = if all[i].len == 0 { look.say(.EngineOfApp) } else { all[i].clone() }
+            // The end of a path tells more than its beginning.
+            let seen = if all[i].len > MOST_OF_PATH { "…/${all[i][(std.text.rfind(all[i], "/") ?? 0) + 1..all[i].len]}" } else { name.clone() }
+            let style = v.style(look.live(chosen, v.id_at("file", i)))
+            v.row_at("file", i, ui.Box { h: .Fixed(CONTROL + 2.0), gap: 8.0, align: .Center, style, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
+                v.row("text", ui.Box { w: .Fill, align: .Center }) { mut v => look.one_line(mut v, "name", seen, if chosen { .Strong } else { .Plain }) }
+                if chosen { look.sign(mut v, "checkmark", 11.0, look.p.text) }
+            }
+            v.on_click(.Act(act(all[i])))
+            v.describe_label(name)
+            v.describe_radio(chosen)
+        }
+    }
 }
 
 /// What can be done by keys, and by which.

@@ -3,7 +3,7 @@
 (;B[lj];W[kj]TGRE[failed])
 (;B[kj]TGRE[solved])
 )
-(;PL[B]AB[fa][gb][hb]AW[ga][ha]TGTA[ga][ha]TGAI[capture]TGMV[1]TGTX[en:A whole chain is taken in the same way. Take the two stones.][zh:连在一起的棋子也一样提掉。请提掉这两颗子。][ko:이어진 돌은 한꺼번에 따냅니다. 백 두 점을 따내 보세요.][ja:つながった石はまとめて取れます。白二子を取ってください。](;B[ib]TGRE[failed])
+(;PL[B]AB[fa][gb][hb]AW[ga][ha]TGTA[ga][ha]TGAI[capture]TGMV[1]TGTX[en:A whole chain is taken in the same way. Take the two stones with one move.][zh:连在一起的棋子也一样提掉。请用一手棋提掉这两颗子。][ko:이어진 돌은 한꺼번에 따냅니다. 한 수로 백 두 점을 따내 보세요.][ja:つながった石はまとめて取れます。白二子を一手で取ってください。](;B[ib]TGRE[failed])
 (;B[ja]TGRE[failed])
 (;B[ia]TGRE[solved])
 )

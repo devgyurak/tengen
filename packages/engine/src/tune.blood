@@ -1,0 +1,71 @@
+/// Measures how many threads make KataGo fastest on this computer, with the benchmark that KataGo brings along. It runs beside
+/// the KataGo that plays, which has nothing to do meanwhile.
+namespace tengen.engine
+
+/// It took 10 seconds on the first computer. One that needs longer than this would not finish while somebody reads.
+const TUNE_LIMIT_MS: u64 = 180_000
+/// More threads than this would be a mistake in what was read.
+priv const MOST_THREADS: u64 = 64
+
+pub linear struct Tuner {
+    priv child: Option<std.sys.IoChild> = .None
+    priv started_ms: u64 = 0
+    priv said: std.bytes.Bytes
+}
+
+pub fn Tuner.new() -> Tuner { Tuner { said: std.bytes.Bytes.new() } }
+
+/// `folder` is the one of the KataGo in the app.
+pub fn Tuner.start(mut t: Tuner, folder: str, setup: tengen.app.EngineSetup, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Fs, std.sys.Process } {
+    t.stop()
+    let (program, network) = paths_of(folder, setup.files)
+    if !are_there(program, network) { return [.TuningFailed] }
+    let command = std.sys.command(program)
+    // The moves of this app are searched for about a second, so that is what it shall be fast at.
+    command.args = ["benchmark", "-config", "/dev/null", "-model", network, "-override-config", "numSearchThreads=$THREADS", "-v", "100", "-n", "3", "-time", "1"]
+    let options = std.sys.SpawnOptions.piped()
+    options.own_group = true
+    let child = std.sys.spawn_io(command, options) catch { std.sys.IoError => return [.TuningFailed] }
+    t.hold(move child)
+    t.started_ms = now_ms
+    []
+}
+
+/// What has happened since the last call: nothing yet, or the end.
+pub fn Tuner.poll(mut t: Tuner, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Process } {
+    let .Some(child) = t.child.take() else { return [] }
+    let runs = receive(mut child, mut t.said)
+    t.hold(move child)
+    if runs && now_ms < t.started_ms + TUNE_LIMIT_MS { return [] }
+    let found = threads_in(t.said.view_of())
+    t.stop()
+    match found { .Some(threads) => [.Tuned { threads }], .None => [.TuningFailed] }
+}
+
+pub fn Tuner.stop(mut t: Tuner) needs { std.sys.Process } {
+    if t.child.take() is .Some(child) { child.abort() }
+    t.said.clear()
+}
+
+pub fn Tuner.close(move t: Tuner) needs { std.sys.Process } {
+    let Tuner { child, .. } = move t
+    if move child is .Some(running) { running.abort() }
+}
+
+priv fn Tuner.hold(mut t: Tuner, move child: std.sys.IoChild) needs { std.sys.Process } {
+    if std.mem.replace(mut t.child, .Some(move child)) is .Some(old) { old.abort() }
+}
+
+/// The number in the line that ends with "(recommended)": `numSearchThreads = 10:  +137 Elo (recommended)`.
+fn threads_in(said: view [u8]) -> Option<u64> {
+    let text = std.text.from_utf8_lossy(said)
+    for line in text.split("\n") {
+        if !line.contains("(recommended)") || !line.starts_with("numSearchThreads") { continue }
+        let from = line.find("=") ?? continue
+        let to = line.find(":") ?? continue
+        if to <= from { continue }
+        let n = std.num.parse_u64(std.text.trim(line[from + 1..to])) catch { std.Malformed => continue, std.Overflow => continue }
+        if n >= 1 && n <= MOST_THREADS { return .Some(n) }
+    }
+    .None
+}

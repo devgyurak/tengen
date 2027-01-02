@@ -7,11 +7,19 @@ const START_LIMIT_MS: u64 = 180_000
 const STOP_LIMIT_MS: u64 = 20_000
 
 /// Everything KataGo needs, as arguments, so that there is no configuration file to lose. Values are seen from Black.
-priv const OPTIONS: str = "logToStderr=true,reportAnalysisWinratesAs=BLACK,numAnalysisThreads=2,numSearchThreadsPerAnalysisThread=8,nnMaxBatchSize=16,maxVisits=100"
+priv const OPTIONS: str = "logToStderr=true,reportAnalysisWinratesAs=BLACK,numAnalysisThreads=2,maxVisits=100"
+/// The threads of one search before it was measured what suits the computer.
+const THREADS: u64 = 8
+
+/// The options for a number of threads. Two searches run at once, and the network takes what both of them ask for together.
+fn options_for(threads: u64) -> str {
+    let n = if threads == 0 { THREADS } else { threads }
+    "$OPTIONS,numSearchThreadsPerAnalysisThread=$n,nnMaxBatchSize=${n * 2}"
+}
 
 pub linear struct Engine {
-    priv program: str
-    priv network: str
+    /// Where the KataGo of the app is.
+    priv folder: str
     priv child: Option<std.sys.IoChild>
     priv ready: bool = false
     priv started_ms: u64 = 0
@@ -25,8 +33,7 @@ pub linear struct Engine {
 /// `folder` holds the program `katago` and its network.
 pub fn Engine.new(folder: str) -> Engine {
     Engine {
-        program: "$folder/katago"
-        network: "$folder/network.bin.gz"
+        folder: "$folder"
         child: .None
         outgoing: std.bytes.Bytes.new()
         incoming: std.bytes.Bytes.new()
@@ -34,12 +41,12 @@ pub fn Engine.new(folder: str) -> Engine {
 }
 
 /// Starts KataGo, or another one in place of the one that runs.
-pub fn Engine.start(mut e: Engine, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Fs, std.sys.Process } {
+pub fn Engine.start(mut e: Engine, setup: tengen.app.EngineSetup, now_ms: u64) -> Vec<tengen.app.Event> needs { std.sys.Fs, std.sys.Process } {
     e.end()
-    let there = try { std.sys.Fs.exists(e.program)? && std.sys.Fs.exists(e.network)? } catch { std.sys.IoError => false }
-    if !there { return [.EngineStopped(.Missing)] }
-    let command = std.sys.command(e.program)
-    command.args = ["analysis", "-config", "/dev/null", "-model", e.network.clone(), "-override-config", OPTIONS]
+    let (program, network) = paths_of(e.folder, setup.files)
+    if !are_there(program, network) { return [.EngineStopped(.Missing)] }
+    let command = std.sys.command(program)
+    command.args = ["analysis", "-config", "/dev/null", "-model", network, "-override-config", options_for(setup.threads)]
     let options = std.sys.SpawnOptions.piped()
     options.own_group = true
     let child = std.sys.spawn_io(command, options) catch { std.sys.IoError => return [.EngineStopped(.Missing)] }
@@ -47,6 +54,15 @@ pub fn Engine.start(mut e: Engine, now_ms: u64) -> Vec<tengen.app.Event> needs {
     e.started_ms = now_ms
     e.outgoing.push_str_range(HELLO, 0, HELLO.len)
     []
+}
+
+/// The program and the network: those that were chosen, or those in the folder of the app.
+fn paths_of(folder: str, files: tengen.app.EngineFiles) -> (str, str) {
+    (if files.program.len > 0 { files.program.clone() } else { "$folder/katago" }, if files.network.len > 0 { files.network.clone() } else { "$folder/network.bin.gz" })
+}
+
+fn are_there(program: str, network: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(program)? && std.sys.Fs.exists(network)? } catch { std.sys.IoError => false }
 }
 
 pub fn Engine.ask(mut e: Engine, q: tengen.app.Query) {
@@ -107,7 +123,7 @@ priv fn Engine.exchange(mut e: Engine) -> bool needs { std.sys.Process } {
     alive
 }
 
-priv fn send(mut child: std.sys.IoChild, mut text: std.bytes.Bytes) -> bool {
+fn send(mut child: std.sys.IoChild, mut text: std.bytes.Bytes) -> bool {
     while !text.is_empty() {
         let n = child.write_some(text.view_of()) catch { why => return why.kind == .WouldBlock }
         text.consume(n)
@@ -115,7 +131,7 @@ priv fn send(mut child: std.sys.IoChild, mut text: std.bytes.Bytes) -> bool {
     true
 }
 
-priv fn receive(mut child: std.sys.IoChild, mut text: std.bytes.Bytes) -> bool {
+fn receive(mut child: std.sys.IoChild, mut text: std.bytes.Bytes) -> bool {
     // The log has to be read too: a full pipe would stop the process.
     let log = std.bytes.Bytes.new()
     while true {

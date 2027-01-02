@@ -225,7 +225,7 @@ test "given recommended moves that come too late again and again, when the user 
     let asked = s.act(.RetryEngine)
 
     // Then
-    assert !asked.any({ r => r is .StartEngine }) && s.engine == .Ready
+    assert !asked.any({ r => r is .StartEngine(_) }) && s.engine == .Ready
 }
 
 /// Switches the recommended moves on, and nothing comes.
