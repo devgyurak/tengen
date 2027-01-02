@@ -16,6 +16,7 @@ fn running() -> State fails { tengen.core.BadProblem } {
     let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
     let _ = s.hear(.Started(Stored { problems: [corner()?], results: [], games: [], settings: .None, system_language: .Some(.Korean) }))
     let _ = s.hear(.EngineReady)
+    s.settings.service.model = "a-model"
     s
 }
 
@@ -47,6 +48,23 @@ fn stopped(requests: Vec<Request>) -> Vec<u64> {
     move out
 }
 
+/// A game against KataGo that goes on from this drawing.
+fn drawn(rows: Vec<str>, rules: tengen.core.Rules, me: tengen.core.Color, turn: str) -> State fails { tengen.core.BadProblem, tengen.core.BadRecord } {
+    let s = running()?
+    let _ = s.act(.NewGame { me, rules, komi: tengen.core.Komi { halves: 0 } })
+    let sgf = tengen.core.Sgf.new()
+    let board = tengen.core.Board.from_drawing(rows)
+    let black: Vec<str> = []
+    for p in board.stones(.Black).list() { black.push(p.sgf()) }
+    let white: Vec<str> = []
+    for p in board.stones(.White).list() { white.push(p.sgf()) }
+    sgf.put(0, "AB", black)
+    sgf.put(0, "AW", white)
+    sgf.put(0, "PL", ["$turn"])
+    s.playing[0].record = tengen.core.Record.open(move sgf, rules, tengen.core.Komi { halves: 0 })?
+    s
+}
+
 fn questions(requests: Vec<Request>) -> Vec<Question> {
     let out: Vec<Question> = []
     for r in requests { if r is .Explain(q) { out.push(q.clone()) } }
@@ -54,3 +72,17 @@ fn questions(requests: Vec<Request>) -> Vec<Question> {
 }
 
 fn no_claims(sentence: str) -> Claims { Claims {} }
+
+/// A sentence with its moves and the names of its variations, without its estimates.
+fn written(s: Sentence, variations: Vec<Variation>) -> str {
+    let out = ""
+    for p in s.pieces {
+        match p {
+            .Words(w) => out.push(w)
+            .Variation(i) => out.push(variation_name(i))
+            .Move(m) => if variations[m.variation].turns[m.number - 1].play is .Play(at) { out.push(at.name()) }
+            .Lead(_) | .Win(_) | .Sight(_) => out.push("…")
+        }
+    }
+    out
+}

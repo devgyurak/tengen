@@ -53,11 +53,12 @@ pub enum Review {
 @derive(Copy, Eq, Show)
 pub enum Verdict { Solved, Failed }
 
-priv struct Branching {
-    turn: Option<Turn>
-    parent: Option<u64>
-    children: Vec<u64>
-    verdict: Option<Verdict>
+/// A node of the tree. The first one is the start and has no move.
+pub struct Branching {
+    pub turn: Option<Turn>
+    pub parent: Option<u64>
+    pub children: Vec<u64>
+    pub verdict: Option<Verdict>
 }
 
 pub struct Problem {
@@ -270,6 +271,9 @@ priv fn Problem.check(p: Problem) fails { BadProblem } {
 
 pub fn Problem.start(p: Problem) -> Position { p.start.clone() }
 
+/// The reviewed moves, for whoever checks them. The first node is the start.
+pub fn Problem.tree(p: Problem) -> Vec<Branching> { p.tree.clone() }
+
 /// The moves of both sides in the first line that solves the problem.
 pub fn Problem.solution(p: Problem) -> Vec<Turn> { p.solution_from(0) }
 
@@ -419,4 +423,39 @@ pub fn Attempt.mistake(a: Attempt) -> Option<Mistake> {
 pub fn Attempt.next_move(a: Attempt) -> Option<Move> {
     let rest = a.problem.solution_from(a.nodes[a.nodes.len() - 1])
     if rest.is_empty() { .None } else { .Some(rest[0].play) }
+}
+
+/// The points that the fight is about: the target and everything that can be reached from it without crossing the chain
+/// around it, which is the largest one of the other side. Where that chain leaves a gap, the area ends two lines beyond the
+/// stones of the problem.
+pub fn Problem.area(p: Problem) -> Points {
+    let board = p.start.board()
+    let next = p.target.list()
+    let defender = board.at(next[0]) ?? .Black
+    let around = Points.none()
+    for stone in board.stones(defender.other()).list() {
+        if around.has(stone) { continue }
+        if board.group(stone) is .Some(g) { if g.stones.len() > around.len() { around = g.stones } }
+    }
+    let (left, top, right, bottom) = (SIZE, SIZE, 0u64, 0u64)
+    let stones = board.stones(.Black)
+    stones.add_all(board.stones(.White))
+    for s in stones.list() {
+        left = std.num.min<u64>(left, s.col())
+        top = std.num.min<u64>(top, s.row())
+        right = std.num.max<u64>(right, s.col())
+        bottom = std.num.max<u64>(bottom, s.row())
+    }
+    let out = p.target
+    let i: u64 = 0
+    while i < next.len() {
+        for q in next[i].neighbours() {
+            let near = q.col() + 2 >= left && q.row() + 2 >= top && q.col() <= right + 2 && q.row() <= bottom + 2
+            if !near || around.has(q) || out.has(q) { continue }
+            out.add(q)
+            next.push(q)
+        }
+        i += 1
+    }
+    move out
 }

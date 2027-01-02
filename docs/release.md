@@ -15,3 +15,20 @@ What goes into the app besides our own code. Releases themselves wait for the us
 `build/katago/licenses/` holds the license of every part, they must be in the app. That of the network is not in a bottle; it comes from `scripts/release/licenses/`.
 
 To change a version, change name and checksum in the script, run it, and run the tests with the tag `live_katago`.
+
+## The app
+
+`python3 scripts/release/bundle.py` builds `build/Tengen.app`: the program, KataGo with its network, the problems, the icon and all licenses. It runs on macOS 15 or later on Apple silicon, without developer tools and without a network. The script stops when the program needs a library that other computers do not have.
+
+| Build | Problems |
+| --- | --- |
+| Without an option: a preview | All. Those that no person has reviewed have a mark in the app, and their results count in no statistics |
+| `--final`: for users | Refuses to build while one problem has no review by a person ([problems](problems.md#review-by-a-person)) |
+
+The app is signed for this computer only (`codesign --sign -`). To give it to others, the owner of an Apple developer account signs it with a Developer ID and has it notarized; otherwise macOS refuses to open a download.
+
+A trial run that leaves your own data and keychain alone:
+
+```bash
+TENGEN_DATA=/tmp/tengen-trial build/Tengen.app/Contents/MacOS/tengen
+```

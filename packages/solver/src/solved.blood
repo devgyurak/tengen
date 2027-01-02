@@ -1,0 +1,188 @@
+/// Every state that play in an area can reach, and who wins it whatever happens.
+///
+/// A side wins only when it reaches its end against every answer, even if the other side may take back each ko at once. So
+/// a result never depends on a ko or on its threats. What neither side wins is a ko or a seki, and has no result here.
+namespace tengen.solver
+
+pub const MOST_STATES: u64 = 400_000
+const NO: u32 = 4_294_967_295
+const PASS: u8 = 255
+
+pub struct Solved {
+    pub area: Area
+    keys: Vec<u64>
+    /// The moves of state `s` are `from[s]..from[s + 1]` of the three lists. The first one is the pass.
+    from: Vec<u32>
+    to: Vec<u32>
+    play: Vec<u8>
+    takes_ko: Vec<bool>
+    /// Captured, or alive for good.
+    ends: Vec<Option<Side>>
+    /// Moves until the end, or `NO`.
+    attacker: Vec<u32>
+    defender: Vec<u32>
+}
+
+@derive(Copy, Eq, Show)
+pub struct TooLarge {}
+
+fn key(s: Stones, ko: Option<u64>, turn: Side) -> u64 {
+    let k = match ko {
+        .Some(i) => i + 1
+        .None => 0
+    }
+    s.attack.to_u64() | (s.defend.to_u64() << 24) | (k << 48) | ((if turn == .Attacker { 0u64 } else { 1u64 }) << 56)
+}
+
+fn Solved.stones(v: Solved, s: u64) -> Stones {
+    Stones { attack: (v.keys[s] & 0xff_ffff).to_u32(), defend: ((v.keys[s] >> 24) & 0xff_ffff).to_u32() }
+}
+pub fn Solved.turn(v: Solved, s: u64) -> Side { if v.keys[s] >> 56 == 0 { .Attacker } else { .Defender } }
+pub fn Solved.states(v: Solved) -> u64 { v.keys.len() }
+
+/// State 0 has the attacker to move, state 1 the defender.
+pub fn Area.solve(move area: Area, start: Stones) -> Solved fails { TooLarge } {
+    let none: Vec<u32> = []
+    let v = Solved { area: move area, keys: [], from: [], to: [], play: [], takes_ko: [], ends: [], attacker: none.clone(), defender: none }
+    let ids: std.Map<u64, u32> = std.Map.new()
+    for side in [Side.Attacker, Side.Defender] { let _ = v.add(mut ids, key(start, .None, side)) }
+    let s = 0u64
+    while s < v.keys.len() {
+        if v.keys.len() > MOST_STATES { fail TooLarge {} }
+        v.from.push(v.to.len().to_u32())
+        let stones = v.stones(s)
+        let turn = v.turn(s)
+        let ko = (v.keys[s] >> 48) & 0xff
+        v.ends.push(if !v.area.breathes(stones) { .Some(.Attacker) } else if v.area.lives(stones) { .Some(.Defender) } else { .None })
+        if v.ends[s] is .None {
+            v.link(v.add(mut ids, key(stones, .None, turn.other())), PASS, false)
+            let empty = v.area.empty(stones)
+            for i in 0..v.area.points.len() {
+                if empty & bit(i) == 0 { continue }
+                if v.area.play(stones, i, turn) is .Some(p) {
+                    v.link(v.add(mut ids, key(p.stones, p.ko, turn.other())), i.to_u8(), i + 1 == ko)
+                }
+            }
+        }
+        s += 1
+    }
+    v.from.push(v.to.len().to_u32())
+    let attacker: Vec<bool> = []
+    let defender: Vec<bool> = []
+    for e in v.ends {
+        attacker.push(e == .Some(.Attacker))
+        defender.push(e == .Some(.Defender))
+    }
+    v.attacker = v.back_from(.Attacker, attacker, true)
+    v.defender = v.back_from(.Defender, defender, true)
+    move v
+}
+
+priv fn Solved.add(mut v: Solved, mut ids: std.Map<u64, u32>, k: u64) -> u32 {
+    if ids.get_cloned(k) is .Some(id) { return id }
+    let id = v.keys.len().to_u32()
+    ids.insert(k, id)
+    v.keys.push(k)
+    id
+}
+
+priv fn Solved.link(mut v: Solved, to: u32, play: u8, takes_ko: bool) {
+    v.to.push(to)
+    v.play.push(play)
+    v.takes_ko.push(takes_ko)
+}
+
+/// The moves from each state to one of the ends when `side` plays for them and the other side against it. `side` may not
+/// take back a ko at once. Without `passes` only moves on the board count.
+fn Solved.back_from(v: Solved, side: Side, ends: Vec<bool>, passes: bool) -> Vec<u32> {
+    let count = v.keys.len()
+    // The edges by where they lead.
+    let first: Vec<u32> = std.Vec.filled(count + 1, 0u32)
+    for t in v.to { first[t.to_u64() + 1] += 1 }
+    for s in 0..count { first[s + 1] += first[s] }
+    let fill = first.clone()
+    let back: Vec<u32> = std.Vec.filled(v.to.len(), 0u32)
+    let origin: Vec<u32> = std.Vec.filled(v.to.len(), 0u32)
+    let open: Vec<u32> = std.Vec.filled(count, 0u32)
+    for s in 0..count {
+        for e in v.from[s].to_u64()..v.from[s + 1].to_u64() {
+            let t = v.to[e].to_u64()
+            back[fill[t].to_u64()] = e.to_u32()
+            fill[t] += 1
+            origin[e] = s.to_u32()
+            if passes || v.play[e] != PASS { open[s] += 1 }
+        }
+    }
+    let out: Vec<u32> = std.Vec.filled(count, NO)
+    let queue: Vec<u32> = []
+    for s in 0..count {
+        if ends[s] {
+            out[s] = 0
+            queue.push(s.to_u32())
+        }
+    }
+    let at = 0u64
+    while at < queue.len() {
+        let t = queue[at].to_u64()
+        at += 1
+        for b in first[t].to_u64()..first[t + 1].to_u64() {
+            let e = back[b].to_u64()
+            let s = origin[e].to_u64()
+            if out[s] != NO || (!passes && v.play[e] == PASS) { continue }
+            if v.turn(s) == side {
+                if v.takes_ko[e] { continue }
+            } else {
+                open[s] -= 1
+                if open[s] > 0 { continue }
+            }
+            out[s] = out[t] + 1
+            queue.push(s.to_u32())
+        }
+    }
+    move out
+}
+
+pub fn Solved.winner(v: Solved, s: u64) -> Option<Side> {
+    if v.attacker[s] != NO { return .Some(.Attacker) }
+    if v.defender[s] != NO { return .Some(.Defender) }
+    .None
+}
+
+fn Solved.far(v: Solved, side: Side, s: u64) -> u32 { if side == .Attacker { v.attacker[s] } else { v.defender[s] } }
+
+/// A move on the board from a state.
+@derive(Copy)
+pub struct Way { pub point: u64, pub to: u64, pub takes_ko: bool }
+
+pub fn Solved.ways(v: Solved, s: u64) -> Vec<Way> {
+    let out: Vec<Way> = []
+    for e in v.from[s].to_u64()..v.from[s + 1].to_u64() {
+        if v.play[e] != PASS { out.push(Way { point: v.play[e].to_u64(), to: v.to[e].to_u64(), takes_ko: v.takes_ko[e] }) }
+    }
+    move out
+}
+
+/// Whether `side`, which has just moved, still wins when it does not answer the next move. Then there is nothing left to
+/// read, and a problem ends here.
+pub fn Solved.is_settled(v: Solved, side: Side, s: u64) -> bool {
+    if v.winner(s) != .Some(side) { return false }
+    for e in v.from[s].to_u64()..v.from[s + 1].to_u64() {
+        let t = v.to[e].to_u64()
+        if v.winner(t) != .Some(side) { return false }
+        if v.ends[t] is .Some(_) { continue }
+        if v.winner(v.to[v.from[t].to_u64()].to_u64()) != .Some(side) { return false }
+    }
+    true
+}
+
+/// Whether nothing is left to play for after a move of the winner `side`.
+fn Solved.is_over(v: Solved, side: Side, s: u64) -> bool { v.is_settled(side, s) || v.ends[s] is .Some(_) }
+
+/// The moves that `side` needs at most until the result is settled, counting those of both, for every state.
+pub fn Solved.lengths(v: Solved, side: Side) -> Vec<u32> {
+    let ends: Vec<bool> = []
+    for s in 0..v.keys.len() {
+        ends.push(v.winner(s) == .Some(side) && (v.ends[s] is .Some(_) || (v.turn(s) != side && v.is_settled(side, s))))
+    }
+    v.back_from(side, ends, false)
+}

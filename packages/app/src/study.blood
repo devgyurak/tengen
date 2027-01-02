@@ -18,10 +18,16 @@ pub enum Origin {
 pub struct Variation {
     pub origin: Origin
     pub turns: Vec<tengen.core.Turn>
-    /// Tenths of a point that Black is ahead at the end of it, as an estimate. Nothing in a problem, where only the local
-    /// goal counts.
+    /// Tenths of a point that Black is ahead after its first move, when both go on well, as an estimate. The moves after it
+    /// are what KataGo expects. Nothing in a problem, where only the local goal counts.
     pub lead: Option<i64>
+    /// The chance that Black wins after its first move, in tenths of a percent. Nothing in a problem either.
+    pub win: Option<i64> = .None
+    /// How likely the network found its first move at first sight, in tenths of a percent. Nothing in a problem either.
+    pub first_sight: Option<i64> = .None
     pub visits: u64
+    /// What can be seen in it.
+    pub techniques: Vec<Technique> = []
 }
 
 priv const NAMES: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -137,6 +143,8 @@ pub struct Claims {
     pub number: bool = false
     /// It says that stones live or die.
     pub life: bool = false
+    /// It names a move without its marker: a pass, playing elsewhere, or resigning.
+    pub unmarked: bool = false
     pub techniques: Vec<Technique> = []
 }
 
@@ -160,8 +168,6 @@ pub struct Entry {
     priv since_ms: u64
     pub answer: Answer
     pub variations: Vec<Variation>
-    /// What can be seen in the variations.
-    pub techniques: Vec<Technique>
     /// What the LLM has written so far. Show `checked_text` of it, never this.
     pub raw: str
 }
@@ -192,11 +198,11 @@ fn Entry.best_move(e: Entry) -> Option<tengen.core.Move> {
 /// A question for the LLM: what the user wrote, the position, and the evidence. Nothing else about the user or the game.
 pub struct Question {
     pub id: u64
+    pub service: Service
     pub language: tengen.core.Language
     pub text: str
     pub position: tengen.core.Position
     pub variations: Vec<Variation>
-    pub techniques: Vec<Technique>
     /// In a problem: what it is about.
     pub goal: Option<tengen.core.Goal>
     pub level: Option<tengen.core.Level>
@@ -206,11 +212,28 @@ pub struct Question {
 @derive(Copy, Eq, Show)
 pub struct Mention { pub variation: u64, pub number: u64 }
 
+/// A piece of a sentence. Only a screen knows how a move or an estimate is written in the language of the user.
+@derive(Eq, Show)
+pub enum Piece {
+    Words(str)
+    Move(Mention)
+    /// The name of a variation.
+    Variation(u64)
+    /// Tenths of a point that Black is ahead.
+    Lead(i64)
+    /// The chance that Black wins, in tenths of a percent.
+    Win(i64)
+    /// How likely a move looked at first sight, in tenths of a percent.
+    Sight(i64)
+}
+
 /// A sentence of an explanation that may be shown.
 @derive(Eq)
 pub struct Sentence {
-    pub text: str
+    pub pieces: Vec<Piece>
     pub mentions: Vec<Mention>
+    /// The variations that it names, also without a move.
+    priv about: Vec<u64>
 }
 
 /// The explanation as far as it agrees with the evidence.
@@ -221,12 +244,13 @@ pub struct Checked {
 }
 
 /// Reads what the LLM wrote. It names moves as `{A2}`, the second move of variation A, a variation as `{A}`, and its
-/// estimate as `{A=}`; they are replaced from the evidence. A sentence is left out when it has any other number, which
-/// includes every other coordinate, names a technique that the evidence does not show, or says that stones live or die:
-/// that is for the reviewed tree, and the screen shows it from there. `claims` finds such words. While the answer is still coming the last sentence waits for its end.
-pub fn checked_text(raw: str, variations: Vec<Variation>, shown: Vec<Technique>, done: bool, claims: fn(str) -> Claims) -> Checked {
+/// numbers as `{A=}` for the lead, `{A%}` for the chance to win and `{A*}` for the first sight; they come from the evidence.
+/// A sentence is left out when it has any other number, which includes every other coordinate, names a technique that the
+/// variations it is about do not show, or says that stones live or die: that is for the reviewed tree, and the screen shows
+/// it from there. `claims` finds such words. While the answer is still coming the last sentence waits for its end.
+pub fn checked_text(raw: str, variations: Vec<Variation>, done: bool, claims: fn(str) -> Claims) -> Checked {
     let out = Checked { sentences: [], left_out: 0 }
-    let sentence = Sentence { text: "", mentions: [] }
+    let sentence = Sentence { pieces: [], mentions: [], about: [] }
     // The sentence without what markers stand for.
     let words = ""
     let good = true
@@ -253,23 +277,33 @@ pub fn checked_text(raw: str, variations: Vec<Variation>, shown: Vec<Technique>,
             continue
         }
         if !is_plain(code) { good = false }
-        sentence.text.push_char(c)
+        sentence.add(c)
         words.push_char(c)
         if ends_sentence(code) {
-            finish(mut out, move sentence, good && holds(claims(words), shown))
-            sentence = Sentence { text: "", mentions: [] }
+            let holds_up = good && holds(claims(words), sentence.about, variations)
+            finish(mut out, move sentence, holds_up)
+            sentence = Sentence { pieces: [], mentions: [], about: [] }
             words = ""
             good = true
         }
     }
-    if done { finish(mut out, move sentence, good && !inside && holds(claims(words), shown)) }
+    if done {
+        let holds_up = good && !inside && holds(claims(words), sentence.about, variations)
+        finish(mut out, move sentence, holds_up)
+    }
     move out
 }
 
-priv fn holds(c: Claims, shown: Vec<Technique>) -> bool {
-    if c.life { return false }
-    for t in c.techniques { if !shown.contains(t) { return false } }
-    !c.number
+/// A sentence that names no variation can be about each of them, so then all of them have to show the technique.
+priv fn holds(c: Claims, about: Vec<u64>, variations: Vec<Variation>) -> bool {
+    if c.life || c.number || c.unmarked { return false }
+    for t in c.techniques {
+        if variations.is_empty() { return false }
+        for i in 0..variations.len() {
+            if (about.is_empty() || about.contains(i)) && !variations[i].techniques.contains(t) { return false }
+        }
+    }
+    true
 }
 
 priv fn finish(mut out: Checked, move s: Sentence, good: bool) {
@@ -277,7 +311,22 @@ priv fn finish(mut out: Checked, move s: Sentence, good: bool) {
         out.left_out += 1
         return
     }
-    if std.text.trim(s.text).len > 0 { out.sentences.push(move s) }
+    if s.pieces.any({ p => !(p is .Words(w) && std.text.trim(w).len == 0) }) { out.sentences.push(move s) }
+}
+
+priv fn Sentence.add(mut s: Sentence, c: std.text.Char) {
+    let n = s.pieces.len()
+    if n > 0 {
+        if s.pieces[n - 1] is .Words(before) {
+            let text = before.clone()
+            text.push_char(c)
+            s.pieces[n - 1] = .Words(move text)
+            return
+        }
+    }
+    let text = ""
+    text.push_char(c)
+    s.pieces.push(.Words(move text))
 }
 
 /// Letters and punctuation of the four languages. Numbers come in many shapes, such as raised, circled or Roman ones, so
@@ -303,30 +352,46 @@ priv fn resolve(marker: str, variations: Vec<Variation>, mut s: Sentence) -> boo
     if marker.len == 0 || marker.byte(0) < 'A' || marker.byte(0) > 'Z' { return false }
     let index = (marker.byte(0) - 'A').to_u64()
     if index >= variations.len() { return false }
+    s.about.push(index)
     let rest = "${marker[1..marker.len]}"
     if rest == "" {
-        s.text.push(marker)
+        s.pieces.push(.Variation(index))
         return true
     }
     if rest == "=" {
         let .Some(lead) = variations[index].lead else { return false }
-        s.text.push(lead_text(lead))
+        s.pieces.push(.Lead(lead))
+        return true
+    }
+    if rest == "%" {
+        let .Some(win) = variations[index].win else { return false }
+        s.pieces.push(.Win(win))
+        return true
+    }
+    if rest == "*" {
+        let .Some(share) = variations[index].first_sight else { return false }
+        s.pieces.push(.Sight(share))
         return true
     }
     let .Some(number) = tengen.core.number(rest) else { return false }
     if number == 0 || number > variations[index].turns.len() { return false }
-    match variations[index].turns[number - 1].play {
-        .Play(p) => s.text.push(p.name())
-        // A word for passing would have to be in the language of the sentence.
-        .Pass => return false
-    }
-    s.mentions.push(Mention { variation: index, number })
+    // A sentence about a pass has other words than one about a point.
+    if variations[index].turns[number - 1].play is .Pass { return false }
+    let m = Mention { variation: index, number }
+    s.pieces.push(.Move(m))
+    s.mentions.push(m)
     true
 }
 
-/// An estimate as the board names it: who is ahead and by how much, such as `B+3.5`.
-pub fn lead_text(tenths: i64) -> str {
+/// A whole percent. An estimate is never certain, and never impossible.
+pub fn percent_text(tenths: i64) -> str {
+    if tenths < 10 { return "<1%" }
+    if tenths > 990 { return ">99%" }
+    "${(tenths + 5) / 10}%"
+}
+
+/// Tenths of a point, as `3.5`, whoever is ahead.
+pub fn tenths_text(tenths: i64) -> str {
     let size = if tenths < 0 { -tenths } else { tenths }
-    let who = if tenths < 0 { "W" } else { "B" }
-    "$who+${size / 10}.${size % 10}"
+    "${size / 10}.${size % 10}"
 }

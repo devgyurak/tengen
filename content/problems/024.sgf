@@ -1,0 +1,31 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-024]TGVE[1]TGLV[intermediate]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:From outside you leave White enough space. Put two stones inside that help each other.]
+[zh:从外面进攻会给白棋留下足够的空间。在内部放两颗互相配合的棋子。]
+[ko:바깥에서 줄이면 백의 공간이 넉넉히 남습니다. 안쪽에 서로 돕는 두 점을 두세요.]
+[ja:外から狭めるだけでは白に十分な広さが残ります。内側に助け合う二子を置きましょう。]
+TGKE[bc][cc]
+AB[fa][fb][ec][fc][ad][bd][cd][dd][ed]
+AW[ab][db][eb][bc][cc][dc]
+TGTA[db][eb][bc][cc][dc]
+
+(;B[cb];W[ba]TGRE[failed])
+(;B[bb];W[ba]TGRE[failed])
+(;B[ca];W[ba]TGRE[failed])
+(;B[ba];W[ca]
+(;B[cb];W[bb]TGRE[failed])
+(;B[bb];W[ea]
+(;B[cb];W[aa]TGRE[failed])
+(;B[aa];W[ac]TGRE[failed])
+(;B[ac];W[cb]
+(;B[da]TGRE[solved])
+(;B[aa];W[ab]TGRE[failed])))
+(;B[da];W[ea]TGRE[failed])
+(;B[ea];W[bb]TGRE[failed])
+(;B[aa];W[bb]TGRE[failed])
+(;B[ac];W[bb]TGRE[failed]))
+(;B[da];W[ba]TGRE[failed])
+(;B[ea];W[ca]TGRE[failed])
+(;B[aa];W[ba]TGRE[failed])
+(;B[ac];W[bb]TGRE[failed]))

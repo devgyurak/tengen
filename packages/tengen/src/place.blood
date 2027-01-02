@@ -1,0 +1,54 @@
+/// Where things are on this computer, and what it says about its user.
+namespace tengen
+
+/// The folder `Resources` of the app that `program` belongs to. It holds `katago/` and `problems/`.
+fn resources_of(program: str) -> str { "${folder_of(folder_of(program))}/Resources" }
+
+fn folder_of(path: str) -> str { "${path[0..std.text.rfind(path, "/") ?? 0]}" }
+
+/// A folder that a trial run uses in place of the data of the user.
+fn trial_folder() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("TENGEN_DATA") }
+
+/// Where games, results and settings are.
+fn data_folder() -> str needs { std.sys.Env } {
+    "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Tengen"
+}
+
+/// The first language of the system, when the app has it.
+fn system_language() -> Option<tengen.core.Language> needs { std.sys.Process } {
+    let command = std.sys.command("/usr/bin/defaults")
+    command.args = ["read", "-g", "AppleLanguages"]
+    command.timeout_ns = 3_000_000_000
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(command)
+    let .Some(output) = ran else { return .None }
+    first_language(output.stdout)
+}
+
+/// `text` is a list of the system: `("ko-KR", "en-KR")`, each on its own line.
+fn first_language(text: str) -> Option<tengen.core.Language> {
+    let from = text.find("\"") ?? return .None
+    let rest = "${text[from + 1..text.len]}"
+    let end = rest.find("\"") ?? return .None
+    let code = "${rest[0..end]}"
+    tengen.core.Language.from_code("${code[0..code.find("-") ?? code.len]}")
+}
+
+/// Whether the system is dark. The window library does not tell, so the setting itself is read: in the light it is not there.
+fn system_is_dark() -> bool needs { std.sys.Process } {
+    let command = std.sys.command("/usr/bin/defaults")
+    command.args = ["read", "-g", "AppleInterfaceStyle"]
+    command.timeout_ns = 3_000_000_000
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(command)
+    match ran { .Some(output) => is_dark_style(output.stdout), .None => false }
+}
+
+fn is_dark_style(text: str) -> bool { std.text.trim(text) == "Dark" }
+
+/// When the settings of the system were last written. Asking the system costs a process, and this does not.
+fn settings_written(home: str) -> i64 needs { std.sys.Fs } {
+    let found: Option<std.sys.Stat> = try std.sys.Fs.stat("$home/Library/Preferences/.GlobalPreferences.plist")
+    match found { .Some(s) => s.modified.ns, .None => 0 }
+}
+
+/// A number that grows by one each day where the user is.
+fn day_of(unix: i64, zone: i64) -> i64 { std.i64.div_floor(unix + zone, 86_400) }

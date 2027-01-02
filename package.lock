@@ -15,7 +15,6 @@ Lock {
       commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
       hash: "blake3:b384f907f1a2b6f68ec445ca25beae2ee83bf6c7c0faadf8254df654b010531c"
       path: "pkg/bsqlite"
-      test_only: true
       caps: [.Clock, .Fs, .Random, .Stdio]
     }
     LockedDep {
@@ -61,7 +60,6 @@ Lock {
       hash: "blake3:8e431c8f38ad6307a016036d6c73e512cdb8d6a3ed24e1dc820260891cb35df3"
       path: "pkg/sql/sqlite"
       deps: ["bsqlite", "sql"]
-      test_only: true
       caps: [.Clock, .Fs, .Random, .Stdio]
     }
     LockedDep {
@@ -75,6 +73,17 @@ Lock {
       deps: ["abi", "color", "gpu", "motion", "ui.authority", "ui.doc", "ui.handoff", "ui.render_plan", "ui.tokens"]
       allow_ffi: true
       allow_callbacks: ["blood_ui_live_relayout_cb"]
+    }
+    LockedDep {
+      name: "ui.app"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.28"
+      commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
+      hash: "blake3:ec85a5fee10504e11992bad1c6a0310f76ec1b1c49a1f3f93a3bdaf1062fc7c5"
+      path: "pkg/ui/app"
+      deps: ["ui", "ui.tokens"]
+      allow_ffi: true
     }
     LockedDep {
       name: "ui.authority"

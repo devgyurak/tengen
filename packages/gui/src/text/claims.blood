@@ -13,6 +13,7 @@ pub fn claims_in(sentence: str) -> tengen.app.Claims {
         chars.push(code)
     }
     out.number = counts_in_english(words) || counts_in_chinese_signs(chars) || counts_in_korean(chars) || has_any(text, PLACES)
+    out.unmarked = has_word(words, ENGLISH_UNMARKED) || has_phrase(words, ["another", "part"]) || has_phrase(words, ["other", "part"]) || has_any(text, UNMARKED)
     out.life = has_word(words, ENGLISH_LIFE) || has_any(text, LIFE)
     if has_word(words, ["ko", "kos"]) || has_any(text, ["劫", "コウ"]) || has_korean(chars, "패", ["스", "턴", "배", "착"]) { out.techniques.push(.Ko) }
     if has_word(words, ["ladder", "ladders"]) || has_any(text, ["征", "扭羊头", "シチョウ"]) || has_korean(chars, "축", ["소", "약"]) {
@@ -29,6 +30,18 @@ pub fn claims_in(sentence: str) -> tengen.app.Claims {
 priv const PLACES: [str; 26] = [
     "star point", "star-point", "tengen", "三三", "三々", "星位", "星の", "小目", "天元", "高目", "목외",
     "삼삼", "화점", "소목", "천원", "일선", "이선", "삼선", "사선", "오선", "반집", "반 집", "first line", "second line", "first-line", "second-line",
+]
+
+priv const ENGLISH_UNMARKED: [str; 18] = [
+    "pass", "passes", "passed", "passing", "skip", "skips", "skipped", "skipping", "elsewhere", "somewhere", "anywhere", "tenuki", "tenukis", "ignore", "ignores",
+    "resign", "resigns", "resignation",
+]
+
+priv const UNMARKED: [str; 47] = [
+    "패스", "수 쉬", "번 쉬", "차례를 넘", "차례를 건너", "손빼", "손을 빼", "손 빼", "손뺌", "손을 뺄", "손을 뺀", "손뺄", "손뺀", "다른 곳", "다른 데", "다른 쪽", "딴 곳", "딴 데", "무시",
+    "던지", "던져", "돌을 거", "기권",
+    "停一手", "停着", "停手", "虚手", "弃权", "脱先", "他投", "别处", "别的地方", "其他地方", "其它地方", "不理", "不应", "认输", "投子",
+    "パス", "放棄", "手抜", "手を抜", "他の場所", "ほかの場所", "別の場所", "他の所", "投了",
 ]
 
 priv const ENGLISH_LIFE: [str; 15] = [

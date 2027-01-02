@@ -11,18 +11,20 @@ One workspace member per row. A folder appears with its first file.
 | `packages/core/` | `tengen.core` | core | - | - | Go rules, board, captures, ko, scoring, move tree, SGF, problems with their difficulty, grading |
 | `packages/app/` | `tengen.app` | app | - | - | Use cases: solve a problem, play a game, research branch, ask a question. Takes actions and events, returns requests for the adapters |
 | `packages/engine/` | `tengen.engine` | adapter | `Clock`, `Env`, `Fs`, `Process` | - | KataGo as a child process, JSON over standard input and output |
-| `packages/coach/` | `tengen.coach` | adapter | `Clock`, `Env`, `Fs`, `Process` | - | The LLM API, through the `curl` of the system |
-| `packages/store/` | `tengen.store` | adapter | `Clock`, `Env`, `Fs`, `Random`, `Stdio` | `sql`, `sql.sqlite`, `ui.desktop` | Games and solving history in SQLite, problem files, the API key in the keychain, file dialogs |
-| `packages/gui/` | `tengen.gui` | adapter | `Clock`, `Env`, `Fs`, `Process`, `Scheduler`, `Stdio` | `ui`, `ui.app`, `ui.tokens` | Windows, board, study panel |
+| `packages/coach/` | `tengen.coach` | adapter | `Clock`, `Env`, `Fs`, `Process` | - | The LLM service of the user, through the `curl` of the system |
+| `packages/store/` | `tengen.store` | adapter | `Clock`, `Env`, `Fs`, `Random`, `Stdio` | `sql`, `sql.sqlite`, `ui.desktop` | Games and solving history in SQLite, problem files, API keys in the keychain, file dialogs |
+| `packages/gui/` | `tengen.gui` | adapter | `Clock`, `Env`, `Fs`, `Process`, `Scheduler`, `Stdio` | `ui`, `ui.app`, `ui.tokens` | Window, board, chat |
 | `packages/tengen/` | `tengen` | bin | `Clock`, `Env`, `Fs`, `Process`, `Random`, `Scheduler`, `Stdio` | `sql`, `sql.sqlite`, `ui`, `ui.app`, `ui.desktop` | `main`: provides the adapters to the use cases |
+| `packages/solver/` | `tengen.solver` | tool | `Env`, `Fs`, `Stdio` | - | Solves life-and-death problems completely, to check the files in `content/` and to find new ones. Not in the app |
 
 Problem data is in `content/`, not in a package.
 
 ### Layers
 
-`core` ← `app` ← `adapter` ← `bin`. A layer uses itself and what is left of it. Two exceptions make it stricter:
+`core` ← `app` ← `adapter` ← `bin`. A layer uses itself and what is left of it. These make it stricter:
 
 - Adapters do not know each other. The screen asks a use case, never KataGo or the LLM.
+- A `tool` is for development and uses only `core`. Nothing of the app depends on it.
 - `core` and `app`, their tests included, do not touch the host: no files, processes, network or environment. `app` may ask for `std.sys.Clock` and `std.sys.Random`, which tests can fix; not for `std.perf`, which reads the real clock, or `std.tasks`. Everything else is a request that `app` returns as a value, and an event that comes back.
 
 ### The guard
@@ -68,16 +70,19 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | File in `packages/app/src/` | What it holds |
 | --- | --- |
 | `messages` | Actions, events, requests |
+| `service` | The LLM service: its address, its model, and to whom a key belongs |
 | `state` | The state, and the position on the board: a problem or a game, with at most one research branch on top |
 | `update` | The use cases |
 | `study` | A question with its evidence, and the check of an explanation |
-| `history` | Results of problems: what is due again, and the number that shows learning |
+| `history` | Results of problems: what is due again, which problem comes next, and the number that shows learning |
 
 - **What KataGo calculates is derived, not commanded.** After every change `reconcile` lists what the state needs: the next move of the game, an estimate of dead stones, an answer in the branch, evidence for a question. Requests that are no longer needed are stopped, missing ones are sent. An answer counts only while its request is waiting, so late and double ones fall away in one place.
-- **The game waits** while a branch is open or a question is being calculated.
+- **The first start is over when settings are saved.** Without any the app opens with `Welcome`, and nothing is saved there before `Begin`, so that leaving the app in the middle shows it again. Later it opens with `Home`, and the introduction can be opened from the settings, where a new language is saved at once (`State.first_start`).
+- **Nothing moves the board under the hands of the user.** A replay (`State.replaying`, one move each `REPLAY_MS`) and KataGo against itself (`Research.watch`) end with the next action of the user, whatever it is, and with the first letter of a question, also one that is still being composed. A click on the board then only stops them and plays nothing, because the position can have changed a moment before. For one more interval after KataGo ended its game this stays so (`State.held`). Asking KataGo again after a missing answer goes on with its game; when it stops for good, the game with itself is over.
+- **The game waits** while a branch is open or a question is being calculated. A question while KataGo is about to move opens a branch, so its move comes only when the user goes back to the game. The question itself belongs to the main line and keeps its answer.
 - **A question is fixed to its position** when it is asked. Evidence comes from the reviewed tree when it knows the move, without KataGo; otherwise from KataGo. One search of the position finds the best move; then the position after the asked move and the one after the best move get the same search, because estimates from searches of different size cannot be compared.
-- **In a problem that is open nothing is given away.** A question without a point asks for one instead of showing the best move, and the best alternative is not calculated.
-- **Explanations name moves by marker.** The LLM writes `{A2}` for the second move of variation A; `checked_text` puts in the point. A sentence is left out when it has any other number, in digits or in words, an unknown marker, or a technique such as a ladder that `techniques_in` did not find in the evidence, or when it says that stones live or die: nothing could check that it agrees with the reviewed tree, so the screen shows the result from the tree itself. The list of words cannot be complete, which is why the LLM is also told not to write such sentences. Recognizing words needs the language, so the screen passes a function for it from `packages/gui/src/text/`.
+- **In a problem that is open nothing is given away.** About a move the user points at the answer says whether it is right, never how the solution goes on; that shows only after `ShowSolution` or after solving it. What was seen counts as help for the rest of the day, also after a restart (`Help`). A question without a point asks for one instead of showing the best move, and the best alternative is not calculated.
+- **Explanations name moves by marker.** The LLM writes `{A2}` for the second move of variation A; `checked_text` puts in the point. `{A=}`, `{A%}` and `{A*}` stand for the lead, the chance to win and the first sight of the network; `app` hands them over as values (`Piece`), and the window writes them in the words of the language. A sentence is left out when it has any other number, in digits or in words, an unknown marker, or a technique such as a ladder that `techniques_in` did not find in the evidence, or when it says that stones live or die: nothing could check that it agrees with the reviewed tree, so the screen shows the result from the tree itself. The list of words cannot be complete, which is why the LLM is also told not to write such sentences. Recognizing words needs the language, so the screen passes a function for it from `packages/gui/src/text/`.
 - **The engine is started again by itself** up to three times without an answer in between; then the user decides. When two answers in a row did not come in time, "try again" starts another one.
 - **Counting:** KataGo proposes whole chains as dead. The first click of the user marks all stones that usually die together, a click on a marked one gives back its chain. The guess at a seki follows the dead stones, except where the user has set it.
 
@@ -86,10 +91,35 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 `packages/engine/` runs KataGo as a child process and translates between its JSON lines and the requests and events of `app`. The main loop calls `Engine.poll` again and again; no call waits.
 
 - All settings are arguments (`OPTIONS` in `engine.blood`), with `/dev/null` as the configuration file. KataGo writes no file.
+- Every query asks for the lead, the chance to win, the ownership where it is needed, and the policy: how likely the network finds each move before any search. The policy names every point, so the move of a question has a share also when the search never tried it. In a problem none of these numbers is shown or sent, because they judge the whole board and not the local goal.
+- **In a problem it stays in the area of the problem** (`Problem.area`): the target and what can be reached from it without crossing the chain around it. Every other point is in `avoidMoves` for both players, for one move when it answers and for three in the variations of a question (`LOCAL_ANSWER`, `LOCAL_LINE`). Not for longer: with the board closed to the end, the search takes the territory outside for finished, and the fight hardly changes its result. A variation ends before the first move elsewhere, or with the first pass (`State.local_part`).
 - It counts as started when it answers `query_version`, which it does after loading the network. That took 12 to 41 seconds.
 - It counts as dead when it ends, when it has not started after three minutes, or when it does not confirm one of the stopped questions within 20 seconds. Then it is ended and `EngineStopped` goes to `app`, which decides about a new start. How long an answer may take is the business of `app`.
 - It ends with the app. If the app is killed, its input closes, and KataGo ends by itself.
-- Tests with the tag `live_katago` play a whole game by each rule set with the use cases and the real KataGo, and compare the count with KataGo's estimate.
+- Tests with the tag `live_katago` play a whole game by each rule set with the use cases and the real KataGo, and compare the count with KataGo's estimate. Another one plays far away from a problem again and again and sees that KataGo does not follow.
+
+## The coach
+
+`packages/coach/` asks the LLM service of the user for an explanation and hands on the text as it arrives. Like the engine it has a `poll` that never waits. One question is under way at most.
+
+- **Any service with the protocol of Chat Completions works**: `POST <address>/chat/completions`, answered as a stream. Nothing in the code depends on one provider. The request holds only `model`, `stream` and `messages`, because services disagree about everything else, even about the name for a limit of tokens.
+- The service is an address and the name of a model (`service` in `packages/app/src/`). `clean_address` refuses `http` except for this computer and the private network around it, and everything that could change the configuration of `curl`. Six addresses are offered, every other one can be typed.
+- **A key belongs to one origin** (scheme, host and port), and so does the permission to send. Another address never gets the key of the first one, and asks again.
+- The request goes through `/usr/bin/curl` with its configuration on standard input. Arguments hold neither the key nor the question, because other programs can see them. `.curlrc` of the user is not read, redirects are not followed, and a server nearby is asked without a proxy.
+- The LLM gets the question, the position, the variations with their moves, the estimates, and the techniques the core found in each variation. Names, comments and the rest of the game are not in `Question`, so they cannot be sent.
+- The answer counts only when the model ended it itself (`finish_reason` is `stop`), HTTP said 200 and `curl` ended without an error. Anything else is a failure, and `app` drops the text so far.
+- Failures are told apart by the status of HTTP, never by their sentences, which differ between services. They become a `CoachTrouble`, and the screen has the words for it.
+- What a model thinks aloud between `<think>` and `</think>` is not handed on.
+- No test calls a service. A script stands in for `curl`.
+
+## The program
+
+`packages/tengen/` runs one loop. In each round, 50 ms at most while nothing happens, it lets the window handle its input, asks engine and coach what has arrived, tells the time, and carries out what the use cases request.
+
+- Answers are heard before the time. One that arrived while a dialog of the system was open is then not late.
+- The program finds KataGo and the problems in `Contents/Resources` of its own app.
+- Data is in `~/Library/Application Support/Tengen/tengen.db`. When it cannot be opened, the app runs with a database in memory and says that nothing is saved.
+- `TENGEN_DATA=<folder>` makes a trial run: another folder for the data, and a keychain in memory.
 
 ## The store
 
@@ -97,8 +127,8 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 - Games, results and settings are in one SQLite file. Each game is saved after every move, as SGF with a few columns for the list.
 - The schema is a list of migrations. A new version is added at the end and tested with a database of the version before. A file of a newer app is refused, not changed; the app then runs without saving and says so.
-- The API key is in the keychain of macOS only. It is read for a request to the LLM and never kept in the state, which knows only whether there is one.
-- Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log; the content test fails for it, so a release cannot contain one.
+- API keys are in the keychain of macOS only, one for each origin of a service. A key is read for a request to the LLM and never kept in the state, which knows only whether there is one.
+- Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log. The gate solves every problem again ([problems](problems.md)), so a release cannot contain one.
 - Files of the user are read up to 2 MB, and only when the user picks them in the dialog of the system.
 
 ## The window
@@ -107,17 +137,41 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 | File in `packages/gui/src/` | What it holds |
 | --- | --- |
-| `window` | Messages, what only the window knows (typed text, forms, a question like "really resign?"), the frame around a screen |
-| `board` | The board: points to places and back (`Grid`), and everything marked on it (`marks`) |
-| `panel` | The panel beside the board: task, hints, result, count, questions and their answers |
+| `window` | Messages, what only the window knows (typed text, forms, a question like "really resign?", the finder), the areas of the window, the tabs, the bars above and below the board |
+| `sidebar` | The explorer with the problems or the games, the list of moves, and the line at the bottom with the state of KataGo and the coach |
+| `finder` | ⌘K: everything that can be opened or done, found by a few letters (`commands`) |
+| `board` | The board: points to places and back (`Grid`), everything marked on it (`marks`), and the small boards of problems and variations (`draw_diagram`) |
+| `chat` | The chat beside the board: task, hints, result, count, questions with the steps of their answers, and the field for the next one |
+| `start` | The home page (the next problem and the last game as two boards, `going_on`, what is due, a bar for each level) and the introduction of the first start |
 | `pages` | Problems, new game, game records, settings |
-| `look` | Colors, fonts, buttons. Each language has its own font, because one Chinese character looks different in Chinese and Japanese |
+| `look` | Colors, fonts, buttons, marks. Each language has its own font, because one Chinese character looks different in Chinese and Japanese |
 | `text/` | The words in four languages, the glossary for the coach, and `claims_in` |
 
 - **`marks` is one function from the state to what is drawn**, so tests compare values, not pictures.
-- **`claims_in` finds what a sentence of the LLM claims**: numbers in words, life and death, techniques. It searches for the words of all four languages whatever the language of the app, because an LLM can slip into another one. When in doubt it finds a claim, and the sentence is left out.
+- **`claims_in` finds what a sentence of the LLM claims**: numbers in words, life and death, techniques, and moves without a marker, such as a pass, playing elsewhere or resigning. It searches for the words of all four languages whatever the language of the app, because an LLM can slip into another one. When in doubt it finds a claim, and the sentence is left out.
 - The typed API key is drawn in the color of the field, with the number of characters beside it, and is forgotten when it is saved. `ui` has no field for secrets yet.
-- There is one theme, a light one.
+- It follows the appearance of the system, or the choice in the settings. The program reads the setting of macOS once a second.
+
+### How it looks
+
+Like a development environment with agents: Cursor, Orca and killerwhale are the models. These keep new screens in line; the values are in `look`.
+
+- **Panes on a dark ground.** Explorer, board and chat are areas with round corners and a gap between them, no lines. Only the finder and the names of signs lie higher and have a shadow. No gradient or texture.
+- **Warm graphite**, as in killerwhale, so that the wood belongs to the window. Light is paper white with the same warmth.
+- **Three sizes of text, told apart by weight too**: names of levels and tasks are large and strong, what one reads is bright, and only what one may skip is grey. English and Korean use the font of the system, of medium weight (`fonts`).
+- **The board is of wood, with round stones**, in both appearances and also where it is small. It is the one thing with a material, and the user wants its colour left alone.
+- **The place of everything is fixed**: the path and what every screen has at the top, explorer and moves on the left, tabs over the board, the chat on the right, the state of the agents at the bottom. A notice or an answer never moves the board.
+- **What is open has a tab and keeps its state.** `app` holds it in `State.parked`: moves, branch and conversation. KataGo works only for what is in front.
+- **The chat shows the work of the agents.** The question is on the right, each step is a line with a mark for its state, a variation is a block with its moves as they stand in code. Other questions are folded to a line.
+- **Points, move numbers and figures are in the monospaced font** (`Look.code`), words in the font of the language.
+- **Everything can be reached by ⌘K.** A new action of the board or a new page gets a `Command`. Keys are in `keys_of` only; names of controls and the finder show them from there.
+- **Every control answers.** It gets brighter below the pointer, more so while it is pressed, and has a ring while the keyboard is on it. All three come from `Look.live`, which needs the `id` of the control; without that the library draws no ring. A parent with `clip_children` would cut the ring off.
+- **A button that is only a sign has a name** (`Look.name_it`), which appears inside the window when the pointer has rested there for `TIP_DELAY_MS`, and goes at the next click.
+- **Only stones are round.** States of agents have a tick, an arc that turns, a small dot, a square or a bar (`Look.mark`).
+- **On the board a shape has one meaning**: square for the stones of the problem, triangle for a hint, ring for the move to play, cross for the move that went wrong and for dead stones, tick for the move of the solution, once the user has asked to see it (`Solving.revealed`). Where square and triangle meet, the triangle is inside.
+- **Few frames.** One filled button at most, for the step that comes next. Buttons in bars are plain words. Only choices, fields and the blocks of the chat have an outline, and no frame has another one in it.
+- **Orange means one thing: the app waits for the user.** Blue marks points on the board. Red and green belong to results. Each of them comes with a shape or words.
+- Contrast is tested for both appearances (`too_faint`, `unreadable_stones`), not judged by eye.
 
 ## Difficulty of problems
 

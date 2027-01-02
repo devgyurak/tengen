@@ -1,0 +1,16 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-001]TGVE[1]TGLV[introductory]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:One empty point touches all the others. Both sides want it.]
+[zh:有一个空点与其他空点都相邻，双方都想占到它。]
+[ko:다른 빈 점 모두와 맞닿은 점이 하나 있습니다. 서로 두고 싶은 자리입니다.]
+[ja:ほかの空点すべてに接する点が一つあります。お互いに打ちたい場所です。]
+TGKE[bs][bq]
+AB[bs][bq][cs][cr][cq]
+AW[ap][bp][cp][ds][dr][dq][dp]
+TGTA[bs][bq][cs][cr][cq]
+
+(;B[br];W[ar]TGRE[failed])
+(;B[ar]TGRE[solved])
+(;B[as];W[br]TGRE[failed])
+(;B[aq];W[ar]TGRE[failed]))

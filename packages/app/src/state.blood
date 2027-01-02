@@ -16,6 +16,8 @@ pub struct Solving {
     pub hints: u64 = 0
     /// The user has seen a hint or an answer before the end.
     pub helped: bool = false
+    /// The user asked for the solution after a failure. Until then nothing of it may be seen.
+    pub revealed: bool = false
     /// The result of this try is in the history. There is one per try, whatever is taken back afterwards.
     priv recorded: bool = false
 }
@@ -59,14 +61,36 @@ pub struct Research {
     priv fork_mark: u64
     /// The colour that KataGo plays here, if it does.
     pub engine: Option<tengen.core.Color>
-    /// KataGo would rather play elsewhere: nothing is decided locally.
-    pub undecided: bool = false
+    /// KataGo plays both colours.
+    pub watch: bool = false
     /// The variation that is replayed.
     pub shown: Option<Shown> = .None
 }
 
+/// Why KataGo has passed in a problem. Neither is a verdict.
+@derive(Copy, Eq, Show)
+pub enum Passed {
+    /// It sees nothing left to do here.
+    NothingLeft
+    /// It may not take back in a ko at once, and threats elsewhere are outside the problem.
+    Ko
+}
+
 @derive(Copy, Eq, Show)
 pub struct Shown { pub entry: u64, pub variation: u64 }
+
+/// What is open but not on the board: a problem or a game with its branch and its conversation, as it was left.
+pub struct Parked {
+    /// Its place among everything that is open. It keeps it until it is closed.
+    pub tab: u64
+    pub table: Table
+    pub solving: Vec<Solving>
+    pub playing: Vec<Game>
+    pub entries: Vec<Entry>
+    priv research: Vec<Research>
+    /// Higher for what was begun later.
+    pub session: u64
+}
 
 /// A record that waits for the user to name its rules or komi.
 pub struct Importing {
@@ -84,6 +108,8 @@ pub enum Notice {
     /// Its answer was no legal move.
     EngineConfused
     BadRecord(tengen.core.BadRecord)
+    /// What was entered is no address that a key may be sent to.
+    BadAddress
     Store(StoreTrouble)
     FileSaved
     NoOtherProblem
@@ -116,12 +142,20 @@ priv struct Waiting {
 }
 
 pub struct State {
-    pub screen: Screen = .Problems
+    pub screen: Screen = .Home
+    /// The moves are shown one after the other, and the next one at this time.
+    pub replaying: Option<u64> = .None
+    /// KataGo has just ended its game with itself. Until this time a click still means to stop it.
+    pub held: Option<u64> = .None
+    /// No settings were ever saved.
+    pub first_start: bool = false
     pub settings: Settings
     pub problems: Vec<tengen.core.Problem> = []
     pub results: Vec<Tried> = []
     pub games: Vec<GameEntry> = []
+    /// For the service that is chosen.
     pub has_key: bool = false
+    priv system_is_dark: bool = false
     pub engine: Engine = .Starting
     pub table: Table = .Empty
     /// One while a problem is on the table, otherwise none. The same for `games_open` and `researches`.
@@ -129,16 +163,25 @@ pub struct State {
     pub playing: Vec<Game> = []
     pub research: Vec<Research> = []
     pub entries: Vec<Entry> = []
+    /// Which of the open ones is on the board.
+    pub tab: u64 = 0
+    pub parked: Vec<Parked> = []
     /// The next click says which point the question is about.
     pub pointing: bool = false
     pub pointed: Option<tengen.core.Point> = .None
     pub notice: Option<Notice> = .None
     pub importing: Option<Importing> = .None
     pub day: i64 = 0
+    /// The problems for which the user has seen a hint or an answer today.
+    priv helped_today: Vec<str> = []
+    /// The day of that help.
+    priv helped_on: i64 = 0
 
     priv unix: i64 = 0
     priv at_ms: u64 = 0
-    priv session: u64 = 0
+    pub session: u64 = 0
+    priv last_session: u64 = 0
+    priv last_tab: u64 = 0
     priv next_branch: u64 = 1
     priv next_id: u64 = 1
     priv waiting: Vec<Waiting> = []
@@ -152,6 +195,15 @@ pub struct State {
 }
 
 pub fn State.new() -> State { State { settings: Settings.first(.None) } }
+
+/// Whether everything is there to ask an LLM.
+pub fn State.can_explain(s: State) -> bool {
+    s.settings.service.model.len > 0 && (s.has_key || s.settings.service.is_near())
+}
+
+pub fn State.is_dark(s: State) -> bool {
+    match s.settings.appearance { .System => s.system_is_dark, .Light => false, .Dark => true }
+}
 
 /// How many moves of the line on the board there are, and which of them is shown.
 pub fn State.length(s: State) -> u64 {
@@ -224,6 +276,18 @@ pub fn State.turns(s: State) -> Vec<tengen.core.Turn> {
     move out
 }
 
+/// A solved problem is over: no stone is put on its board any more. Trying again or playing it out is a choice of its own.
+pub fn State.is_solved(s: State) -> bool { s.table == .Problem && s.research.is_empty() && s.solving[0].attempt.verdict() == .Some(.Solved) }
+
+/// All moves of the line that is shown, also those after the position on the board.
+pub fn State.line(s: State) -> Vec<tengen.core.Turn> {
+    let out = s.main_turns()
+    if s.research.is_empty() { return move out }
+    out.truncate(s.research[0].branch.fork())
+    out.append_copy(s.research[0].branch.turns())
+    move out
+}
+
 /// Names the position that is shown.
 pub fn State.place(s: State) -> tengen.core.PositionId {
     let state = s.position().state()
@@ -249,6 +313,12 @@ pub fn State.is_there(s: State, e: Entry) -> bool {
             e.ply <= s.research[0].branch.len() && s.research[0].branch.mark(e.ply) == e.place.mark
         }
     }
+}
+
+/// Whether the position of a question is the one on the board. A branch begins with that of the main line.
+fn State.is_shown(s: State, e: Entry) -> bool {
+    if s.place() == e.place { return true }
+    e.place.branch is .None && !s.research.is_empty() && s.view() == s.research[0].branch.fork() && s.research[0].fork_mark == e.place.mark && s.is_there(e)
 }
 
 /// The user's colour in what is on the table.
@@ -279,3 +349,26 @@ pub fn Game.differs(g: Game) -> bool {
         .None => false
     }
 }
+
+/// Whether the last move on the board is a pass of KataGo in a problem, and why.
+pub fn State.passed(s: State) -> Option<Passed> {
+    if s.table != .Problem || s.research.is_empty() { return .None }
+    let at = s.research[0].branch.cursor()
+    if at == 0 { return .None }
+    let last = s.research[0].branch.turns()[at - 1]
+    if last.play != .Pass || s.research[0].engine != .Some(last.color) { return .None }
+    let before = s.research[0].branch.at(at - 1)
+    for p in s.solving[0].attempt.problem().area().list() {
+        if before.check(.Play(p)) is .Some(.Ko | .Repetition) { return .Some(.Ko) }
+    }
+    .Some(.NothingLeft)
+}
+
+/// Whether KataGo can play on from the position on the board. After two passes there is nothing left to play.
+pub fn State.can_watch(s: State) -> bool { s.table == .Game && s.position().passes() < 2 }
+
+/// Whether the board moves without the user: a replay, or KataGo against itself.
+pub fn State.runs_alone(s: State) -> bool { s.replaying is .Some(_) || s.held is .Some(_) || s.is_watching() }
+
+/// Whether KataGo plays both colours.
+pub fn State.is_watching(s: State) -> bool { !s.research.is_empty() && s.research[0].watch }

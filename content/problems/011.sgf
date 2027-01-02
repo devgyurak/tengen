@@ -1,0 +1,24 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-011]TGVE[1]TGLV[elementary]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Count the liberties of the three white stones next to the outer wall. One move inside threatens them and takes an eye.]
+[zh:数一数靠近外围的三颗白子的气。内部有一手既威胁它们又破眼。]
+[ko:바깥 벽에 붙은 백 세 점의 활로를 세어 보세요. 안쪽의 한 수가 그 돌을 위협하면서 눈도 없앱니다.]
+[ja:外側の壁に接する白三子の呼吸点を数えましょう。内側の一手がそれを脅かしながら眼も奪います。]
+TGKE[rd]
+AB[sf][rf][qd][qe][qf][pa][pb][pc][pd]
+AW[sb][se][rd][re][qb][qc]
+TGTA[se][rd][re]
+
+(;B[rc];W[sc]
+(;B[sd]TGRE[solved])
+(;B[sa];W[rb]TGRE[failed])
+(;B[rb];W[ra]TGRE[failed])
+(;B[ra];W[rb]TGRE[failed])
+(;B[qa];W[rb]TGRE[failed]))
+(;B[sd];W[rc]TGRE[failed])
+(;B[sc];W[rc]TGRE[failed])
+(;B[sa];W[rc]TGRE[failed])
+(;B[rb];W[ra]TGRE[failed])
+(;B[ra];W[rb]TGRE[failed])
+(;B[qa];W[rb]TGRE[failed]))

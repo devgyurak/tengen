@@ -139,11 +139,79 @@ test "given a key but no permission, when a question is asked, then nothing is s
     let waiting = s.entries[0].answer
 
     // When
-    let after = questions(s.act(.AllowSending(true)))
+    let after = questions(s.act(.Consent { entry: s.entries[0].id, yes: true }))
 
     // Then
     assert before.is_empty() && waiting == .NeedsPermission
     assert after.len() == 1 && after[0].text == "what now?" && after[0].variations.len() == 1
+}
+
+test "given two questions that wait for a permission, when the user allows the first one, then that one is sent" {
+    // Given
+    let s = two_moves()?
+    let _ = s.hear(.KeyStored(true))
+    let first = queries(s.act(.Ask { text: "first" }))
+    let _ = s.hear(.Analysed { id: first[0].id, analysis: says([stone(4, 2)?]) })
+    let second = queries(s.act(.Ask { text: "second" }))
+    let _ = s.hear(.Analysed { id: if second.is_empty() { 0 } else { second[0].id }, analysis: says([stone(4, 2)?]) })
+    let waiting = s.entries[0].answer == .NeedsPermission && s.entries[1].answer == .NeedsPermission
+
+    // When
+    let sent = questions(s.act(.Consent { entry: s.entries[0].id, yes: true }))
+
+    // Then
+    assert waiting && sent.len() == 1 && sent[0].text == "first"
+    assert s.settings.may_send && s.entries[1].answer == .NeedsPermission
+}
+
+test "given a service with a key, when the user changes to another one, then its key is looked for and the permission is gone" {
+    // Given
+    let s = two_moves()?
+    s.settings.may_send = true
+    let _ = s.hear(.KeyStored(true))
+
+    // When
+    let asked = s.act(.SetService { address: "https://other.example/v1/", model: " m ", key: "k" })
+
+    // Then
+    assert !s.has_key && !s.settings.may_send && s.settings.service == Service { address: "https://other.example/v1", model: "m" }
+    assert asked.any { r => r is .FindKey { origin: "https://other.example" } } && asked.any { r => r is .SaveKey { origin: "https://other.example", key: "k" } }
+}
+
+test "given another model of the same service, when it is chosen, then key and permission stay" {
+    // Given
+    let s = two_moves()?
+    s.settings.may_send = true
+    let _ = s.hear(.KeyStored(true))
+
+    // When
+    let asked = s.act(.SetService { address: Service.first().address, model: "another", key: "" })
+
+    // Then
+    assert s.has_key && s.settings.may_send && asked.len() == 1 && s.can_explain()
+}
+
+test "given an address that would show the key to others, when it is entered, then everything stays as it was" {
+    // Given
+    let s = two_moves()?
+    let before = s.settings.service.clone()
+
+    // When
+    let asked = s.act(.SetService { address: "http://other.example/v1", model: "m", key: "k" })
+
+    // Then
+    assert asked.is_empty() && s.notice == .Some(.BadAddress) && s.settings.service == before
+}
+
+test "given a server on this computer, when its model is known, then no key is needed" {
+    // Given
+    let s = two_moves()?
+
+    // When
+    let _ = s.act(.SetService { address: "http://localhost:11434/v1", model: "m", key: "" })
+
+    // Then
+    assert !s.has_key && s.can_explain()
 }
 
 test "given no key, when a question is asked, then the evidence is the answer" {
@@ -162,11 +230,13 @@ test "given an explanation, when it fails, then the evidence stays and the game 
     let asked = queries(s.act(.Ask { text: "what now?" }))
     let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
 
+    let _ = s.hear(.Explained { id: sent[0].id, text: "This cu" })
+
     // When
     let _ = s.hear(.ExplanationFailed { id: sent[0].id, why: .Offline })
 
     // Then
-    assert s.entries[0].answer == .NoExplanation(.Offline) && s.entries[0].variations.len() == 1
+    assert s.entries[0].raw == "" && s.entries[0].answer == .NoExplanation(.Offline) && s.entries[0].variations.len() == 1
     assert s.my_turn()
 }
 
@@ -219,14 +289,54 @@ test "given a question in a problem about a move outside the tree, when KataGo i
     let asked = queries(s.act(.Ask { text: "and here?" }))
 
     // Then
-    assert asked.len() == 1 && asked[0].turns.len() == 1 && asked[0].only is .Some(_)
+    assert asked.len() == 1 && asked[0].turns.len() == 1 && asked[0].only == .Some(Local { points: s.solving[0].attempt.problem().area(), moves: 3 })
 }
 
-test "given a failed problem, when the user asks why, then the mistake and the solution are shown from where they part" {
+test "given a failed problem, when the user asks why, then only the mistake is shown" {
     // Given
     let s = running()?
     let _ = s.act(.OpenProblem { id: "t1" })
     let _ = s.act(.Click(at(0, 0)?))
+
+    // When
+    let _ = s.act(.Ask { text: "why was that wrong?" })
+
+    // Then
+    assert s.entries[0].variations.len() == 1 && s.entries[0].variations[0].origin == .Reviewed(.Failed)
+}
+
+test "given a problem that is open, when its solution is asked for, then it stays hidden" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let _ = s.act(.ShowSolution)
+
+    // Then
+    assert !s.solving[0].revealed
+}
+
+test "given a failed problem whose solution was shown, when the move is taken back, then the solution is hidden again" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Click(at(0, 0)?))
+    let _ = s.act(.ShowSolution)
+
+    // When
+    let _ = s.act(.TakeBack)
+
+    // Then
+    assert !s.solving[0].revealed
+}
+
+test "given a failed problem whose solution was shown, when the user asks why, then the mistake and the solution are shown from where they part" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Click(at(0, 0)?))
+    let _ = s.act(.ShowSolution)
 
     // When
     let _ = s.act(.Ask { text: "why was that wrong?" })
@@ -255,13 +365,13 @@ test "given an explanation, when it names moves of the evidence, then their poin
     let v = answered()?.entries[0].variations.clone()
 
     // When
-    let text = checked_text("Black {A1} looks good, but White {A2} cuts. The estimate is {A=}", v, [], true, no_claims)
+    let text = checked_text("Black {A1} looks good, but White {A2} cuts. The estimate is {A=}", v, true, no_claims)
 
     // Then
     assert text.left_out == 0 && text.sentences.len() == 2
-    assert text.sentences[0].text == "Black C17 looks good, but White E17 cuts."
+    assert written(text.sentences[0], v) == "Black C17 looks good, but White E17 cuts."
     assert text.sentences[0].mentions == [Mention { variation: 0, number: 1 }, Mention { variation: 0, number: 2 }]
-    assert text.sentences[1].text == " The estimate is B+1.2"
+    assert text.sentences[1].pieces == [.Words(" The estimate is "), .Lead(12)]
 }
 
 test "given an explanation with moves, points or numbers of its own, when it is checked, then these sentences are left out" {
@@ -270,10 +380,10 @@ test "given an explanation with moves, points or numbers of its own, when it is 
     let raw = "D4 is better. White {A9} kills. See {Z1}! It is {C=}. Ｂ１６ too. ３ points。 Good shape. {A1"
 
     // When
-    let text = checked_text(raw, v, [], true, no_claims)
+    let text = checked_text(raw, v, true, no_claims)
 
     // Then
-    assert text.sentences.len() == 1 && text.sentences[0].text == " Good shape."
+    assert text.sentences.len() == 1 && written(text.sentences[0], v) == " Good shape."
     assert text.left_out == 7
 }
 
@@ -282,8 +392,8 @@ test "given an explanation that is still coming, when its last sentence has no e
     let v = answered()?.entries[0].variations.clone()
 
     // When / Then
-    assert checked_text("First. Sec", v, [], false, no_claims).sentences.len() == 1
-    assert checked_text("First. Sec", v, [], true, no_claims).sentences.len() == 2
+    assert checked_text("First. Sec", v, false, no_claims).sentences.len() == 1
+    assert checked_text("First. Sec", v, true, no_claims).sentences.len() == 2
 }
 
 test "given an engine that is missing, when a question is asked, then it does not wait, and the reviewed tree still answers" {
@@ -342,8 +452,23 @@ test "given a sentence with a number in words or a technique without evidence, w
     let raw = "Black leads by five points. This is a ladder. Good shape."
 
     // When / Then
-    assert checked_text(raw, [], [], true, claims_all).sentences.len() == 1
-    assert checked_text(raw, [], [.Ladder], true, claims_all).sentences.len() == 2
+    assert checked_text(raw, [], true, claims_all).sentences.len() == 1
+    assert checked_text(raw, [a_ladder()], true, claims_all).sentences.len() == 2
+}
+
+/// A variation in which a ladder was found, and one without.
+priv fn a_ladder() -> Variation { Variation { origin: .Best, turns: [], lead: .None, visits: 1, techniques: [.Ladder] } }
+priv fn no_ladder() -> Variation { Variation { origin: .Asked, turns: [], lead: .None, visits: 1 } }
+
+test "given a ladder in one of two variations, when sentences speak of it, then only one about that variation is kept" {
+    // Given
+    let raw = "{A} is a ladder. {B} is a ladder. This is a ladder. {A} and {B} are a ladder."
+
+    // When
+    let text = checked_text(raw, [no_ladder(), a_ladder()], true, claims_all)
+
+    // Then
+    assert text.sentences.len() == 1 && std.text.trim(written(text.sentences[0], [])) == "B is a ladder."
 }
 
 test "given a stone that runs from atari to atari, when its variation is read, then it is a ladder" {
@@ -387,8 +512,8 @@ test "given numbers in unusual shapes, or life and death with or without a revie
     let reviewed: Vec<Variation> = [Variation { origin: .Reviewed(.Solved), turns: [], lead: .None, visits: 0 }]
 
     // When / Then
-    assert checked_text(raw, [], [], true, claims_life).sentences.len() == 1
-    assert checked_text(raw, reviewed, [], true, claims_life).sentences.len() == 1
+    assert checked_text(raw, [], true, claims_life).sentences.len() == 1
+    assert checked_text(raw, reviewed, true, claims_life).sentences.len() == 1
 }
 
 test "given a move that is worse than the best one, when both were searched, then it costs its player the difference" {
@@ -460,4 +585,127 @@ test "given a search that names no best move, when the cost is asked, then it is
 
     // When / Then
     assert e.cost() is .None
+}
+
+test "given the chance to win and the first sight of the network, when KataGo has answered a question, then each line has its own" {
+    // Given
+    let s = two_moves()?
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(2, 2)?))
+    let asked = queries(s.act(.Ask { text: "why not?" }))
+    let base = says([stone(3, 15)?, stone(15, 3)?])
+    base.policy = std.Vec.filled<i64>(362, 1)
+    base.policy[2 * 19 + 2] = 4
+    base.policy[15 * 19 + 3] = 480
+    let best = says([stone(15, 3)?])
+    best.win = .Some(610)
+    let after = says([stone(4, 2)?, stone(2, 4)?])
+    after.win = .Some(380)
+
+    // When
+    let third = queries(s.hear(.Analysed { id: asked[1].id, analysis: base }))
+    let _ = s.hear(.Analysed { id: third[0].id, analysis: best })
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: after })
+
+    // Then
+    let v = s.entries[0].variations.clone()
+    assert v[0].origin == .Asked && v[0].win == .Some(380) && v[0].first_sight == .Some(4)
+    assert v[1].origin == .Best && v[1].win == .Some(610) && v[1].first_sight == .Some(480)
+}
+
+test "given an explanation with the chance to win and the first sight, when it is checked, then both come from the evidence or the sentence is left out" {
+    // Given
+    let v: Vec<Variation> = [
+        Variation { origin: .Asked, turns: [], lead: .None, win: .Some(380), first_sight: .Some(4), visits: 1 }
+        Variation { origin: .Best, turns: [], lead: .None, visits: 1 }
+    ]
+
+    // When
+    let text = checked_text("Then it is {A%}. At first sight {A*}. But {B%}. Or {B*}.", v, true, no_claims)
+
+    // Then
+    assert text.sentences.len() == 2 && text.left_out == 2
+    assert text.sentences[0].pieces == [.Words("Then it is "), .Win(380), .Words(".")]
+    assert text.sentences[1].pieces == [.Words(" At first sight "), .Sight(4), .Words(".")]
+}
+
+test "given shares near the ends, when they are written, then none is certain or impossible" {
+    // Given
+    let never: i64 = 0
+
+    // When / Then
+    assert percent_text(never) == "<1%" && percent_text(10) == "1%" && percent_text(125) == "13%" && percent_text(990) == "99%"
+}
+
+test "given a question in a problem, when the line of KataGo goes elsewhere, then the variation ends before that" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(6, 3)?))
+    let asked = queries(s.act(.Ask { text: "and here?" }))
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(1, 0)?, stone(0, 0)?, stone(15, 15)?, stone(2, 0)?]) })
+
+    // Then
+    assert s.entries[0].variations[0].turns.len() == 3
+}
+
+test "given a question in a problem, when the line of KataGo has a pass, then the variation ends with it" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(6, 3)?))
+    let asked = queries(s.act(.Ask { text: "and here?" }))
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(1, 0)?, .Pass, stone(2, 0)?]) })
+
+    // Then
+    let turns = s.entries[0].variations[0].turns.clone()
+    assert turns.len() == 3 && turns[2].play == .Pass
+}
+
+test "given a game in which KataGo is about to move, when a question is asked and answered, then its move waits until the user is back in the game" {
+    // Given
+    let s = game()?
+    let first = queries(s.act(.Click(at(3, 3)?)))
+
+    // When
+    let asked = s.act(.Ask { text: "is this good?" })
+    let evidence = queries(asked)
+    let during = queries(s.hear(.Analysed { id: evidence[0].id, analysis: says([stone(15, 15)?]) }))
+    let back = queries(s.act(.BackToMainLine))
+
+    // Then
+    assert stopped(asked) == [first[0].id] && during.is_empty() && s.entries[0].answer == .Evidence
+    assert s.playing[0].record.len() == 1 && back.len() == 1
+}
+
+test "given a sentence about a pass without its marker, when it is checked, then it is left out also when the variation has one" {
+    // Given
+    let passing = a_ladder()
+    passing.turns = [tengen.core.Turn { color: .Black, play: .Pass }]
+
+    // When
+    let text = checked_text("White passes. {A} is enough.", [passing], true, { s => Claims { unmarked: s.contains("passes") } })
+
+    // Then
+    assert text.sentences.len() == 1 && text.left_out == 1
+}
+
+test "given a question while KataGo was about to move, when the user goes back to the game, then its answer still belongs to the board" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+    let evidence = queries(s.act(.Ask { text: "is this good?" }))
+    let _ = s.hear(.Analysed { id: evidence[0].id, analysis: says([stone(15, 15)?]) })
+
+    // When
+    let _ = s.act(.BackToMainLine)
+
+    // Then
+    assert s.research.is_empty() && s.is_there(s.entries[0]) && s.entries[0].answer == .Evidence
 }

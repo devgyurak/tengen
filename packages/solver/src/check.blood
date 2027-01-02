@@ -1,0 +1,127 @@
+/// Checks the tree of a problem against its complete solution.
+namespace tengen.solver
+
+@derive(Copy, Eq, Show)
+pub enum Doubt {
+    Area(NoArea)
+    TooLarge
+    /// The side that moves first does not win, or wins also without moving.
+    NoProblem
+    /// The move of this node does not exist in the area.
+    Unknown { node: u64 }
+    /// The result of this node is not certain, or another one.
+    WrongVerdict { node: u64 }
+    /// An answer after which the other side could have done better.
+    WeakAnswer { node: u64 }
+    /// A refutation that leaves something to read, although another one settles it at once.
+    SlowRefutation { node: u64, better: tengen.core.Point }
+    /// A certain first move of the solver is missing after this node.
+    Incomplete { node: u64, move_at: tengen.core.Point }
+    /// Nothing is left to read before this node, or something is left after it.
+    WrongEnd { node: u64 }
+    /// The main line has another length than the level asks for.
+    Level { length: u64 }
+    SeveralSolutions
+}
+
+pub fn check(p: tengen.core.Problem) -> Vec<Doubt> {
+    let out: Vec<Doubt> = []
+    let v = solution(p) catch {
+        NoArea.Target => {
+            out.push(.Area(.Target))
+            return move out
+        }
+        NoArea.Open => {
+            out.push(.Area(.Open))
+            return move out
+        }
+        NoArea.Wall => {
+            out.push(.Area(.Wall))
+            return move out
+        }
+        TooLarge { .. } => {
+            out.push(.TooLarge)
+            return move out
+        }
+    }
+    let solver: Side = if p.goal == .Kill { .Attacker } else { .Defender }
+    let root = if solver == .Attacker { 0u64 } else { 1u64 }
+    if v.winner(root) != .Some(solver) || v.winner(1 - root) != .Some(solver.other()) {
+        out.push(.NoProblem)
+        return move out
+    }
+    let tree = p.tree()
+    v.check_from(mut out, tree, 0, root, solver)
+    let right = 0u64
+    for w in v.ways(root) { if !w.takes_ko && v.winner(w.to) == .Some(solver) { right += 1 } }
+    if right != 1 { out.push(.SeveralSolutions) }
+    let length = v.lengths(solver)[root].to_u64()
+    if !fits(p.level, length) || p.solution().len() != length { out.push(.Level { length }) }
+    move out
+}
+
+/// Every state that play around the target of a problem can reach.
+pub fn solution(p: tengen.core.Problem) -> Solved fails { NoArea, TooLarge } {
+    let (area, stones) = Area.around(p.start().board(), p.target)?
+    (move area).solve(stones)?
+}
+
+/// The depths of the levels in docs/spec.md. Two levels share a border on purpose: there the reviewer decides.
+pub fn fits(l: tengen.core.Level, length: u64) -> bool {
+    match l {
+        .Introductory => length <= 3
+        .Elementary => length >= 3 && length <= 5
+        .Intermediate => length >= 5 && length <= 9
+        .Advanced => length >= 9
+    }
+}
+
+priv fn Solved.way_to(v: Solved, s: u64, b: tengen.core.Branching) -> Option<Way> {
+    let .Some(turn) = b.turn else { return .None }
+    let .Play(p) = turn.play else { return .None }
+    for w in v.ways(s) { if v.area.points[w.point] == p { return .Some(w) } }
+    .None
+}
+
+priv fn Solved.check_from(v: Solved, mut out: Vec<Doubt>, tree: Vec<tengen.core.Branching>, node: u64, s: u64, solver: Side) {
+    let known = 0u32
+    for c in tree[node].children {
+        let .Some(w) = v.way_to(s, tree[c]) else {
+            out.push(.Unknown { node: c })
+            continue
+        }
+        known |= bit(w.point)
+        let winner = v.winner(w.to)
+        if winner is .None || w.takes_ko {
+            out.push(.WrongVerdict { node: c })
+            continue
+        }
+        let won = winner == .Some(solver)
+        let over = won && v.is_over(solver, w.to)
+        if tree[c].verdict is .Some(x) {
+            if x != .Solved || !won { out.push(.WrongVerdict { node: c }) } else if !over { out.push(.WrongEnd { node: c }) }
+            continue
+        }
+        if over { out.push(.WrongEnd { node: c }) }
+        for a in tree[c].children {
+            let .Some(reply) = v.way_to(w.to, tree[a]) else {
+                out.push(.Unknown { node: a })
+                continue
+            }
+            if tree[a].verdict is .Some(x) {
+                if x != .Failed || won || v.winner(reply.to) != .Some(solver.other()) || reply.takes_ko {
+                    out.push(.WrongVerdict { node: a })
+                } else if v.refutation(solver.other(), w.to) is .Some(best) {
+                    if v.is_over(solver.other(), best.to) && !v.is_over(solver.other(), reply.to) { out.push(.SlowRefutation { node: a, better: v.area.points[best.point] }) }
+                }
+                continue
+            }
+            if !won { out.push(.WeakAnswer { node: a }) } else { v.check_from(mut out, tree, a, reply.to, solver) }
+        }
+    }
+    for w in v.ways(s) {
+        if !w.takes_ko && known & bit(w.point) == 0 && v.winner(w.to) is .Some(_) {
+            out.push(.Incomplete { node, move_at: v.area.points[w.point] })
+        }
+    }
+}

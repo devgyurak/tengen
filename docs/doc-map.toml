@@ -4,6 +4,7 @@
 
 watched = [
     "packages/**",
+    "content/**",
     "workspace.blood",
     "scripts/**",
     ".agents/skills/**",
@@ -27,10 +28,16 @@ code = [
     "packages/store/**",
     "packages/gui/**",
     "packages/tengen/**",
+    "packages/solver/**",
     "workspace.blood",
     "scripts/agentic/architecture.py",
 ]
 docs = ["docs/architecture.md"]
+
+[[rule]]
+why = "What a problem file holds, where the problems come from, and how they are checked and reviewed"
+code = ["content/**", "packages/solver/**", "packages/core/src/problem.blood"]
+docs = ["docs/problems.md"]
 
 [[rule]]
 why = "How the parts of the app that are not our code get there"

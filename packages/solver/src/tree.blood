@@ -1,0 +1,110 @@
+/// The tree of a problem from its solution: every move that wins or loses for certain, one answer to each.
+namespace tengen.solver
+
+/// A longer tree is no problem for people, and a move that wins can lead around in a circle.
+const MOST_DEPTH: u64 = 20
+
+/// A node of the tree. The moves of both sides take turns.
+pub struct Node {
+    pub point: u64
+    pub verdict: Option<tengen.core.Verdict>
+    pub next: Vec<Node>
+}
+
+pub struct Found {
+    pub goal: tengen.core.Goal
+    pub solver: Side
+    pub tree: Vec<Node>
+    /// Moves of the main line.
+    pub length: u64
+    /// First moves that win, and first moves that lose.
+    pub right: u64
+    pub wrong: u64
+    /// Moves somewhere in the tree that depend on a ko or a seki. They are left out.
+    pub unclear: u64
+    /// Places in the tree with more than one move that wins.
+    pub choices: u64
+    pub nodes: u64
+}
+
+/// The problem for the side that moves first, if it wins and the other side would win by moving first.
+pub fn Solved.problem(v: Solved, solver: Side) -> Option<Found> {
+    let root = if solver == .Attacker { 0u64 } else { 1u64 }
+    if v.winner(root) != .Some(solver) || v.winner(1 - root) != .Some(solver.other()) { return .None }
+    if v.ends[root] is .Some(_) { return .None }
+    let lengths = v.lengths(solver)
+    if lengths[root] == NO { return .None }
+    let goal: tengen.core.Goal = if solver == .Attacker { .Kill } else { .Live }
+    let out = Found { goal, solver, tree: [], length: lengths[root].to_u64(), right: 0, wrong: 0, unclear: 0, choices: 0, nodes: 0 }
+    let .Some(tree) = v.grow(mut out, lengths, root, 0) else { return .None }
+    for w in v.ways(root) {
+        if w.takes_ko { continue }
+        if v.winner(w.to) == .Some(solver) { out.right += 1 }
+        if v.winner(w.to) == .Some(solver.other()) { out.wrong += 1 }
+    }
+    out.tree = move tree
+    .Some(move out)
+}
+
+priv fn Solved.grow(v: Solved, mut out: Found, lengths: Vec<u32>, s: u64, depth: u64) -> Option<Vec<Node>> {
+    if depth > MOST_DEPTH { return .None }
+    let nodes: Vec<Node> = []
+    let winning = 0u64
+    for w in v.ways(s) {
+        if w.takes_ko { continue }
+        let winner = v.winner(w.to)
+        if winner == .Some(out.solver) {
+            winning += 1
+            out.nodes += 1
+            if v.is_over(out.solver, w.to) {
+                nodes.push(Node { point: w.point, verdict: .Some(.Solved), next: [] })
+                continue
+            }
+            let .Some(answer) = v.hardest(out.solver, lengths, w.to) else { return .None }
+            out.nodes += 1
+            let .Some(next) = v.grow(mut out, lengths, answer.to, depth + 2) else { return .None }
+            nodes.push(Node { point: w.point, verdict: .None, next: [Node { point: answer.point, verdict: .None, next: move next }] })
+        } else if winner == .Some(out.solver.other()) && v.refutation(out.solver.other(), w.to) is .Some(answer) {
+            out.nodes += 2
+            nodes.push(Node { point: w.point, verdict: .None, next: [Node { point: answer.point, verdict: .Some(.Failed), next: [] }] })
+        } else {
+            out.unclear += 1
+        }
+    }
+    if winning > 1 { out.choices += 1 }
+    if winning == 0 { .None } else { .Some(move nodes) }
+}
+
+/// The answer after which the solver needs the most moves; of those the one that leaves the fewest ways to win.
+fn Solved.hardest(v: Solved, solver: Side, lengths: Vec<u32>, s: u64) -> Option<Way> {
+    let best: Option<Way> = .None
+    let length = 0u32
+    let fewest = 0u64
+    for w in v.ways(s) {
+        if w.takes_ko || v.ends[w.to] is .Some(_) { continue }
+        if lengths[w.to] == NO { return .None }
+        let wins = 0u64
+        for x in v.ways(w.to) { if !x.takes_ko && v.winner(x.to) == .Some(solver) { wins += 1 } }
+        if best is .None || lengths[w.to] > length || (lengths[w.to] == length && wins < fewest) {
+            length = lengths[w.to]
+            fewest = wins
+            best = .Some(w)
+        }
+    }
+    move best
+}
+
+/// The quickest answer that settles it for the other side, or at least wins.
+fn Solved.refutation(v: Solved, side: Side, s: u64) -> Option<Way> {
+    let best: Option<Way> = .None
+    let least = NO
+    for w in v.ways(s) {
+        if w.takes_ko || v.winner(w.to) != .Some(side) { continue }
+        let cost = v.far(side, w.to) + (if v.is_over(side, w.to) { 0 } else { 1000 })
+        if cost < least {
+            least = cost
+            best = .Some(w)
+        }
+    }
+    move best
+}

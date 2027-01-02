@@ -1,0 +1,36 @@
+namespace tengen
+
+test "given the languages of the system, when the first is one of the app, then the app starts in it" {
+    // Given
+    let korean = "(\n    \"ko-KR\",\n    \"en-KR\"\n)\n"
+    let traditional = "(\n    \"zh-Hant-TW\"\n)\n"
+    let french = "(\n    \"fr-FR\",\n    \"ko-KR\"\n)\n"
+
+    // When / Then
+    assert first_language(korean) == .Some(.Korean) && first_language(traditional) == .Some(.Chinese)
+    assert first_language(french) is .None && first_language("()") is .None && first_language("(\"") is .None
+}
+
+test "given a time before midnight in London, when the user is in Seoul, then it is the next day there" {
+    // Given
+    let noon: i64 = 20_000 * 86_400 + 43_200
+
+    // When / Then
+    assert day_of(noon, 0) == 20_000 && day_of(noon + 14_400, 32_400) == 20_001 && day_of(noon - 36_000, -28_800) == 19_999
+}
+
+test "given the program of an app, when its resources are looked for, then they are next to its folder" {
+    // Given
+    let program = "/Applications/Tengen.app/Contents/MacOS/tengen"
+
+    // When / Then
+    assert resources_of(program) == "/Applications/Tengen.app/Contents/Resources"
+}
+
+test "given what the system says about its appearance, when it is read, then only its dark one is dark" {
+    // Given
+    let none = ""
+
+    // When / Then
+    assert is_dark_style("Dark\n") && !is_dark_style("Light\n") && !is_dark_style(none)
+}

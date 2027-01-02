@@ -1,0 +1,32 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-020]TGVE[1]TGLV[intermediate]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White will play inside and from the open side. Keep two parts of your space apart, one eye for each.]
+[zh:白棋会从内部和敞开的一侧进攻。把空间分成两部分，各做一只眼。]
+[ko:백은 안쪽과 열린 쪽에서 모두 공격합니다. 공간을 둘로 나누어 각각 한 눈씩 내세요.]
+[ja:白は内側からも開いた側からも攻めてきます。空間を二つに分け、それぞれに一眼を作りましょう。]
+TGKE[qc]
+AB[oa][sb][rb][rc][qc]
+AW[na][nb][sc][oc][nc][sd][rd][qd][pd][od]
+TGTA[sb][rb][rc][qc]
+
+(;B[pc];W[pb]TGRE[failed])
+(;B[qb];W[pb]TGRE[failed])
+(;B[pb];W[qa]
+(;B[pc];W[ra]TGRE[failed])
+(;B[qb];W[ra]TGRE[failed])
+(;B[ra];W[ob]
+(;B[pc];W[pa]TGRE[failed])
+(;B[qb];W[pa]TGRE[failed])
+(;B[pa];W[pc]
+(;B[qb]TGRE[solved])
+(;B[sa];W[qb]TGRE[failed]))
+(;B[sa];W[pc]TGRE[failed]))
+(;B[pa];W[ra]TGRE[failed])
+(;B[ob];W[ra]TGRE[failed])
+(;B[sa];W[pc]TGRE[failed]))
+(;B[qa];W[pb]TGRE[failed])
+(;B[ra];W[pb]TGRE[failed])
+(;B[pa];W[pb]TGRE[failed])
+(;B[ob];W[pb]TGRE[failed])
+(;B[sa];W[pb]TGRE[failed]))

@@ -1,0 +1,8 @@
+/// Solves life-and-death problems completely, to find new ones and to check those in `content/`. A tool for development:
+/// the app does not depend on it.
+Package {
+    name: "tengen.solver"
+    entry: "tengen.solver.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "tengen.core" }]
+}

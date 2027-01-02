@@ -1,0 +1,27 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-013]TGVE[1]TGLV[elementary]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:The side is open, but closing it at once is too slow. Think about the eye in the corner first.]
+[zh:一侧是敞开的，但马上封住太慢。先考虑角上的眼。]
+[ko:한쪽이 열려 있지만 바로 막으면 늦습니다. 귀의 눈을 먼저 생각해 보세요.]
+[ja:片側が開いていますが、すぐに閉じるのでは遅すぎます。まず隅の眼を考えましょう。]
+TGKE[ba]
+AB[ba][ca][cb][cc][cd]
+AW[ae][be][ce][da][db][dc][dd][de]
+TGTA[ba][ca][cb][cc][cd]
+
+(;B[bd];W[ab]TGRE[failed])
+(;B[bc];W[ab]TGRE[failed])
+(;B[ad];W[ab]TGRE[failed])
+(;B[ac];W[bd]TGRE[failed])
+(;B[ab];W[bc]
+(;B[bd];W[ad]
+(;B[ac]TGRE[solved])
+(;B[aa];W[ac]TGRE[failed])
+(;B[bb];W[ac]TGRE[failed]))
+(;B[ad];W[bd]TGRE[failed])
+(;B[ac];W[bd]TGRE[failed])
+(;B[aa];W[bd]TGRE[failed])
+(;B[bb];W[bd]TGRE[failed]))
+(;B[aa];W[bd]TGRE[failed])
+(;B[bb];W[bd]TGRE[failed]))

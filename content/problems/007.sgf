@@ -1,0 +1,20 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-007]TGVE[1]TGLV[introductory]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Your stones are in two groups. Which point joins them and makes an eye at the same time?]
+[zh:你的棋子分成两块。哪一点能连接它们，同时做出一只眼？]
+[ko:내 돌이 두 무리로 나뉘어 있습니다. 둘을 이으면서 눈도 만드는 점은 어디일까요?]
+[ja:自分の石は二つに分かれています。つなぎながら眼も作れる点はどこでしょう？]
+TGKE[rr][rs][rq]
+AB[rs][rr][rq][ps][pr]
+AW[sp][rp][qq][qp][pq][os][or][oq]
+TGTA[rs][rr][rq]
+
+(;B[sq];W[qr]TGRE[failed])
+(;B[sr];W[qr]TGRE[failed])
+(;B[ss];W[sq]TGRE[failed])
+(;B[qr];W[sq]
+(;B[sr]TGRE[solved])
+(;B[ss];W[sr]TGRE[failed])
+(;B[qs];W[sr]TGRE[failed]))
+(;B[qs];W[sq]TGRE[failed]))

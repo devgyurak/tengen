@@ -1,0 +1,36 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-029]TGVE[1]TGLV[advanced]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:No single stone is enough here. Be ready to give stones up and to play on the same point again.]
+[zh:这里只靠一颗子不够。要准备弃子，并在同一点再次落子。]
+[ko:여기서는 한 점만으로 부족합니다. 돌을 버리고 같은 자리에 다시 둘 준비를 하세요.]
+[ja:ここでは一子だけでは足りません。石を捨てて、同じ点にもう一度打つ用意をしましょう。]
+TGKE[cd][bd]
+AB[ae][be][ce][dd][de][ea][eb][ec][ed]
+AW[ab][ad][bd][ca][cd][da][dc]
+TGTA[ad][bd][cd]
+
+(;B[cc];W[bc]TGRE[failed])
+(;B[cb];W[db]
+(;B[cc];W[ba]TGRE[failed])
+(;B[bc];W[cc]TGRE[failed])
+(;B[ba];W[cc]
+(;B[bc];W[bb]TGRE[failed])
+(;B[bb];W[ac]
+(;B[bc];W[aa]
+(;B[cb];W[bb]TGRE[failed])
+(;B[bc];W[bb]TGRE[failed])
+(;B[ba];W[bb]TGRE[failed])
+(;B[bb]TGRE[solved]))
+(;B[aa];W[bc]TGRE[failed]))
+(;B[aa];W[bc]TGRE[failed])
+(;B[ac];W[bb]TGRE[failed]))
+(;B[bb];W[ba]TGRE[failed])
+(;B[aa];W[ba]TGRE[failed])
+(;B[ac];W[ba]TGRE[failed]))
+(;B[bc];W[cc]TGRE[failed])
+(;B[db];W[cb]TGRE[failed])
+(;B[ba];W[cb]TGRE[failed])
+(;B[bb];W[cb]TGRE[failed])
+(;B[aa];W[cb]TGRE[failed])
+(;B[ac];W[cb]TGRE[failed]))

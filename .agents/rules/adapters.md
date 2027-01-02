@@ -21,6 +21,7 @@ An adapter carries out requests of `packages/app/` and brings back events. It de
 ## LLM (`coach`)
 
 - Send only the question, the position and the analysis. No names, events or comments from an SGF, no earlier conversation. The user sees what is sent before the first call.
+- Send only fields that every service with the protocol of Chat Completions knows. A key goes to the origin it was typed for and nowhere else.
 - The answer is untrusted input. It refers to variations by ID and move number; refuse what is not in the analysis.
 - A failure here never stops a game or a problem.
 
@@ -34,3 +35,4 @@ An adapter carries out requests of `packages/app/` and brings back events. It de
 - Nothing slow on the thread of the window. Composing Korean, Japanese and Chinese text, moving the window and cancelling work while KataGo calculates.
 - Test the mapping from pointer to point at the four corners and the centre, at several sizes and scale factors.
 - State is never shown by colour alone.
+- A new screen or control follows [how it looks](../../docs/architecture.md#how-it-looks). Look at it in both appearances, in English and at 960×640 before it is done.

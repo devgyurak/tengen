@@ -1,0 +1,25 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-025]TGVE[1]TGLV[intermediate]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White may capture your stones. What counts is the shape of the hole they leave.]
+[zh:白棋可以提掉你的棋子。关键是提子后留下的空形。]
+[ko:백이 내 돌을 따낼 수 있습니다. 중요한 것은 따낸 뒤에 남는 빈자리의 모양입니다.]
+[ja:白は石を取ることができます。大切なのは、取った跡に残る形です。]
+TGKE[bq]
+AB[aq][ao][bo][co][ds][dr][dq][dp][do]
+AW[ap][bq][bp][cs][cr]
+TGTA[ap][bq][bp]
+
+(;B[cp];W[ar]TGRE[failed])
+(;B[cq];W[ar]TGRE[failed])
+(;B[br];W[ar]TGRE[failed])
+(;B[bs];W[br]TGRE[failed])
+(;B[ar];W[br]
+(;B[cp];W[as]TGRE[failed])
+(;B[cq];W[as]TGRE[failed])
+(;B[bs];W[as]TGRE[failed])
+(;B[as];W[cp];B[cq];W[bs]
+(;B[ar]TGRE[solved])
+(;B[as];W[ar]TGRE[failed])
+(;B[aq];W[ar]TGRE[failed])))
+(;B[as];W[ar]TGRE[failed]))

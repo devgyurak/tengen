@@ -1,0 +1,185 @@
+/// Makes positions by chance and keeps those that are problems. The same seed gives the same ones.
+namespace tengen.solver
+
+/// A generator of numbers that is good enough for shapes (SplitMix64).
+pub struct Chance { state: u64 }
+
+pub fn Chance.new(seed: u64) -> Chance { Chance { state: seed } }
+
+@overflow(wrap)
+fn Chance.next(mut c: Chance) -> u64 {
+    c.state += 0x9e37_79b9_7f4a_7c15
+    let z = c.state
+    z = (z ^ (z >> 30)) * 0xbf58_476d_1ce4_e5b9
+    z = (z ^ (z >> 27)) * 0x94d0_49bb_1331_11eb
+    z ^ (z >> 31)
+}
+
+fn Chance.below(mut c: Chance, n: u64) -> u64 { c.next() % n }
+
+/// What to look for.
+@derive(Copy)
+pub struct Wish {
+    /// Points of the eye space.
+    pub least: u64 = 3
+    pub most: u64 = 7
+    /// Moves of the main line.
+    pub length: u64 = 1
+}
+
+/// A position for a problem: the board with Black to solve it, the target, and the solution.
+pub struct Candidate {
+    pub board: tengen.core.Board
+    pub target: tengen.core.Points
+    pub points: Vec<tengen.core.Point>
+    pub found: Found
+    pub states: u64
+}
+
+/// A group of the defender around some eye space at the edge, with a stone missing or added here and there, and the
+/// attackers around it. None when nothing came out that is worth solving.
+priv fn shape(mut c: Chance, wish: Wish) -> Option<(tengen.core.Board, tengen.core.Points)> {
+    let side = c.below(3) == 0
+    let left: u64 = if side { 6 } else { 0 }
+    let height = 2 + c.below(2)
+    let size = wish.least + c.below(wish.most - wish.least + 1)
+    let .Some(first) = tengen.core.Point.at(left + (if side { 2 } else { c.below(2) }), 0) else { return .None }
+    let space: Vec<tengen.core.Point> = [first]
+    for _ in 0..200u64 {
+        if space.len() >= size { break }
+        let from = space[c.below(space.len())]
+        let near = from.neighbours()
+        let p = near[c.below(near.len())]
+        if p.row() >= height || p.col() >= left + 7 || p.col() < left || space.contains(p) { continue }
+        space.push(p)
+    }
+    // The defenders: all around the space, at the corners only sometimes.
+    let corners = c.below(4)
+    let defenders: Vec<tengen.core.Point> = []
+    for s in space {
+        for p in around(s) {
+            if space.contains(p) || defenders.contains(p) { continue }
+            let diagonal = p.col() != s.col() && p.row() != s.row()
+            if diagonal && corners > 0 && c.below(4) >= corners { continue }
+            defenders.push(p)
+        }
+    }
+    for _ in 0..c.below(3) {
+        if defenders.len() <= 4 { break }
+        let i = c.below(defenders.len())
+        let p = defenders[i]
+        defenders.retain { x => x != p }
+        space.push(p)
+    }
+    let board = tengen.core.Board.from_drawing([])
+    for p in defenders { board.set(p, .Some(.White)) }
+    for _ in 0..c.below(4) {
+        let color: tengen.core.Color = if c.below(5) > 0 { .Black } else { .White }
+        board.set(space[c.below(space.len())], .Some(color))
+    }
+    let wall: Vec<tengen.core.Point> = []
+    for list in [space.clone(), defenders.clone()] {
+        for s in list {
+            for p in around(s) {
+                if space.contains(p) || defenders.contains(p) || wall.contains(p) { continue }
+                wall.push(p)
+                board.set(p, .Some(.Black))
+            }
+        }
+    }
+    // One chain around it, with liberties to spare.
+    if wall.is_empty() { return .None }
+    let .Some(chain) = board.group(wall[0]) else { return .None }
+    for p in wall { if !chain.stones.has(p) { return .None } }
+    if chain.liberties.len() < 6 { return .None }
+    let target = tengen.core.Points.none()
+    for p in board.stones(.White).list() {
+        if board.group(p) is .Some(g) {
+            if g.liberties.is_empty() { return .None }
+            if g.stones.len() > target.len() { target = g.stones }
+        }
+    }
+    for p in board.stones(.Black).list() { if board.group(p) is .Some(g) { if g.liberties.is_empty() { return .None } } }
+    if target.len() < 3 { return .None }
+    .Some((board, target))
+}
+
+priv fn around(p: tengen.core.Point) -> Vec<tengen.core.Point> {
+    let out: Vec<tengen.core.Point> = []
+    for dy in 0..3u64 {
+        for dx in 0..3u64 {
+            if (dx == 1 && dy == 1) || p.col() + dx == 0 || p.row() + dy == 0 { continue }
+            if tengen.core.Point.at(p.col() + dx - 1, p.row() + dy - 1) is .Some(q) { out.push(q) }
+        }
+    }
+    move out
+}
+
+/// Tries one shape. It gives up to two problems: to kill the group and to save it.
+pub fn Chance.candidates(mut c: Chance, wish: Wish) -> Vec<Candidate> {
+    let out: Vec<Candidate> = []
+    let .Some(pair) = shape(mut c, wish) else { return move out }
+    let (board, target) = move pair
+    let .Ok(placed) = try Area.around(board, target) else { return move out }
+    let (area, stones) = move placed
+    let points = area.points.clone()
+    let .Ok(v) = try (move area).solve(stones) else { return move out }
+    for solver in [Side.Attacker, Side.Defender] {
+        let .Some(found) = v.problem(solver) else { continue }
+        if found.length < wish.length || found.right != 1 || found.wrong == 0 || found.unclear > 0 { continue }
+        // Black is always the one to solve it.
+        let candidate = Candidate { board: if solver == .Attacker { board.clone() } else { swapped(board) }, target, points: points.clone(), found: move found, states: v.states() }
+        // The core has to agree that every move is legal, and the finished problem goes through the same check as the others.
+        if candidate.is_sound() { out.push(move candidate) }
+    }
+    move out
+}
+
+priv fn swapped(b: tengen.core.Board) -> tengen.core.Board {
+    let out = tengen.core.Board.from_drawing([])
+    for p in b.stones(.Black).list() { out.set(p, .Some(.White)) }
+    for p in b.stones(.White).list() { out.set(p, .Some(.Black)) }
+    out
+}
+
+fn sgf_name(p: tengen.core.Point) -> str {
+    let letters = "abcdefghijklmnopqrs"
+    "${letters[p.col()..p.col() + 1]}${letters[p.row()..p.row() + 1]}"
+}
+
+fn names(list: Vec<tengen.core.Point>) -> str {
+    let out = ""
+    for p in list { out.push("[${sgf_name(p)}]") }
+    move out
+}
+
+fn Candidate.is_sound(c: Candidate) -> bool {
+    let n = c.found.length
+    let level = if n <= 3 { "introductory" } else if n <= 5 { "elementary" } else if n <= 9 { "intermediate" } else { "advanced" }
+    let goal = if c.found.goal == .Kill { "kill" } else { "live" }
+    let about = "TGID[x]TGVE[1]TGSO[x]TGPE[x]TGLV[$level]TGAC[unconditional]TGKE[${sgf_name(c.points[0])}]TGHE[en:x][zh:x][ko:x][ja:x]TGRV[machine]TGGO[$goal]"
+    let .Ok(problem) = try tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$about${c.setup()}${c.moves()})")) else { return false }
+    check(problem).is_empty()
+}
+
+/// The moves of the tree as SGF.
+pub fn Candidate.moves(c: Candidate) -> str { moves_of(c.found.tree, c.points, true) }
+
+priv fn moves_of(nodes: Vec<Node>, points: Vec<tengen.core.Point>, black: bool) -> str {
+    let out = ""
+    for n in nodes {
+        let verdict = match n.verdict {
+            .Some(.Solved) => "TGRE[solved]"
+            .Some(.Failed) => "TGRE[failed]"
+            .None => ""
+        }
+        let text = ";${if black { "B" } else { "W" }}[${sgf_name(points[n.point])}]$verdict${moves_of(n.next, points, !black)}"
+        if nodes.len() > 1 { out.push("($text)") } else { out.push(text) }
+    }
+    move out
+}
+
+/// The stones of the start and the target as SGF.
+pub fn Candidate.setup(c: Candidate) -> str {
+    "AB${names(c.board.stones(.Black).list())}AW${names(c.board.stones(.White).list())}TGTA${names(c.target.list())}"
+}

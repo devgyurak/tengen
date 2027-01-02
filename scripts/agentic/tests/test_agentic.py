@@ -572,7 +572,7 @@ class Architecture(unittest.TestCase):
 
     def test_files_outside_the_known_packages(self):
         names = files()
-        for name, expected in (("src/a.blood", "belongs to a package"), ("packages/a.blood", "belongs to a package"), ("packages/solver/src/a.blood", "has no line"), ("packages/core/src/a.blood", "package.blood is missing")):
+        for name, expected in (("src/a.blood", "belongs to a package"), ("packages/a.blood", "belongs to a package"), ("packages/unknown/src/a.blood", "has no line"), ("packages/core/src/a.blood", "package.blood is missing")):
             with tempfile.TemporaryDirectory(prefix="tengen-architecture-") as root:
                 for source in ("workspace.blood", "docs/architecture.md"):
                     Path(root, source).parent.mkdir(exist_ok=True)
@@ -581,6 +581,56 @@ class Architecture(unittest.TestCase):
                 Path(root, name).write_text("namespace tengen.core\n", encoding="utf-8")
                 self.assertIn(expected, "\n".join(architecture.check(root, ["workspace.blood", name])))
         self.assertIn("workspace.blood", names)
+
+
+class Problems(unittest.TestCase):
+    FILE = "content/problems/001.sgf"
+
+    def found(self, change=lambda text: text):
+        """What the check says about a copy of content/ in which one file was changed, compared with that file before."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copytree(ROOT / "content", root / "content")
+            (root / "scripts").mkdir()
+            (root / "scripts/problems").write_text("#!/bin/sh\nexit 0\n")  # The solver has its own tests.
+            (root / "scripts/problems").chmod(0o755)
+            git("init", "-q", cwd=root)
+            before = (root / self.FILE).read_text(encoding="utf-8")
+            (root / self.FILE).write_text(change(before), encoding="utf-8")
+            return "\n".join(checks.problems(root, [before]))
+
+    def test_the_problems_as_they_are(self):
+        self.assertEqual("", self.found())
+
+    def test_a_changed_level_needs_another_version(self):
+        self.assertIn("TGVE has to go up", self.found(lambda t: t.replace("TGLV[introductory]", "TGLV[elementary]")))
+        self.assertEqual("", self.found(lambda t: t.replace("TGLV[introductory]", "TGLV[elementary]").replace("TGVE[1]", "TGVE[2]")))
+
+    def test_a_version_cannot_go_down(self):
+        self.assertIn("cannot go down", self.found(lambda t: t.replace("TGVE[1]", "TGVE[0]")))
+
+    def test_a_review_or_another_hint_needs_none(self):
+        self.assertEqual("", self.found(lambda t: t.replace("TGRV[machine]", "TGRV[human:someone:2027-01-02]").replace("[en:", "[en:Look. ")))
+
+    def test_a_committed_change_is_compared_with_where_the_work_began(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            git("init", "-q", cwd=root)
+            for text in ("first", "second"):
+                (root / "content/problems").mkdir(parents=True, exist_ok=True)
+                (root / "content/problems/a.sgf").write_text(text, encoding="utf-8")
+                git("add", "-A", cwd=root)
+                git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "-m", text, cwd=root)
+            with unittest.mock.patch.dict(os.environ, {"TENGEN_BASE": "HEAD~1"}):
+                self.assertEqual(["second", "first"], checks.committed(root))
+
+    def test_no_problems_at_all(self):
+        with tempfile.TemporaryDirectory() as folder:
+            git("init", "-q", cwd=folder)
+            self.assertIn("no problem to live at the level advanced", "\n".join(checks.problems(Path(folder), [])))
+
+    def test_two_problems_with_one_name(self):
+        self.assertIn("has the same TGID", self.found(lambda t: t.replace("TGID[tengen-001]", "TGID[tengen-002]")))
 
 
 class DocsProject(Project):
@@ -624,8 +674,8 @@ class Docs(DocsProject):
         self.assertEqual(doc_sync.ack(self.root, "README.md", "x"), 2)
 
     def test_a_watched_file_without_a_rule(self):
-        self.write("packages/solver/src/a.blood", "namespace x\n")
-        self.assertIn("packages/solver/src/a.blood: no rule", self.problems())
+        self.write("packages/unknown/src/a.blood", "namespace x\n")
+        self.assertIn("packages/unknown/src/a.blood: no rule", self.problems())
 
     def test_a_deleted_file_and_a_deleted_document(self):
         (self.root / "scripts/setup_blood.sh").unlink()

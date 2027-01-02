@@ -29,7 +29,7 @@ fn question_line(q: tengen.app.Query) -> str {
     let bonus: u64 = match q.start.rules { .Chinese => q.start.handicap, .Korean => 0 }
     let komi = tengen.core.halves_text(q.start.komi.halves + 2 * bonus.to_i64())
     out.push(",\"rules\":\"$rules\",\"whiteHandicapBonus\":\"0\",\"komi\":$komi")
-    out.push(",\"maxVisits\":${q.visits},\"analysisPVLen\":$LONGEST_LINE,\"initialPlayer\":\"${q.start.turn.sgf()}\"")
+    out.push(",\"maxVisits\":${q.visits},\"analysisPVLen\":$LONGEST_LINE,\"includePolicy\":true,\"initialPlayer\":\"${q.start.turn.sgf()}\"")
     let stones: Vec<str> = []
     for color in [tengen.core.Color.Black, tengen.core.Color.White] {
         for p in q.start.board.stones(color).list() { stones.push("[\"${color.sgf()}\",\"${p.name()}\"]") }
@@ -39,13 +39,16 @@ fn question_line(q: tengen.app.Query) -> str {
     for t in q.turns { moves.push("[\"${t.color.sgf()}\",\"${move_name(t.play)}\"]") }
     out.push(",\"moves\":[${std.text.join(moves, ",")}]")
     if q.ownership { out.push(",\"includeOwnership\":true") }
-    if q.only is .Some(points) {
-        let names: Vec<str> = ["\"pass\""]
-        for p in points.list() { names.push("\"${p.name()}\"") }
+    if q.only is .Some(near) {
+        let names: Vec<str> = []
+        for row in 0..tengen.core.SIZE {
+            for col in 0..tengen.core.SIZE {
+                if tengen.core.Point.at(col, row) is .Some(p) { if !near.points.has(p) { names.push("\"${p.name()}\"") } }
+            }
+        }
         let list = std.text.join(names, ",")
-        // Only the first move is bound to these points. What follows is free, as in the game.
-        let next = if q.turns.is_empty() { q.start.turn } else { q.turns[q.turns.len() - 1].color.other() }
-        out.push(",\"allowMoves\":[{\"player\":\"${next.sgf()}\",\"moves\":[$list],\"untilDepth\":1}]")
+        // `allowMoves` would be shorter, but takes one player only.
+        out.push(",\"avoidMoves\":[{\"player\":\"B\",\"moves\":[$list],\"untilDepth\":${near.moves}},{\"player\":\"W\",\"moves\":[$list],\"untilDepth\":${near.moves}}]")
     }
     out.push("}\n")
     out
@@ -89,7 +92,7 @@ priv fn text_of(v: std.json.Value, key: str) -> Option<str> {
 priv fn analysis_of(v: std.json.Value) -> Option<tengen.app.Analysis> {
     let .Some(root) = v.get_view("rootInfo") else { return .None }
     let .Some(moves) = v.get_view("moveInfos") else { return .None }
-    let out = tengen.app.Analysis { candidates: [], lead: tenths(root)?, visits: visits_of(root)?, ownership: [] }
+    let out = tengen.app.Analysis { candidates: [], lead: tenths(root)?, win: permille(root, "winrate"), visits: visits_of(root)?, ownership: [] }
     for i in 0..moves.len() {
         let .Some(m) = moves.at_view(i) else { break }
         let .Some(play) = move_of(text_of(m, "move") ?? "") else { return .None }
@@ -101,7 +104,7 @@ priv fn analysis_of(v: std.json.Value) -> Option<tengen.app.Analysis> {
                 line.push(next)
             }
         }
-        out.candidates.push(tengen.app.Candidate { play, lead: tenths(m)?, visits: visits_of(m)?, line: move line })
+        out.candidates.push(tengen.app.Candidate { play, lead: tenths(m)?, win: permille(m, "winrate"), visits: visits_of(m)?, line: move line })
     }
     if v.get_view("ownership") is .Some(list) {
         for i in 0..list.len() {
@@ -110,7 +113,21 @@ priv fn analysis_of(v: std.json.Value) -> Option<tengen.app.Analysis> {
             out.ownership.push(std.f64.to_i64(std.f64.round(share * 100.0)))
         }
     }
+    if v.get_view("policy") is .Some(list) {
+        for i in 0..list.len() {
+            let .Some(x) = list.at_view(i) else { break }
+            let .Some(share) = x.as_f64() else { return .None }
+            out.policy.push(std.f64.to_i64(std.f64.round(share * 1000.0)))
+        }
+    }
     .Some(move out)
+}
+
+/// A share as tenths of a percent.
+priv fn permille(v: std.json.Value, name: str) -> Option<i64> {
+    let .Some(found) = v.get_view(name) else { return .None }
+    let .Some(share) = found.as_f64() else { return .None }
+    .Some(std.f64.to_i64(std.f64.round(share * 1000.0)))
 }
 
 priv fn tenths(v: std.json.Value) -> Option<i64> {

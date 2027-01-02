@@ -1,0 +1,36 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-021]TGVE[1]TGLV[intermediate]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Secure the corner first. When White invades the rest, keep one of the white stones cut off.]
+[zh:先确保角部。白棋侵入其余空间时，要让其中一颗白子无法联络。]
+[ko:먼저 귀를 확보하세요. 백이 나머지 공간에 들어오면 그중 한 점을 끊어 두어야 합니다.]
+[ja:まず隅を確保しましょう。白が残りに入ってきたら、そのうちの一子を切り離します。]
+TGKE[cb][cc]
+AB[ba][cb][cc][cd][ce]
+AW[af][bf][ca][cf][da][db][dc][dd][de][df]
+TGTA[cb][cc][cd][ce]
+
+(;B[be];W[ad]TGRE[failed])
+(;B[bd];W[ac]TGRE[failed])
+(;B[ae];W[be]TGRE[failed])
+(;B[ad];W[ab]TGRE[failed])
+(;B[ac];W[ab]TGRE[failed])
+(;B[ab];W[ad]
+(;B[be];W[ae]TGRE[failed])
+(;B[bd];W[ac]TGRE[failed])
+(;B[ae];W[be]TGRE[failed])
+(;B[ac];W[bc]
+(;B[be];W[bd]TGRE[failed])
+(;B[bd];W[ae]
+(;B[be];W[bb]TGRE[failed])
+(;B[bb]TGRE[solved])
+(;B[aa];W[be]TGRE[failed]))
+(;B[ae];W[be]TGRE[failed])
+(;B[bb];W[bd]TGRE[failed])
+(;B[aa];W[bd]TGRE[failed]))
+(;B[bc];W[ac]TGRE[failed])
+(;B[bb];W[be]TGRE[failed])
+(;B[aa];W[be]TGRE[failed]))
+(;B[bc];W[ad]TGRE[failed])
+(;B[bb];W[bd]TGRE[failed])
+(;B[aa];W[be]TGRE[failed]))

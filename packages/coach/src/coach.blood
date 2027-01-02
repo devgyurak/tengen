@@ -1,0 +1,112 @@
+/// The process that talks to the LLM service. Nothing here waits: the main loop calls `poll` again and again, as with the engine.
+namespace tengen.coach
+
+priv const CURL: str = "/usr/bin/curl"
+
+pub linear struct Coach {
+    priv program: str
+    priv child: Option<std.sys.IoChild>
+    /// The question that the process is about.
+    priv id: u64 = 0
+    priv answer: Answer
+    priv outgoing: std.bytes.Bytes
+    priv incoming: std.bytes.Bytes
+}
+
+pub fn Coach.new() -> Coach { Coach.with_program(CURL) }
+
+fn Coach.with_program(program: str) -> Coach {
+    Coach { program: "$program", child: .None, answer: Answer {}, outgoing: std.bytes.Bytes.new(), incoming: std.bytes.Bytes.new() }
+}
+
+/// Asks for an explanation. One that is under way ends. `glossary` has the Go terms of the language of the question.
+pub fn Coach.ask(mut c: Coach, q: tengen.app.Question, glossary: str, key: Option<str>) -> Vec<tengen.app.Event> needs { std.sys.Process } {
+    c.end()
+    // The key becomes a line of a configuration, so anything else than plain characters could become another line.
+    if key is .Some(k) { if !is_key(k) { return [.ExplanationFailed { id: q.id, why: .BadKey }] } }
+    let command = std.sys.command(c.program)
+    // The first argument keeps a .curlrc of the user out. Everything else comes through standard input, because other
+    // programs can see the arguments of a process.
+    command.args = ["--disable", "--config", "-"]
+    let options = std.sys.SpawnOptions.piped()
+    options.own_group = true
+    let child = std.sys.spawn_io(command, options) catch { std.sys.IoError => return [.ExplanationFailed { id: q.id, why: .Broken }] }
+    c.hold(move child)
+    c.id = q.id
+    c.answer = Answer {}
+    let text = configuration(q.service, key, body(q, glossary))
+    c.outgoing.push_str_range(text, 0, text.len)
+    []
+}
+
+/// Ends the explanation of a question, if it is still the one under way.
+pub fn Coach.stop(mut c: Coach, id: u64) needs { std.sys.Process } { if c.id == id { c.end() } }
+
+/// What has arrived since the last call.
+pub fn Coach.poll(mut c: Coach) -> Vec<tengen.app.Event> needs { std.sys.Process } {
+    let out: Vec<tengen.app.Event> = []
+    if c.child is .None { return move out }
+    let open = c.exchange()
+    let from: u64 = 0
+    for i in 0..c.incoming.len() {
+        if c.incoming.byte(i) != '\n' { continue }
+        c.answer.read_line(c.incoming.view_range(from, i))
+        from = i + 1
+    }
+    c.incoming.consume(from)
+    let text = std.mem.replace(mut c.answer.text, "")
+    if text.len > 0 { out.push(.Explained { id: c.id, text: move text }) }
+    if c.answer.end is .Some(end) {
+        out.push(match end {
+            .Done => .ExplanationDone { id: c.id }
+            .Failed(why) => .ExplanationFailed { id: c.id, why }
+        })
+        c.end()
+    } else if !open {
+        // It ended without saying how.
+        out.push(.ExplanationFailed { id: c.id, why: .Broken })
+        c.end()
+    }
+    move out
+}
+
+pub fn Coach.close(move c: Coach) needs { std.sys.Process } {
+    let Coach { child, .. } = move c
+    if move child is .Some(running) { running.abort() }
+}
+
+priv fn Coach.hold(mut c: Coach, move child: std.sys.IoChild) needs { std.sys.Process } {
+    if std.mem.replace(mut c.child, .Some(move child)) is .Some(old) { old.abort() }
+}
+
+priv fn Coach.end(mut c: Coach) needs { std.sys.Process } {
+    if c.child.take() is .Some(child) { child.abort() }
+    c.outgoing.clear()
+    c.incoming.clear()
+}
+
+/// Moves text in both directions as far as the pipes allow. False when the process has ended.
+priv fn Coach.exchange(mut c: Coach) -> bool needs { std.sys.Process } {
+    let .Some(child) = c.child.take() else { return false }
+    let open = true
+    if !c.outgoing.is_empty() {
+        while !c.outgoing.is_empty() {
+            let n = child.write_some(c.outgoing.view_of()) catch { why => {
+                if why.kind != .WouldBlock { c.outgoing.clear() }
+                break
+            } }
+            c.outgoing.consume(n)
+        }
+        // curl begins when its configuration ends.
+        if c.outgoing.is_empty() { child.close_stdin() }
+    }
+    while open {
+        let n = child.read_stdout_within(mut c.incoming, 0) catch { why => {
+            open = why.kind == .TimedOut
+            break
+        } }
+        if n == 0 { open = false }
+    }
+    c.hold(move child)
+    open
+}

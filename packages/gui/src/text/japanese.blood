@@ -20,13 +20,33 @@ priv fn techniques_ja(all: Vec<tengen.app.Technique>, between: str) -> str {
 
 fn japanese(t: Text) -> str {
     match t {
+        // The start
+        .Home => "ホーム"
+        .DueToday { n } => if n == 0 { "今日の復習" } else { "今日の復習 $n問" }
+        .NothingDue => "今日復習する問題はありません。解けなかった問題は、別の日にここに出ます。"
+        .ProgressTitle => "進み具合"
+        .Solve => "解く"
+        .StartLevel => "始める難易度"
+        .Introduction => "使い方を見る"
+        .WelcomeTitle => "言語と難易度を選んでください"
+        .WelcomeBody => "どちらも設定でいつでも変えられます。すべての難易度を最初から選べます。"
+        .IntroProblems => "詰碁を解く"
+        .IntroProblemsBody => "盤に直接打つと、相手が応じます。ヒントは3段階で見られます。解けなかったときも、正解は自分で見るまで隠れたままで、その問題は別の日にまた出ます。"
+        .IntroGame => "KataGo と19路盤で対局する"
+        .IntroGameBody => "KataGo はこの PC 上で動くので、ネットワークも API キーも要りません。中国ルールと韓国ルールから選べます。一手ごとに保存されるので、途中でやめて後で続けられます。"
+        .IntroAsk => "なぜだめなのかを聞く"
+        .IntroAskBody => "盤上で手を指して質問してください。KataGo が計算した手順を、同じ盤でたどれます。文章の解説は、設定で LLM サービスを接続すると表示されます。接続しなくても、ほかの機能はすべて使えます。"
+        .Skip => "スキップ"
+        .Back => "戻る"
+        .Forward => "次へ"
+        .Begin => "始める"
         // Navigation
         .Continue => "続きから"
         .Problems => "詰碁"
+        .Games => "対局"
         .PlayKataGo => "KataGo と対局"
         .Records => "棋譜"
         .Settings => "設定"
-        .Menu => "メニュー"
         .Cancel => "キャンセル"
         .Close => "閉じる"
         // Problems
@@ -39,7 +59,6 @@ fn japanese(t: Text) -> str {
         }
         .Solved { solved, all } => "$all問中 $solved問 正解"
         .DueCount { n } => "復習 $n問"
-        .LeftCount { n } => "残り $n問"
         .StandingOf(x) => match x {
             .New => "未挑戦"
             .Due => "今すぐ復習"
@@ -52,17 +71,24 @@ fn japanese(t: Text) -> str {
             .Live => "${color_ja(turn)}番。${color_ja(turn)}を生かしてください。"
             .Kill => "${color_ja(turn)}番。${color_ja(turn.other())}を取ってください。"
         }
+        .TaskShort { turn, goal } => match goal {
+            .Live => "${color_ja(turn)}先活"
+            .Kill => "${color_ja(turn)}先${color_ja(turn.other())}死"
+        }
         .TargetMark => "対象の石には四角の印があります。"
         .Unreviewed => "未検証"
         .UnreviewedNote => "この問題はプログラムによる確認だけで、問題も難易度もまだ人が検証していません。そのため結果は統計に入りません。"
         .NoProblems => "この難易度の問題はまだありません。"
-        .Hints => "ヒント"
         .ShowHint { step } => if step <= 1 { "考え方を見る" } else if step == 2 { "重要な石を見る" } else { "初手を見る" }
         .HintStones => "重要な石には三角の印があります。"
         .HintMove { at } => "初手は ${at.name()} です。丸印を付けました。"
         .SolvedClean => "正解です。"
         .SolvedHelped => "助けを使って正解しました。後日もう一度出題します。"
         .Failed => "不正解です。後日もう一度出題します。"
+        .VerdictName(x) => if x == .Solved { "正解" } else { "不正解" }
+        .YourLine => "自分の手順"
+        .SolutionLine => "正解手順"
+        .ShowSolution => "正解を見る"
         .Mistake { number, played, solution } => match solution {
             .Some(m) => "$number手目から違いました。打った手は ${move_name_ja(played)}、正解は ${move_name_ja(m)} です。"
             .None => "$number手目から違いました。打った手は ${move_name_ja(played)} です。"
@@ -73,6 +99,7 @@ fn japanese(t: Text) -> str {
         .NextProblem => "次の問題"
         // The game
         .NewGame => "新しい対局"
+        .RandomColor => "ランダム"
         .YourColor => "あなたの石"
         .ColorName(x) => "${color_ja(x)}"
         .RulesLabel => "ルール"
@@ -82,13 +109,17 @@ fn japanese(t: Text) -> str {
             .Korean => "囲んだ地とアゲハマを数えます。自分の地に打つと一目損です。"
         }
         .KomiLabel => "コミ（白がもらう）"
+        .MoreKomi => "コミを増やす"
+        .LessKomi => "コミを減らす"
         .StartGame => "対局を始める"
+        .AlsoBegun => "ほかの途中のもの"
+        .GameSoFar { moves, rules } => "$moves手、${rules_ja(rules)}"
         .GameConditions { rules, komi } => "${rules_ja(rules)}、コミ ${tengen.core.halves_text(komi.halves)} 目"
         .YourTurn => "あなたの番です"
         .ToPlay(x) => "${color_ja(x)}番"
         .EngineThinks => "KataGo が考えています"
         .GameWaits => "研究中は対局を止めています。"
-        .Prisoners { black, white } => "アゲハマ：黒 $black、白 $white"
+        .Took { n } => "アゲハマ $n"
         .Pass => "パス"
         .LastPassed(x) => "${color_ja(x)}がパスしました。"
         .Resign => "投了"
@@ -114,60 +145,74 @@ fn japanese(t: Text) -> str {
             .Draw => "持碁"
             .NoResult => "無勝負"
         }
+        .OutcomeShort(x) => japanese(.OutcomeOf(x))
         .Disputed => "死に石の印が KataGo の判断と違っていました。"
         // Below the board
         .PreviousMove => "前の手"
         .NextMove => "次の手"
         .MoveOf { n, all } => "$all手中 $n手目"
         .Latest => "最新の手"
+        .Replay => "ここから再生"
+        .PauseReplay => "一時停止"
+        .WatchEngine => "KataGo に続きを打たせる"
+        .StopWatching => "KataGo を止める"
+        .Watching => "KataGo が黒と白の両方を打っています。対局は止まっています。"
+        .GameKindName(x) => match x {
+            .Going => "対局中"
+            .Won => "勝った対局"
+            .Lost => "負けた対局"
+            .Even => "引き分け・無勝負"
+            .Elsewhere => "開いた棋譜"
+        }
         .PlayItOut => "実際に打ってみる"
         .Compare => "自分の手と比べる"
         .SetBookmark => "しおりを付ける"
         .DropBookmark => "しおりを外す"
         .Bookmarks => "しおり"
         .BookmarkAt { n } => "$n手目"
-        .ResearchFrom { n, table } => match table {
-            .Problem => "研究 · 問題の$n手目から分岐"
-            .Game | .Empty => "研究 · 対局の$n手目から分岐"
-        }
+        .ResearchFrom { n } => "検討 · ${n} 手目から分岐"
         .EngineAnswers => "KataGo が応じる"
         .BackToFork => "分岐点に戻る"
         .BackToGame => "対局に戻る"
         .BackToProblem => "問題に戻る"
-        .Undecided => "KataGo は別の場所に打とうとしています。この部分の結果は決まっていません。"
+        .PassedHere(x) => match x {
+            .NothingLeft => "KataGo はパスしました。ここには結果を変える手がもうないと見ています。判定ではありません。"
+            .Ko => "KataGo はパスしました。すぐには取り返せないコウがここにあり、結果はコウ次第かもしれません。"
+        }
         // Questions
-        .AskTitle => "この局面について質問する"
         .AskExample => "例：ここを止めれば生きませんか？"
         .AskButton => "質問する"
         .PointAt => "盤上で手を指す"
         .PointNow => "盤上で指したい場所をクリックしてください。"
         .About { at } => "${at.name()} について"
         .RemovePoint => "場所を消す"
-        .Calculating => "KataGo が計算しています"
+        .Calculating => "計算しています"
         .WhichPoint => "どの手のことですか？盤上でクリックしてください。"
         .Explaining => "解説を書いています"
         .StopAnswer => "止める"
         .Stopped => "止めました。"
-        .NoEvidence => "KataGo から答えがありませんでした。盤はそのままなので、もう一度質問できます。"
+        .NoEvidence => "答えがありませんでした。盤はそのままなので、もう一度質問できます。"
         .CoachFailed(x) => match x {
             .Offline => "接続がないため、文章の解説はありません。変化図はそのまま有効です。"
-            .BadKey => "API キーが拒否されました。設定で確認してください。"
-            .Limit => "API キーの上限に達しました。後でもう一度お試しください。"
+            .BadKey => "サービスが API キーを拒否しました。設定で確認してください。"
+            .Limit => "サービスの利用上限に達しました。後でもう一度お試しください。"
             .Broken => "解説を読み取れませんでした。変化図はそのまま有効です。"
             .TooSlow => "解説に時間がかかりすぎました。変化図はそのまま有効です。"
+            .Refused => "サービスがリクエストを受け付けませんでした。設定でキー、アドレス、モデルを確認してください。"
         }
-        .NoKeyNote => "変化図は KataGo と問題の正解によるものです。文章の解説が必要な場合は、設定で API キーを追加してください。"
-        .ConsentTitle => "この質問を Anthropic に送りますか？"
-        .ConsentBody => "送るもの：質問、盤上の局面、変化図、API キー。送らないもの：名前、ほかの対局、以前の質問。"
+        .NoKeyNote => "文章の解説を見るには LLM サービスを設定してください。"
+        .ConsentTitle { host } => "この質問を ${host} に送りますか？"
+        .ConsentBody => "送るもの：質問、この局面、変化図と KataGo の推定値、API キー（ある場合）。送らないもの：名前、他の対局、以前の質問。"
         .Allow => "送る（今後も）"
         .NotNow => "送らない"
         .LeftOut { n } => "解析に根拠がないため省いた文：$n"
-        .VariationTitle { name, origin } => "$name · ${origin_name_ja(origin)}"
+        .OriginName(x) => "${origin_name_ja(x)}"
         .MoveName(x) => "${move_name_ja(x)}"
-        .LeadAfter { lead, visits } => "KataGo の推定：$lead（探索 $visits 回）"
         .Cost { points } => "KataGo の手に比べて約 $points 目の損です。"
         .NoCost => "KataGo は両方の手をほぼ同じ価値と見ています。"
-        .SeenTechniques { names } => "変化図に現れる手筋：${techniques_ja(names, "、")}"
+        .LeadOf { tenths } => if tenths == 0 { "互角" } else { "${color_ja(if tenths > 0 { .Black } else { .White })} ${tengen.app.tenths_text(tenths)}目リード" }
+        .WinOf { black } => "${color_ja(if black >= 500 { .Black } else { .White })}の勝率 ${tengen.app.percent_text(if black >= 500 { black } else { 1000 - black })}"
+        .SeenTechniques { names } => techniques_ja(names, "、")
         .PositionGone => "この局面はもう盤上にありません。"
         .CompareTitle => "あなたの手と KataGo の手"
         // Game records
@@ -186,13 +231,13 @@ fn japanese(t: Text) -> str {
         .OpenRecord => "棋譜を開く"
         // Settings
         .LanguageLabel => "言語"
-        .KeyTitle => "Anthropic API キー"
-        .KeyNote => "文章の解説にだけ必要です。対局、問題、変化図はキーなしで使えます。キーは macOS のキーチェーンに保存します。"
+        .KeyTitle => "LLM サービス"
+        .KeyNote => "KataGo が見つけたことを文章にします。OpenAI 互換 API のサービスなら、この PC 上のものも含めてどれでも使えます。対局、詰碁、変化図はこれがなくても使えます。キーはサービスごとに macOS のキーチェーンに保管します。"
         .KeyThere => "キーは保存済みです。"
         .KeyTyped { n } => "$n文字を入力しました。内容は表示しません。"
-        .SaveKey => "キーを保存"
+        .SaveKey => "保存"
         .RemoveKey => "キーを削除"
-        .MaySend => "毎回確認せずに質問を Anthropic に送る"
+        .MaySend { host } => "毎回確認せずに ${host} へ質問を送る"
         .EngineState(x) => match x {
             .Starting => "KataGo を起動しています。1分ほどかかることがあります。"
             .Ready => "KataGo の準備ができました。このコンピューターで動いています。"
@@ -201,6 +246,38 @@ fn japanese(t: Text) -> str {
         }
         .AskEngineAgain => "KataGo をもう一度試す"
         .Credits => "Tengen には David J. Wu と貢献者による KataGo と、そのネットワークが含まれています。ライセンスはアプリ内にあります。"
+        // Agents and the LLM service
+        .Explainer => "解説"
+        .AddressLabel => "アドレス"
+        .ModelLabel => "モデル"
+        .KeyLabel => "API キー"
+        .ModelNote => "サービスが使うモデルの名前です。必ず入力してください。"
+        .NearNote => "この PC や自分のネットワーク内のサーバーには、通常キーは不要です。"
+        .BadAddress => "このアドレスは使えません。https:// で始まる必要があります。http:// はこの PC と自分のネットワークでのみ使えます。"
+        .AppearanceLabel => "外観"
+        .LeadLabel => "目数差"
+        .WinLabel => "勝率"
+        .SightLabel => "読まずに選ぶ確率"
+        .EstimateNote => "各変化図の初手の後の KataGo の推定値"
+        .FirstMove => "初手"
+        .LastMove => "最終手"
+        .Searched { lines, visits } => "変化図を計算：${lines} · 探索 ${visits} 回"
+        .FromSolution { lines } => "解答から：${lines}"
+        .WroteIt => "解説済み。手と数値は変化図から"
+        .AppearanceName(x) => match x {
+            .System => "システムに合わせる"
+            .Light => "ライト"
+            .Dark => "ダーク"
+        }
+        .AgentState(x) => match x {
+            .Off => "未設定"
+            .Starting => "起動中"
+            .Idle => "待機中"
+            .Working => "作業中"
+            .NeedsYou => "あなたの番"
+            .Done => "完了"
+            .Stopped => "停止"
+        }
         // Notices
         .Refused(x) => match x {
             .Occupied => "そこにはすでに石があります。"
@@ -227,6 +304,17 @@ fn japanese(t: Text) -> str {
         }
         .FileSaved => "ファイルを保存しました。"
         .NoOtherProblem => "この難易度にはほかの問題がありません。別の難易度を選べます。"
+        // The window
+        .Search => "検索"
+        .SearchExample => "問題・対局・コマンドを検索"
+        .NothingFound => "見つかりません"
+        .Sidebar => "サイドバー"
+        .CloseTab => "タブを閉じる"
+        .Board => "碁盤"
+        .MovesTitle => "手順"
+        .ChatTitle => "チャット"
+        .ChatHelp => "盤上の局面について質問できます。KataGo が計算し、答えに変化図を添えます。"
+        .UnreviewedListNote => "これらの問題はプログラムによる確認だけで、問題も難易度もまだ人が検証していません。そのため結果は統計に入りません。"
         // For screen readers
         .BoardLabel { latest } => "碁盤、19路。最後の手：$latest"
         .NoMove => "なし"

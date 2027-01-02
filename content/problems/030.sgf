@@ -1,0 +1,32 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-030]TGVE[1]TGLV[advanced]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Three stones in a row leave a hole with one vital point. Take away White's other space before you need it.]
+[zh:三颗连成一线的棋子被提后，空处只有一个要点。在用到它之前，先破掉白棋的其他空间。]
+[ko:나란한 세 점이 잡히면 그 빈자리에는 급소가 하나입니다. 그 전에 백의 다른 공간을 없애세요.]
+[ja:一列に並んだ三子が取られた跡には急所が一つあります。その前に白のほかの空間を奪いましょう。]
+TGKE[jq][kq][iq]
+AB[ms][fs][mr][ir][fr][mq][gq][fq][mp][lp][kp][jp][ip][hp][gp]
+AW[ls][lr][hr][gr][kq][jq][iq][hq]
+TGTA[hr][gr][kq][jq][iq][hq]
+
+(;B[jr];W[js]
+(;B[is];W[hs]TGRE[failed])
+(;B[hs];W[gs]TGRE[failed])
+(;B[gs];W[kr]TGRE[failed])
+(;B[ks];W[kr]TGRE[failed])
+(;B[kr];W[is]
+(;B[hs];W[gs]TGRE[failed])
+(;B[gs];W[hs];B[lq];W[ks]
+(;B[ir];W[jr]TGRE[failed])
+(;B[jr]TGRE[solved])
+(;B[kr];W[jr]TGRE[failed]))
+(;B[lq];W[ks]TGRE[failed]))
+(;B[lq];W[is]TGRE[failed]))
+(;B[is];W[jr]TGRE[failed])
+(;B[js];W[jr]TGRE[failed])
+(;B[hs];W[jr]TGRE[failed])
+(;B[gs];W[jr]TGRE[failed])
+(;B[ks];W[jr]TGRE[failed])
+(;B[kr];W[jr]TGRE[failed])
+(;B[lq];W[jr]TGRE[failed]))

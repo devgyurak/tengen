@@ -1,0 +1,323 @@
+/// Where the app opens: the home page, and before it on the first start the introduction.
+namespace tengen.gui
+
+// ---------------------------------------------------------------- home
+
+/// Something that was begun and is not finished.
+struct Going {
+    stone: Option<tengen.core.Color>
+    name: str
+    detail: str
+    /// The position to show. Nothing for a game that was not read.
+    place: Option<tengen.core.Position>
+    /// Which problem it is, or nothing for a game.
+    problem: Option<u64> = .None
+    msg: Msg
+}
+
+/// Besides the two boards.
+priv const MOST_GOING: u64 = 5
+
+/// What can be gone on with, the latest first: problems and games that are open, then games from the records.
+fn going_on(s: tengen.app.State, look: Look) -> Vec<Going> {
+    let out: Vec<Going> = []
+    let games: Vec<u64> = []
+    // A new game can get the tab of an old one, so the tabs do not say what was begun last.
+    let begun: Vec<u64> = s.parked.map({ x => x.session })
+    if s.table != .Empty { begun.push(s.session) }
+    begun.sort()
+    for i in 0..begun.len() {
+        let id = begun[begun.len() - 1 - i]
+        if s.table != .Empty && s.session == id { going(s, look, s.tab, s.table, s.solving, s.playing, mut out, mut games) }
+        for x in s.parked { if x.session == id { going(s, look, x.tab, x.table, x.solving, x.playing, mut out, mut games) } }
+    }
+    for i in 0..s.games.len() {
+        let g = s.games[s.games.len() - 1 - i].clone()
+        if g.outcome is .Some(_) || g.me is .None || games.contains(g.id) { continue }
+        out.push(Going { stone: g.me, name: "KataGo", detail: look.say(.GameSoFar { moves: g.moves, rules: g.rules }), place: g.last.clone(), msg: .Act(.OpenGame { id: g.id }) })
+    }
+    move out
+}
+
+priv fn going(s: tengen.app.State, look: Look, tab: u64, table: tengen.app.Table, solving: Vec<tengen.app.Solving>, playing: Vec<tengen.app.Game>, mut out: Vec<Going>, mut games: Vec<u64>) {
+    if table == .Problem {
+        let p = solving[0].attempt.problem()
+        if solving[0].attempt.verdict() is .Some(_) { return }
+        for i in 0..s.problems.len() {
+            if s.problems[i].id == p.id { out.push(Going { stone: .None, name: problem_name(look, s, p), detail: look.say(.TaskShort { turn: p.start().turn(), goal: p.goal }), place: .Some(p.start()), problem: .Some(i), msg: .Act(.Switch { tab }) }) }
+        }
+        return
+    }
+    let g = playing[0].clone()
+    games.push(g.id)
+    if !(g.phase is .Turns | .Counting) || g.me is .None { return }
+    out.push(Going { stone: g.me, name: "KataGo", detail: look.say(.GameSoFar { moves: g.record.len(), rules: g.record.last().rules() }), place: .Some(g.record.last()), msg: .Act(.Switch { tab }) })
+}
+
+/// A problem is shown as a part of the board that is so much wider than high. A game is shown on the whole board.
+priv const PART: f32 = 1.46
+/// Between the two boards, and between the parts of the page.
+priv const HOME_GAP: f32 = 32.0
+
+/// The two things to do are two boards side by side: the problem to solve and the game to play. What one does less often
+/// is below them and smaller.
+fn draw_home(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32, mut v: ui.View<Msg>) {
+    draw_notice(s, look, mut v)
+    // As large as the window allows, with room for what is below.
+    let side = std.num.clamp<f32>(std.num.min<f32>((width - 2.0 * EDGE - HOME_GAP) / (PART + 1.0), height * 0.47), 190.0, 480.0).floor()
+    let part = (side * PART).floor()
+    let room = part + HOME_GAP + side
+    let all = going_on(s, look)
+    let game: Option<u64> = .None
+    let begun: Option<u64> = .None
+    for i in 0..all.len() {
+        // A game that was not read has no picture, so it is only in the list.
+        if all[i].stone is .Some(_) { if game is .None && all[i].place is .Some(_) { game = .Some(i) } } else if begun is .None { begun = .Some(i) }
+    }
+    let first = match begun { .Some(i) => all[i].problem, .None => tengen.app.first_problem(s.problems, s.results, u.level, s.day) }
+    v.scroll("home", ui.Box { h: .Fill }) { mut v => v.col("page", ui.Box { align: .Center, pad: ui.Insets { top: 18.0, bottom: 24.0 } }) { mut v => v.col("rows", ui.Box { w: .Fixed(room), gap: HOME_GAP }) { mut v =>
+        v.row("boards", ui.Box { gap: HOME_GAP }) { mut v =>
+            if first is .Some(i) { draw_problem_to_solve(s, i, if begun is .Some(k) { .Some(all[k].msg.clone()) } else { .None }, part, side, look, mut v) }
+            draw_game_to_play(u.conditions(s), if game is .Some(k) { .Some(all[k].clone()) } else { .None }, side, look, mut v)
+        }
+        let due = tengen.app.due_today(s.problems, s.results, s.day)
+        // The only one is above already.
+        if !due.is_empty() && !(due.len() == 1 && first == .Some(due[0])) {
+            section(look, mut v, "due", look.say(.DueToday { n: due.len() })) { mut v => draw_due(s, due, room, look, mut v) }
+        }
+        let more: Vec<Going> = []
+        for i in 0..all.len() { if game != .Some(i) && begun != .Some(i) { more.push(all[i].clone()) } }
+        more.truncate(MOST_GOING)
+        if !more.is_empty() {
+            section(look, mut v, "more", look.say(.AlsoBegun)) { mut v => for i in 0..more.len() { draw_going(more[i], i, look, mut v) } }
+        }
+        section(look, mut v, "progress", look.say(.ProgressTitle)) { mut v =>
+            v.row("levels", ui.Box { gap: 28.0 }) { mut v => for i in 0..tengen.core.LEVELS.len() { draw_standing(s, tengen.core.LEVELS[i], i, look, mut v) } }
+            if due.is_empty() { v.col("none", ui.Box { pad: ui.Insets { top: 10.0 } }) { mut v => look.words(mut v, look.say(.NothingDue), .Faint) } }
+        }
+    } } }
+}
+
+/// Parts of the page have a name and no frame.
+priv fn section(look: Look, mut v: ui.View<Msg>, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
+        look.words(mut v, name, .Label)
+        v.describe_heading()
+        v.col("do", ui.Box { gap: 2.0 }, body)
+    }
+}
+
+/// A board that can be clicked, and below it what it is and the button.
+priv fn draw_lead(look: Look, mut v: ui.View<Msg>, key: str, w: f32, title: str, move msg: Msg, board: |mut ui.View<Msg>| -> (), below: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fixed(w), gap: 14.0 }) { mut v =>
+        v.col("board", ui.Box { style: v.style(ui.Style { radius: ROUND, ..look.live(false, v.scope_id().child("board")) }) }, board)
+        v.on_click(move msg)
+        v.describe_label(title)
+        v.col("about", ui.Box { gap: 6.0 }) { mut v =>
+            look.words(mut v, title, .Title)
+            v.describe_heading()
+            below(mut v)
+        }
+    }
+}
+
+/// The problem that is open, or the one that comes next.
+priv fn draw_problem_to_solve(s: tengen.app.State, i: u64, begun: Option<Msg>, w: f32, h: f32, look: Look, mut v: ui.View<Msg>) {
+    let p = s.problems[i].clone()
+    let msg = match begun { .Some(m) => m.clone(), .None => Msg.Act(.OpenProblem { id: p.id.clone() }) }
+    let label: Text = if begun is .Some(_) { .Continue } else { .Solve }
+    draw_lead(look, mut v, "problem", w, look.say(.Task { turn: p.start().turn(), goal: p.goal }), msg.clone(), { mut v => draw_diagram(p.start(), [], true, w, h, look, mut v, [], 13.0) }) { mut v =>
+        v.row("which", ui.Box { h: .Fixed(18.0), gap: 10.0, align: .Center }) { mut v =>
+            look.line(mut v, problem_name(look, s, p), .Soft)
+            if tengen.app.standing(s.results, p, s.day) == .Due {
+                v.row("due", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    look.sign(mut v, "arrow.counterclockwise", 9.0, look.p.text)
+                    look.small(mut v, look.say(.StandingOf(.Due)), look.p.text)
+                }
+            }
+        }
+        v.row("do", ui.Box { pad: ui.Insets { top: 6.0 } }) { mut v => look.button(mut v, "solve", label, .Main, msg.clone()) }
+    }
+}
+
+/// The game that was begun last, or an empty board for a new one.
+priv fn draw_game_to_play(f: Form, begun: Option<Going>, side: f32, look: Look, mut v: ui.View<Msg>) {
+    let empty = tengen.core.Position.empty(f.rules, f.komi)
+    let place = match begun { .Some(g) => g.place.clone() ?? empty, .None => empty }
+    let msg = match begun { .Some(g) => g.msg.clone(), .None => Msg.Act(.Go(.NewGame)) }
+    draw_lead(look, mut v, "game", side, look.say(.PlayKataGo), msg.clone(), { mut v => draw_diagram(place, [], true, side, side, look, mut v, whole_board()) }) { mut v =>
+        v.row("which", ui.Box { h: .Fixed(18.0), gap: 7.0, align: .Center }) { mut v =>
+            if begun is .Some(g) {
+                if g.stone is .Some(c) { look.stone_sign(mut v, c, 11.0) }
+                look.one_line(mut v, "detail", g.detail, .Soft)
+            } else { look.one_line(mut v, "detail", look.say(.GameConditions { rules: f.rules, komi: f.komi }), .Soft) }
+        }
+        v.row("do", ui.Box { gap: 4.0, pad: ui.Insets { top: 6.0 } }) { mut v =>
+            if begun is .Some(_) { look.button(mut v, "go on", .Continue, .Normal, msg.clone()) }
+            look.button(mut v, "new", .NewGame, if begun is .Some(_) { .Quiet } else { .Normal }, .Act(.Go(.NewGame)))
+        }
+    }
+}
+
+/// Two corners, between which everything lies.
+priv fn whole_board() -> Vec<tengen.core.Point> {
+    let out: Vec<tengen.core.Point> = []
+    for name in ["A1", "T19"] { if tengen.core.Point.from_name(name) is .Some(p) { out.push(p) } }
+    move out
+}
+
+priv const HOME_ROW: f32 = 30.0
+/// Rows reach beyond their text on both sides, where they show the pointer.
+priv const INSIDE: f32 = 8.0
+
+priv fn draw_going(g: Going, i: u64, look: Look, mut v: ui.View<Msg>) {
+    let style = v.style(look.live(false, v.id_at("going", i)))
+    v.row_at("going", i, ui.Box { h: .Fixed(HOME_ROW), gap: 9.0, align: .Center, style, pad: ui.Insets { left: INSIDE, right: INSIDE } }) { mut v =>
+        if g.stone is .Some(c) { v.row("sign", ui.Box { w: .Fixed(17.0), justify: .Center }) { mut v => look.stone_sign(mut v, c, 11.0) } } else { look.sign(mut v, "scope", 11.0, look.p.dim) }
+        v.row("name", ui.Box { w: .Fixed(110.0) }) { mut v => look.one_line(mut v, "text", g.name, .Plain) }
+        look.one_line(mut v, "detail", g.detail, .Soft)
+        look.sign(mut v, "chevron.right", 9.0, look.p.faint)
+    }
+    v.on_click(g.msg.clone())
+    v.describe_label("${g.name}, ${g.detail}")
+}
+
+/// The problems that are due, as many as stand in a row.
+priv fn draw_due(s: tengen.app.State, due: Vec<u64>, room: f32, look: Look, mut v: ui.View<Msg>) {
+    let fit = ((room + 12.0) / 162.0).floor()
+    let side = ((room + 12.0) / fit - 12.0).floor()
+    v.row("problems", ui.Box { gap: 12.0 }) { mut v =>
+        for i in 0..std.num.min<u64>(due.len(), fit.to_u64()) {
+            let p = s.problems[due[i]].clone()
+            let style = v.style(look.live(false, v.id_at("problem", i)))
+            v.col_at("problem", i, ui.Box { w: .Fixed(side), style }) { mut v =>
+                draw_diagram(p.start(), [], true, side, (side * 0.66).floor(), look, mut v)
+                v.row("name", ui.Box { h: .Fixed(26.0), align: .Center }) { mut v => look.one_line(mut v, "text", problem_name(look, s, p), .Soft) }
+            }
+            v.on_click(.Act(.OpenProblem { id: p.id.clone() }))
+            v.describe_label("${problem_name(look, s, p)}: ${look.say(.Task { turn: p.start().turn(), goal: p.goal })}")
+        }
+    }
+}
+
+/// A level with a piece of a bar for each of its problems. Solved ones are high, those to do again are open, new ones are
+/// a line, so that nobody needs the colour. Only what is due is counted: results of problems that no person has reviewed
+/// are no statistics.
+priv fn draw_standing(s: tengen.app.State, level: tengen.core.Level, i: u64, look: Look, mut v: ui.View<Msg>) {
+    let name = look.say(.LevelName(level))
+    let p = tengen.app.progress(s.problems, s.results, level, s.day)
+    let style = v.style(look.live(false, v.id_at("level", i)))
+    v.col_at("level", i, ui.Box { gap: 8.0, style, pad: ui.Insets { top: 8.0, bottom: 8.0 } }) { mut v =>
+        v.row("name", ui.Box { h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
+            look.one_line(mut v, "text", name, .Strong)
+            look.code(mut v, "${p.all}", SMALL, look.p.faint)
+        }
+        v.row("bar", ui.Box { h: .Fixed(8.0), gap: 2.0, align: .Center }) { mut v =>
+            let n: u64 = 0
+            for x in s.problems {
+                if x.level != level { continue }
+                n += 1
+                let (h, style) = match tengen.app.standing(s.results, x, s.day) {
+                    .Solved => (8.0f32, ui.Style { bg: .Some(color_of(look.p.good)), radius: 1.5 })
+                    .Due | .Later => (8.0f32, ui.Style { border: .Some(color_of(look.p.text)), border_w: 1.0, radius: 1.5 })
+                    .New => (2.0f32, ui.Style { bg: .Some(color_of(look.p.faint)) })
+                }
+                v.row_ix(n, ui.Box { h: .Fixed(h), style: v.style(style) }) { mut _ => }
+            }
+        }
+        if p.due > 0 { look.small(mut v, look.say(.DueCount { n: p.due }), look.p.text) }
+    }
+    v.on_click(.PickLevel(level))
+    v.describe_label("$name, ${look.say(.DueCount { n: p.due })}")
+}
+
+// ---------------------------------------------------------------- the introduction
+
+/// The choices, and three pages on what the app is for.
+const STEPS: u64 = 4
+priv const LEFT: f32 = 320.0
+priv const RIGHT: f32 = 380.0
+priv const APART: f32 = 48.0
+/// The height of what changes, so that the buttons below it stay where they are.
+priv const PAGE: f32 = 390.0
+
+/// It fills the window. Words are on the left, on the right is what they are about.
+fn draw_welcome(s: tengen.app.State, u: Ui, look: Look, above: f32, mut v: ui.View<Msg>) {
+    let (title, body): (Text, Text) = match u.step {
+        0 => (.WelcomeTitle, .WelcomeBody)
+        1 => (.IntroProblems, .IntroProblemsBody)
+        2 => (.IntroGame, .IntroGameBody)
+        _ => (.IntroAsk, .IntroAskBody)
+    }
+    v.col("welcome", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: above, bottom: above } }) { mut v =>
+        draw_notice(s, look, mut v)
+        v.spacer("over", .Fixed(1.0), .Fill)
+        v.row_ix(u.step, ui.Box { w: .Fixed(LEFT + APART + RIGHT), h: .Fixed(PAGE), gap: APART }) { mut v =>
+            v.col("words", ui.Box { w: .Fixed(LEFT), gap: 10.0 }) { mut v =>
+                look.words(mut v, look.say(title), .Title)
+                v.describe_heading()
+                look.words(mut v, look.say(body), .Soft)
+                if u.step == 2 { draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine))) }
+            }
+            v.col("picture", ui.Box { w: .Fixed(RIGHT), gap: 18.0 }) { mut v =>
+                match u.step {
+                    0 => draw_choices(s, u, look, mut v)
+                    1 => if tengen.app.first_problem(s.problems, s.results, u.level, s.day) is .Some(i) { draw_diagram(s.problems[i].start(), [], true, RIGHT, (RIGHT * 0.72).floor(), look, mut v) }
+                    2 => draw_diagram(tengen.core.Position.empty(.Chinese, tengen.core.Rules.Chinese.usual_komi()), turns_at(["Q16", "D4", "Q3", "D16", "F17", "C14"], .Black), true, RIGHT, RIGHT, look, mut v)
+                    _ => {
+                        let corner = tengen.core.Position.empty(.Chinese, tengen.core.Rules.Chinese.usual_komi())
+                        if tengen.core.Point.from_name("Q16") is .Some(p) { let _ = try corner.play(.Play(p)) }
+                        draw_diagram(corner, turns_at(["O17", "R14", "R18", "R17", "L17"], .White), true, RIGHT, (RIGHT * 0.72).floor(), look, mut v)
+                    }
+                }
+            }
+        }
+        v.row("steps", ui.Box { w: .Fixed(LEFT + APART + RIGHT), h: .Fixed(BAR), gap: 8.0, align: .Center }) { mut v =>
+            let last = u.step + 1 == STEPS
+            look.code(mut v, "${u.step + 1} / $STEPS", SMALL, look.p.faint)
+            v.spacer("gap", .Fill, .Fixed(1.0))
+            if !last { look.button(mut v, "skip", .Skip, .Quiet, .Begin) }
+            if u.step > 0 { look.button(mut v, "back", .Back, .Normal, .Turn(-1)) }
+            if last { look.button(mut v, "begin", .Begin, .Main, .Begin) } else { look.button(mut v, "forward", .Forward, .Main, .Turn(1)) }
+        }
+        v.spacer("under", .Fixed(1.0), .Fill)
+    }
+}
+
+/// Moves of both sides in turn, for a picture.
+fn turns_at(names: Vec<str>, first: tengen.core.Color) -> Vec<tengen.core.Turn> {
+    let out: Vec<tengen.core.Turn> = []
+    let color = first
+    for name in names {
+        if tengen.core.Point.from_name(name) is .Some(p) { out.push(tengen.core.Turn { color, play: .Play(p) }) }
+        color = color.other()
+    }
+    move out
+}
+
+priv fn draw_choices(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    v.col("language", ui.Box { gap: 6.0 }) { mut v =>
+        look.words(mut v, look.say(.LanguageLabel), .Label)
+        look.group(mut v, "choices") { mut v =>
+            for l in tengen.core.LANGUAGES { Look { language: l, ..look }.choice(mut v, l.code(), language_name(l), s.settings.language == l, .Act(.SetLanguage(l))) }
+        }
+    }
+    v.col("level", ui.Box { gap: 6.0 }) { mut v =>
+        look.words(mut v, look.say(.StartLevel), .Label)
+        for i in 0..tengen.core.LEVELS.len() {
+            let l = tengen.core.LEVELS[i]
+            let chosen = u.level == l
+            let style = v.style(look.live(chosen, v.id_at("level", i)))
+            v.row_at("level", i, ui.Box { gap: 8.0, style, pad: ui.Insets { left: 10.0, right: 10.0, top: 8.0, bottom: 8.0 } }) { mut v =>
+                v.col("text", ui.Box { gap: 2.0 }) { mut v =>
+                    look.words(mut v, look.say(.LevelName(l)), if chosen { .Strong } else { .Plain })
+                    look.words(mut v, look.say(.LevelGuide(l)), .Faint)
+                }
+                v.row("sign", ui.Box { w: .Fixed(18.0), pad: ui.Insets { top: 3.0 } }) { mut v => if chosen { look.sign(mut v, "checkmark", 11.0, look.p.text) } }
+            }
+            v.on_click(.PickStart(l))
+            v.describe_label("${look.say(.LevelName(l))}. ${look.say(.LevelGuide(l))}")
+            v.describe_radio(chosen)
+        }
+    }
+}

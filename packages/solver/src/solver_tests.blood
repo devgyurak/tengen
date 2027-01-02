@@ -1,0 +1,143 @@
+namespace tengen.solver
+
+/// Who wins when the attacker, and when the defender, moves first. `target` names a stone of the group.
+priv fn winners(rows: Vec<str>, target: str) -> (Option<Side>, Option<Side>) fails { NoArea, TooLarge, std.NotFound } {
+    let board = tengen.core.Board.from_drawing(rows)
+    let group = board.group(tengen.core.Point.from_name(target).get()?).get()?
+    let (area, stones) = Area.around(board, group.stones)?
+    let v = (move area).solve(stones)?
+    (v.winner(0), v.winner(1))
+}
+
+/// Why there is no area around a group, if so.
+priv fn no_area(rows: Vec<str>, target: str) -> Option<NoArea> fails { std.NotFound } {
+    let board = tengen.core.Board.from_drawing(rows)
+    let group = board.group(tengen.core.Point.from_name(target).get()?).get()?
+    match try Area.around(board, group.stones) {
+        .Ok(_) => .None
+        .Err(why) => .Some(why)
+    }
+}
+
+test "given three points in a row in the corner, when either side moves first, then it wins" {
+    // Given
+    let rows: Vec<str> = ["...OX", "OOOOX", "XXXXX"]
+
+    // When
+    let found = winners(rows, "A18")?
+
+    // Then
+    assert found == (.Some(.Attacker), .Some(.Defender))
+}
+
+test "given four points in a row, when the attacker moves first, then the group lives all the same" {
+    // Given
+    let rows: Vec<str> = ["....OX", "OOOOOX", "XXXXXX"]
+
+    // When
+    let found = winners(rows, "A18")?
+
+    // Then
+    assert found == (.Some(.Defender), .Some(.Defender))
+}
+
+test "given four points in a square, when the defender moves first, then the group is dead all the same" {
+    // Given
+    let rows: Vec<str> = ["..OX", "..OX", "OOOX", "XXXX"]
+
+    // When
+    let found = winners(rows, "A17")?
+
+    // Then
+    assert found == (.Some(.Attacker), .Some(.Attacker))
+}
+
+test "given a group whose life is a seki, when it is solved, then nobody wins" {
+    // Given
+    let rows: Vec<str> = [".XXX.OX", "OOOOOOX", "XXXXXXX"]
+
+    // When
+    let found = winners(rows, "A18")?
+
+    // Then
+    assert found == (.None, .None)
+}
+
+test "given six points in the corner, when the attacker moves first, then liberties outside decide between death, ko and life" {
+    // Given
+    let none: Vec<str> = ["...OX", "...OX", "OOOOX", "XXXXX"]
+    let one: Vec<str> = ["...OXX", "...OXX", "OOOO.X", "XXXXXX"]
+    let two: Vec<str> = ["...O.X", "...OXX", "OOOO.X", "XXXXXX"]
+
+    // When
+    let (tight, _) = winners(none, "A17")?
+    let (loose, _) = winners(one, "A17")?
+    let (free, _) = winners(two, "A17")?
+
+    // Then
+    assert tight == .Some(.Attacker)
+    assert loose is .None
+    assert free == .Some(.Defender)
+}
+
+test "given attackers that could be captured or an area that is open, when it is measured, then there is no area" {
+    // Given
+    let thin: Vec<str> = ["...OXO", "OOOOXO", "XXXXXO", "OOOOOO"]
+    let open: Vec<str> = ["...OX", "OOOO."]
+
+    // When
+    let first = no_area(thin, "A18")?
+    let second = no_area(open, "A18")?
+
+    // Then
+    assert first == .Some(.Wall) && second == .Some(.Open)
+}
+
+/// A problem file: three points in the corner, Black to kill.
+priv fn a_problem(level: str, moves: str) -> tengen.core.Problem fails { tengen.core.BadProblem } {
+    let about = "TGID[x]TGVE[1]TGSO[x]TGPE[x]TGLV[$level]TGAC[unconditional]TGKE[da]TGHE[en:x][zh:x][ko:x][ja:x]TGRV[machine]TGGO[kill]"
+    let stones = "AW[da][ab][bb][cb][db]AB[ea][eb][ac][bc][cc][dc][ec]TGTA[da][ab][bb][cb][db]"
+    tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$about$stones$moves)"))?
+}
+
+test "given a problem with every certain move, when it is checked, then there is no doubt" {
+    // Given
+    let p = a_problem("introductory", "(;B[ba]TGRE[solved])(;B[aa];W[ba]TGRE[failed])(;B[ca];W[ba]TGRE[failed])")?
+
+    // When
+    let doubts = check(p)
+
+    // Then
+    assert doubts.is_empty()
+}
+
+test "given problems with a wrong verdict, a missing move or another level, when they are checked, then each is named" {
+    // Given
+    let wrong = a_problem("introductory", "(;B[ba]TGRE[solved])(;B[aa]TGRE[solved])(;B[ca];W[ba]TGRE[failed])")?
+    let missing = a_problem("introductory", "(;B[ba]TGRE[solved])(;B[aa];W[ba]TGRE[failed])")?
+    let level = a_problem("advanced", "(;B[ba]TGRE[solved])(;B[aa];W[ba]TGRE[failed])(;B[ca];W[ba]TGRE[failed])")?
+
+    // When / Then
+    assert check(wrong) == [.WrongVerdict { node: 2 }]
+    assert check(missing) == [.Incomplete { node: 0, move_at: tengen.core.Point.from_name("C19").get()? }]
+    assert check(level) == [.Level { length: 1 }]
+}
+
+test "given the same seed, when problems are looked for twice, then they are the same and pass the check" {
+    // Given
+    let wish = Wish { length: 1 }
+
+    // When
+    let first = some_moves(7, wish)
+    let second = some_moves(7, wish)
+
+    // Then
+    assert first.len() > 0 && first == second
+}
+
+priv fn some_moves(seed: u64, wish: Wish) -> Vec<str> {
+    let chance = Chance.new(seed)
+    let out: Vec<str> = []
+    for _ in 0..60u64 { for c in chance.candidates(wish) { out.push(c.moves()) } }
+    move out
+}

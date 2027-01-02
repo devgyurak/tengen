@@ -1,0 +1,23 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-017]TGVE[1]TGLV[elementary]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White can make one eye inside. Take the other one with stones that link up along the edge.]
+[zh:白棋能在内部做一只眼。用沿边联络的棋子破掉另一只。]
+[ko:백은 안쪽에 한 눈을 낼 수 있습니다. 변을 따라 연결되는 돌로 다른 눈을 없애세요.]
+[ja:白は内側に一つ眼を作れます。辺に沿ってつながる石で、もう一つの眼を奪いましょう。]
+TGKE[cr]
+AB[ap][ao][bo][co][dq][dp][do][es][er][eq]
+AW[ar][aq][bp][cr][cq][cp]
+TGTA[bp][cr][cq][cp]
+
+(;B[bq];W[bs]TGRE[failed])
+(;B[br];W[bs]TGRE[failed])
+(;B[as];W[br]TGRE[failed])
+(;B[bs];W[br]
+(;B[as];W[cs]TGRE[failed])
+(;B[cs];W[ds];B[dr]TGRE[solved])
+(;B[ds];W[cs]TGRE[failed])
+(;B[dr];W[cs]TGRE[failed]))
+(;B[cs];W[bs]TGRE[failed])
+(;B[ds];W[bs]TGRE[failed])
+(;B[dr];W[bs]TGRE[failed]))

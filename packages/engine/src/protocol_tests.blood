@@ -20,15 +20,16 @@ test "given a game by Chinese rules, when KataGo is asked, then the line names b
     let line = question_line(q)
 
     // Then
-    assert line == "{\"id\":\"7\",\"boardXSize\":19,\"boardYSize\":19,\"rules\":\"chinese-ogs\",\"whiteHandicapBonus\":\"0\",\"komi\":7.5,\"maxVisits\":200,\"analysisPVLen\":12,\"initialPlayer\":\"B\",\"initialStones\":[],\"moves\":[[\"B\",\"Q16\"],[\"W\",\"pass\"]]}\n"
+    assert line == "{\"id\":\"7\",\"boardXSize\":19,\"boardYSize\":19,\"rules\":\"chinese-ogs\",\"whiteHandicapBonus\":\"0\",\"komi\":7.5,\"maxVisits\":200,\"analysisPVLen\":12,\"includePolicy\":true,\"initialPlayer\":\"B\",\"initialStones\":[],\"moves\":[[\"B\",\"Q16\"],[\"W\",\"pass\"]]}\n"
 }
 
-test "given a local question by Korean rules with stones on the board, when KataGo is asked, then stones, turn, ownership and points are in the line" {
+test "given a local question by Korean rules with stones on the board, when KataGo is asked, then stones, turn, ownership and the points to avoid are in the line" {
     // Given
     let from = start(.Korean)
     from.board.set(point("A1")?, .Some(.Black))
     from.turn = .White
-    let only = tengen.core.Points.of([point("B2")?])
+    // Every point but A19 and B19, so that the line stays short.
+    let only = tengen.app.Local { points: all_but([point("A19")?, point("B19")?]), moves: 3 }
     let q = tengen.app.Query { id: 8, start: from, turns: [], visits: 30, ownership: true, only: .Some(only) }
 
     // When
@@ -37,7 +38,7 @@ test "given a local question by Korean rules with stones on the board, when Kata
     // Then
     assert line.contains("\"rules\":\"korean\",\"whiteHandicapBonus\":\"0\",\"komi\":6.5,")
     assert line.contains("\"initialPlayer\":\"W\",\"initialStones\":[[\"B\",\"A1\"]],\"moves\":[],\"includeOwnership\":true")
-    assert line.contains("\"allowMoves\":[{\"player\":\"W\",\"moves\":[\"pass\",\"B2\"],\"untilDepth\":1}]}")
+    assert line.contains("\"avoidMoves\":[{\"player\":\"B\",\"moves\":[\"A19\",\"B19\"],\"untilDepth\":3},{\"player\":\"W\",\"moves\":[\"A19\",\"B19\"],\"untilDepth\":3}]}")
 }
 
 test "given the answer of KataGo 1.19.0, when it is read, then candidates, their lines and the estimate for Black are known" {
@@ -52,6 +53,19 @@ test "given the answer of KataGo 1.19.0, when it is read, then candidates, their
     assert analysis.candidates.len() == 2
     assert analysis.candidates[0].play == .Play(point("Q4")?) && analysis.candidates[0].line.len() == 3
     assert analysis.candidates[1].play == .Pass
+    assert analysis.win == .Some(368) && analysis.candidates[0].win == .Some(372)
+}
+
+test "given an answer with the first sight of the network, when it is read, then each point has its share and an occupied one has none" {
+    // Given
+    let line = "{\"id\":\"2\",\"isDuringSearch\":false,\"moveInfos\":[],\"policy\":[-1.0,0.489508212,1.5e-05],\"rootInfo\":{\"currentPlayer\":\"W\",\"scoreLead\":-0.8,\"visits\":66,\"winrate\":0.378788839},\"turnNumber\":0}"
+
+    // When
+    let .Analysed { analysis, .. } = read(line) else { return assert false }
+
+    // Then
+    assert analysis.first_sight(.Play(point("A19")?)) is .None && analysis.first_sight(.Play(point("B19")?)) == .Some(490)
+    assert analysis.first_sight(.Play(point("C19")?)) == .Some(0) && analysis.first_sight(.Pass) is .None
 }
 
 test "given an answer with ownership, when it is read, then it is in percent, and negative for White" {
@@ -93,4 +107,13 @@ test "given handicap stones by Chinese rules, when KataGo is asked, then White's
 
     // Then
     assert line.contains("\"komi\":2.5,")
+}
+
+priv fn all_but(less: Vec<tengen.core.Point>) -> tengen.core.Points {
+    let out = tengen.core.Points.none()
+    for row in 0..tengen.core.SIZE {
+        for col in 0..tengen.core.SIZE { if tengen.core.Point.at(col, row) is .Some(p) { out.add(p) } }
+    }
+    out.remove_all(tengen.core.Points.of(less))
+    move out
 }

@@ -360,18 +360,7 @@ test "given a file that is no record, when it is opened, then there is a reason 
 
 /// A game against KataGo on this drawing, after both have passed.
 priv fn counting(rows: Vec<str>, rules: tengen.core.Rules) -> State fails { tengen.core.BadProblem, tengen.core.BadRecord } {
-    let s = running()?
-    let _ = s.act(.NewGame { me: .Black, rules, komi: tengen.core.Komi { halves: 0 } })
-    let sgf = tengen.core.Sgf.new()
-    let board = tengen.core.Board.from_drawing(rows)
-    let black: Vec<str> = []
-    for p in board.stones(.Black).list() { black.push(p.sgf()) }
-    let white: Vec<str> = []
-    for p in board.stones(.White).list() { white.push(p.sgf()) }
-    sgf.put(0, "AB", black)
-    sgf.put(0, "AW", white)
-    sgf.put(0, "PL", ["B"])
-    s.playing[0].record = tengen.core.Record.open(move sgf, rules, tengen.core.Komi { halves: 0 })?
+    let s = drawn(rows, rules, .Black, "B")?
     let _ = s.act(.Pass)
     let _ = s.hear(.Analysed { id: s.waiting[0].id, analysis: says([.Pass]) })
     s
@@ -526,4 +515,16 @@ test "given play that goes on after KataGo passed last, when the game is opened 
 
     // Then
     assert s.playing[0].phase == .Turns && s.my_turn()
+}
+
+test "given a game, when a move is played, then the list knows where the board stands" {
+    // Given
+    let s = game()?
+
+    // When
+    let _ = s.act(.Click(at(3, 3)?))
+
+    // Then
+    let last = s.games[0].last.clone().get()?
+    assert last.at(at(3, 3)?) == .Some(.Black)
 }

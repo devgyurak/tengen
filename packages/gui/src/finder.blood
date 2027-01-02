@@ -1,0 +1,125 @@
+/// The finder: everything that can be opened or done, found by typing a few letters of it.
+namespace tengen.gui
+
+struct Command {
+    sign: str
+    name: str
+    /// What kind of thing it is, which can be searched for as well.
+    detail: str
+    msg: Msg
+    /// The keys that do the same at any time.
+    keys: str = ""
+}
+
+priv const SHOWN: u64 = 10
+priv const ROW: f32 = 32.0
+priv const WIDTH: f32 = 560.0
+
+/// What fits the query, in the order in which it is most likely wanted: what can be done here, pages, problems, games.
+fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
+    let look = Look.of(s)
+    let all: Vec<Command> = []
+    if s.screen == .Board && s.table != .Empty {
+        let board = look.say(.Board)
+        let in_turns = s.table == .Game && s.playing[0].phase == .Turns && s.research.is_empty()
+        if s.table == .Problem {
+            all.push(Command { sign: "forward", name: look.say(.NextProblem), detail: "$board", msg: .Act(.NextProblem) })
+            all.push(Command { sign: "arrow.counterclockwise", name: look.say(.TryAgain), detail: "$board", msg: .Act(.TryAgain) })
+            if s.research.is_empty() && s.solving[0].attempt.verdict() == .Some(.Failed) && !s.solving[0].revealed { all.push(Command { sign: "checkmark", name: look.say(.ShowSolution), detail: "$board", msg: .Act(.ShowSolution) }) }
+        } else if s.view() > 0 { all.push(Command { sign: "arrow.left.arrow.right", name: look.say(.Compare), detail: "$board", msg: .Act(.Compare) }) }
+        if s.research.is_empty() {
+            all.push(Command { sign: "arrow.triangle.branch", name: look.say(.PlayItOut), detail: "$board", msg: .Act(.PlayItOut) })
+        } else {
+            all.push(Command { sign: "arrow.uturn.left", name: look.say(if s.table == .Problem { .BackToProblem } else { .BackToGame }), detail: "$board", msg: .Act(.BackToMainLine) })
+        }
+        if in_turns && s.my_turn() { all.push(Command { sign: "pause", name: look.say(.Pass), detail: "$board", msg: .Act(.Pass) }) }
+        if in_turns { all.push(Command { sign: "flag", name: look.say(.Resign), detail: "$board", msg: .Consider(.Resign) }) }
+        if s.length() > 0 { all.push(Command { sign: "play", name: look.say(if s.replaying is .Some(_) { .PauseReplay } else { .Replay }), detail: "$board", msg: .Act(if s.replaying is .Some(_) { .Halt } else { .Replay }) }) }
+        if s.can_watch() { all.push(Command { sign: "cpu", name: look.say(if s.is_watching() { .StopWatching } else { .WatchEngine }), detail: "$board", msg: .Act(if s.is_watching() { .Halt } else { .WatchEngine }) }) }
+        if s.table == .Game { all.push(Command { sign: "square.and.arrow.down", name: look.say(.SaveFile), detail: "$board", msg: .Act(.Export) }) }
+    }
+    let go = look.say(.Open)
+    let open = tabs_of(s)
+    for i in 0..open.len() {
+        if name_of_tab(look, s, open[i]) is .Some(name) { all.push(Command { sign: "macwindow", name: name.clone(), detail: "$go", msg: .Act(.Switch { tab: open[i] }), keys: tab_keys(i + 2) }) }
+    }
+    if s.screen == .Board && s.table != .Empty { all.push(Command { sign: "xmark", name: look.say(.CloseTab), detail: look.say(.Board), msg: .CloseFront }) }
+    all.push(Command { sign: "house", name: look.say(.Home), detail: "$go", msg: .Act(.Go(.Home)) })
+    all.push(Command { sign: "plus", name: look.say(.PlayKataGo), detail: "$go", msg: .Act(.Go(.NewGame)) })
+    for l in tengen.core.LEVELS { all.push(Command { sign: "square.grid.3x3", name: look.say(.LevelName(l)), detail: look.say(.Problems), msg: .PickLevel(l) }) }
+    all.push(Command { sign: "clock", name: look.say(.Records), detail: "$go", msg: .Act(.Go(.Records)) })
+    all.push(Command { sign: "folder", name: look.say(.OpenFile), detail: "$go", msg: .Act(.Import) })
+    all.push(Command { sign: "gearshape", name: look.say(.Settings), detail: "$go", msg: .Act(.Go(.Settings)) })
+    all.push(Command { sign: "sidebar.left", name: look.say(.Sidebar), detail: "$go", msg: .Explorer })
+    for p in s.problems {
+        all.push(Command { sign: "scope", name: "${problem_name(look, s, p)}  ${look.say(.TaskShort { turn: p.start().turn(), goal: p.goal })}", detail: look.say(.Problems), msg: .Act(.OpenProblem { id: p.id.clone() }) })
+    }
+    for i in 0..s.games.len() {
+        let g = s.games[s.games.len() - 1 - i].clone()
+        let players = look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) })
+        all.push(Command { sign: "circle.lefthalf.filled", name: players, detail: "${look.say(.Games)} ${day_text(g.unix, u.zone)}", msg: .Act(.OpenGame { id: g.id }) })
+    }
+    for (a, sign) in [(tengen.app.Appearance.System, "circle.lefthalf.filled"), (tengen.app.Appearance.Light, "sun.max"), (tengen.app.Appearance.Dark, "moon")] {
+        all.push(Command { sign: "$sign", name: look.say(.AppearanceName(a)), detail: look.say(.AppearanceLabel), msg: .Act(.SetAppearance(a)) })
+    }
+    for l in tengen.core.LANGUAGES { all.push(Command { sign: "globe", name: language_name(l), detail: look.say(.LanguageLabel), msg: .Act(.SetLanguage(l)) }) }
+    let words = std.text.split_whitespace(std.text.lower(query))
+    all.retain { c =>
+        let text = std.text.lower("${c.name} ${c.detail}")
+        words.all({ w => text.contains(w) })
+    }
+    move all
+}
+
+/// The field that gets the keyboard when the finder opens.
+pub fn finder_field() -> ui.Id { ui.key("root").child("finder").child("place").child("panel").child("search").child("query") }
+
+fn draw_finder(f: Finder, look: Look, window: ui.Size, mut v: ui.View<Msg>) {
+    let p = look.p
+    let found = f.found.clone()
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000, if p.dark { 0.5 } else { 0.22 })) })
+    v.stack("finder", ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
+        v.rect("behind", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.CloseFinder)
+        v.decorative()
+        let rows = std.num.min<u64>(std.num.max<u64>(found.len(), 1), SHOWN)
+        let style = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(color_of(p.panel)), border: .Some(color_of(p.selected)), border_w: 1.0, radius: ROUND_LARGE, clip_children: true, shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: if p.dark { 0.6 } else { 0.25 }, fade_enter: true, enter_dy: -6.0 })
+        v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.spacer("above", .Fixed(1.0), .Fixed((window.h * 0.15).floor()))
+            v.col("panel", ui.Box { w: .Fixed(WIDTH), h: .Fixed(46.0 + 1.0 + 12.0 + rows.to_f32() * ROW), style }) { mut v =>
+                v.describe_dialog()
+                v.describe_label(look.say(.Search))
+                v.key(.Escape, ui.Mods {}, .CloseFinder)
+                v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .CloseFinder)
+                v.key(.Up, ui.Mods {}, .PickFound(-1))
+                v.key(.Down, ui.Mods {}, .PickFound(1))
+                v.key(.Enter, ui.Mods {}, .RunChosen)
+                v.row("search", ui.Box { h: .Fixed(46.0), gap: 4.0, align: .Center, pad: ui.Insets { left: 14.0, right: 12.0 } }) { mut v =>
+                    look.sign(mut v, "magnifyingglass", 13.0, p.dim)
+                    look.bare_field(mut v, "query", look.say(.SearchExample), f.query, p.panel) { move t => .Searched(move t) }
+                    look.code(mut v, "esc", SMALL, p.faint)
+                }
+                look.hairline(mut v, "line")
+                v.col("found", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
+                    if found.is_empty() { v.row("none", ui.Box { h: .Fixed(ROW), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => look.words(mut v, look.say(.NothingFound), .Soft) } }
+                    // The chosen one is always among those that are shown.
+                    let first = if f.at >= SHOWN { f.at + 1 - SHOWN } else { 0 }
+                    for i in first..std.num.min<u64>(first + SHOWN, found.len()) { draw_command(look, found[i], f.query, i, i == f.at, mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_command(look: Look, c: Command, query: str, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let p = look.p
+    v.row_ix(i, ui.Box { h: .Fixed(ROW), gap: 9.0, align: .Center, style: v.style(look.live(here, v.scope_id().index(i))), pad: ui.Insets { left: 8.0, right: 10.0 } }) { mut v =>
+        look.sign(mut v, c.sign, 12.0, if here { p.text } else { p.dim })
+        look.one_line(mut v, "name", c.name, .Plain)
+        look.small(mut v, c.detail, p.faint)
+        let keys = if c.keys.len > 0 { c.keys.clone() } else { keys_of(c.msg) }
+        if keys.len > 0 { look.code(mut v, keys, SMALL, p.dim) }
+    }
+    v.on_click(.Run { query: "$query", at: i })
+    v.describe_label("${c.name}, ${c.detail}")
+}

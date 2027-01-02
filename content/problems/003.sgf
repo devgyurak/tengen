@@ -1,0 +1,16 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-003]TGVE[1]TGLV[introductory]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Three empty points lie around the corner. Look for the one in the middle.]
+[zh:角上有三个空点，请找中间的那一点。]
+[ko:귀에 빈 점 세 개가 꺾여 있습니다. 그 가운데를 찾아보세요.]
+[ja:隅に三つの空点が曲がって並んでいます。その真ん中を探しましょう。]
+TGKE[rb]
+AB[sd][rd][qc][qd][pb][pc][oa][ob]
+AW[sc][rb][rc][qa][qb]
+TGTA[sc][rb][rc][qa][qb]
+
+(;B[ra];W[sa]TGRE[failed])
+(;B[pa];W[sa]TGRE[failed])
+(;B[sa]TGRE[solved])
+(;B[sb];W[sa]TGRE[failed]))

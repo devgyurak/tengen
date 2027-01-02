@@ -1,0 +1,24 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-014]TGVE[1]TGLV[elementary]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White can put stones into your corner. Captured stones leave an eye too.]
+[zh:白棋可以在你的角里投子。提掉棋子的地方也能成为眼。]
+[ko:백이 귀 안으로 들어올 수 있습니다. 돌을 따낸 자리도 눈이 됩니다.]
+[ja:白は隅の中に石を入れてきます。石を取った跡も眼になります。]
+TGKE[rq]
+AB[qr][rq][qq][sp][rp]
+AW[ps][pr][pq][qp][pp][so][ro][qo]
+TGTA[qr][rq][qq][sp][rp]
+
+(;B[sq];W[sr]TGRE[failed])
+(;B[sr];W[rs]
+(;B[sq];W[rr]TGRE[failed])
+(;B[rr];W[qs]TGRE[failed])
+(;B[ss];W[qs]TGRE[failed])
+(;B[qs];W[rr]
+(;B[sq];W[ss]TGRE[failed])
+(;B[ss]TGRE[solved])))
+(;B[rr];W[qs]TGRE[failed])
+(;B[ss];W[sr]TGRE[failed])
+(;B[rs];W[sr]TGRE[failed])
+(;B[qs];W[sr]TGRE[failed]))

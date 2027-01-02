@@ -10,12 +10,26 @@ pub enum Action {
     /// A point of the board: a move, a stone to mark as dead, or the point a question is about.
     Click(tengen.core.Point)
 
+    /// What is open already comes back as it was left. Otherwise it is opened anew.
     OpenProblem { id: str }
+    /// Something else that is open, by its `Parked.tab`.
+    Switch { tab: u64 }
+    Close { tab: u64 }
     NextProblem
     TryAgain
     Hint
+    /// After a failure: the user wants to see how the problem is solved.
+    ShowSolution
 
     NewGame { me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi }
+    /// The app draws the colour of the user.
+    NewGameByLot { rules: tengen.core.Rules, komi: tengen.core.Komi }
+    /// Shows the moves from the one on the board on, one after the other.
+    Replay
+    /// KataGo plays both colours from the position on the board, in a branch.
+    WatchEngine
+    /// Ends a replay and a game of KataGo with itself. One that comes too late does nothing.
+    Halt
     Pass
     Resign
     TakeBack
@@ -48,8 +62,10 @@ pub enum Action {
     StopAnswer
     /// Opens a variation of an answer in a research branch, after so many of its moves.
     ShowVariation { entry: u64, variation: u64, moves: u64 }
-    /// The user has read what is sent to the LLM.
+    /// Whether later questions are sent to the LLM without asking.
     AllowSending(bool)
+    /// The answer on the card of a question that waits for it. A yes counts for later questions too.
+    Consent { entry: u64, yes: bool }
 
     OpenGame { id: u64 }
     DeleteGame { id: u64 }
@@ -59,15 +75,29 @@ pub enum Action {
     ChooseConditions { rules: tengen.core.Rules, komi: tengen.core.Komi }
     CancelImport
 
+    /// The end of the introduction, or the choice to skip it.
+    Begin { level: tengen.core.Level }
     SetLanguage(tengen.core.Language)
-    SetKey { key: str }
+    SetLevel(tengen.core.Level)
+    SetAppearance(Appearance)
+    /// Which service explains. An empty key leaves the one that is there.
+    SetService { address: str, model: str, key: str }
     RemoveKey
     RetryEngine
     CloseNotice
 }
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Problems, NewGame, Board, Records, Settings }
+pub enum Screen {
+    /// The choices of the first start and a short introduction. It can be seen again from the settings.
+    Welcome
+    Home
+    Problems
+    NewGame
+    Board
+    Records
+    Settings
+}
 
 /// What the adapters report.
 pub enum Event {
@@ -94,7 +124,10 @@ pub enum Event {
     FileSaved
     /// The user closed the dialog.
     FileCancelled
+    /// Whether there is a key for the service that is chosen.
     KeyStored(bool)
+    /// The system has changed between light and dark.
+    SystemIsDark(bool)
     StoreFailed(StoreTrouble)
 }
 
@@ -109,8 +142,10 @@ pub enum EngineTrouble {
 @derive(Copy, Eq, Show)
 pub enum CoachTrouble {
     Offline
-    /// The API refuses the key.
+    /// The service refuses the key.
     BadKey
+    /// It refuses the request. Some services say so for a wrong key too, others for a model that they do not know.
+    Refused
     /// Too many requests, or no credit.
     Limit
     /// The service fails, or the answer cannot be read.
@@ -135,15 +170,24 @@ pub enum Request {
     DeleteSavedGame { id: u64 }
     SaveResult(Tried)
     SaveSettings(Settings)
-    SaveKey { key: str }
-    RemoveKey
+    SaveHelp(Help)
+    /// A key belongs to the service it was entered for, named by its origin. No other service gets it.
+    SaveKey { origin: str, key: str }
+    RemoveKey { origin: str }
+    FindKey { origin: str }
 
     PickFile
     ExportFile { name: str, sgf: Vec<u8> }
 }
 
+/// The problems for which the user has seen something of the answer on a day.
+@derive(Eq)
+pub struct Help { pub day: i64, pub problems: Vec<str> }
+
 /// What the store knows when the app starts.
 pub struct Stored {
+    /// The last help that was saved, of whatever day.
+    pub help: Option<Help> = .None
     pub problems: Vec<tengen.core.Problem>
     /// Files that are no valid problem. They are not shown to the user, but to whoever looks at the log.
     pub broken_problems: u64 = 0
@@ -154,6 +198,7 @@ pub struct Stored {
     pub has_key: bool = false
     /// The language of the system, when it is one of the app.
     pub system_language: Option<tengen.core.Language>
+    pub system_is_dark: bool = false
 }
 
 /// A game in the list of records.
@@ -167,6 +212,38 @@ pub struct GameEntry {
     pub me: Option<tengen.core.Color>
     pub black: str
     pub white: str
+    /// Where the board stands in a game of the user that is not finished, for a picture of it.
+    pub last: Option<tengen.core.Position> = .None
+}
+
+/// Where the board stands at the end of a stored record.
+pub fn last_position(sgf: Vec<u8>, rules: tengen.core.Rules) -> tengen.core.Position fails { tengen.core.BadRecord } {
+    let read = tengen.core.Sgf.read(sgf) catch { e => fail tengen.core.BadRecord.Sgf(e) }
+    let komi = read.conditions().komi ?? rules.usual_komi()
+    tengen.core.Record.open(move read, rules, komi)?.last()
+}
+
+/// What the list of records is sorted by.
+@derive(Copy, Eq, Show)
+pub enum GameKind {
+    Going
+    Won
+    Lost
+    /// A draw, or no result.
+    Even
+    /// A file that was opened.
+    Elsewhere
+}
+
+pub const GAME_KINDS: [GameKind; 5] = [.Going, .Won, .Lost, .Even, .Elsewhere]
+
+pub fn GameEntry.kind(g: GameEntry) -> GameKind {
+    let .Some(me) = g.me else { return .Elsewhere }
+    match g.outcome {
+        .None => .Going
+        .Some(.Points { winner, .. } | .Resigned { winner }) => if winner == me { .Won } else { .Lost }
+        .Some(.Draw | .NoResult) => .Even
+    }
 }
 
 pub struct SavedGame {
@@ -174,7 +251,11 @@ pub struct SavedGame {
     pub sgf: Vec<u8>
 }
 
-@derive(Copy, Eq)
+/// Light or dark.
+@derive(Copy, Eq, Show)
+pub enum Appearance { System, Light, Dark }
+
+@derive(Eq)
 pub struct Settings {
     pub language: tengen.core.Language
     /// Offered first for the next game.
@@ -183,6 +264,12 @@ pub struct Settings {
     pub me: tengen.core.Color
     /// The user has read what is sent to the LLM and allowed it.
     pub may_send: bool
+    pub service: Service
+    pub appearance: Appearance = .System
+    /// Where the user wants to begin. The app shows it first when it starts.
+    pub level: tengen.core.Level = .Introductory
+    /// The colour of the next game is drawn.
+    pub by_lot: bool = false
 }
 
 pub fn Settings.first(language: Option<tengen.core.Language>) -> Settings {
@@ -192,6 +279,7 @@ pub fn Settings.first(language: Option<tengen.core.Language>) -> Settings {
         komi: tengen.core.Rules.Chinese.usual_komi()
         me: .Black
         may_send: false
+        service: Service.first()
     }
 }
 
@@ -203,8 +291,17 @@ pub struct Query {
     pub visits: u64
     /// Whether to say for each point whom it will belong to.
     pub ownership: bool
-    /// When the question is a local one: the points where a move may be played. Passing is always allowed.
-    pub only: Option<tengen.core.Points>
+    /// When the question is a local one.
+    pub only: Option<Local>
+}
+
+/// Keeps both sides to a part of the board. Passing is always allowed.
+@derive(Copy, Eq)
+pub struct Local {
+    pub points: tengen.core.Points
+    /// For how many moves. After them the search is free again: it has to see that the game goes on elsewhere, or it takes
+    /// the rest of the board for finished, and next to that much territory the fight counts for nothing.
+    pub moves: u64
 }
 
 /// What KataGo says. Nothing of it has been checked; the numbers are estimates, seen from Black.
@@ -213,15 +310,31 @@ pub struct Analysis {
     pub candidates: Vec<Candidate>
     /// Tenths of a point that Black is ahead.
     pub lead: i64
+    /// The chance that Black wins, in tenths of a percent.
+    pub win: Option<i64> = .None
     pub visits: u64
     /// For each point of the board from the top left, percent: 100 is surely Black's, -100 surely White's. Empty when it
     /// was not asked for.
     pub ownership: Vec<i64>
+    /// How likely the network finds each move at first sight, before any search, in tenths of a percent: for each point
+    /// from the top left, then for a pass. Negative where no move is possible. Empty when KataGo did not say.
+    pub policy: Vec<i64> = []
+}
+
+/// The chance at first sight of a move.
+pub fn Analysis.first_sight(a: Analysis, m: tengen.core.Move) -> Option<i64> {
+    let i = match m {
+        .Play(p) => p.row() * tengen.core.SIZE + p.col()
+        .Pass => tengen.core.SIZE * tengen.core.SIZE
+    }
+    if i >= a.policy.len() || a.policy[i] < 0 { .None } else { .Some(a.policy[i]) }
 }
 
 pub struct Candidate {
     pub play: tengen.core.Move
     pub lead: i64
+    /// The chance that Black wins after it, in tenths of a percent.
+    pub win: Option<i64> = .None
     pub visits: u64
     /// The expected moves, this one first.
     pub line: Vec<tengen.core.Move>

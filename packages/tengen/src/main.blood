@@ -1,0 +1,118 @@
+/// The program: it starts everything, and goes round between the window and the rest until the window is closed.
+namespace tengen
+
+/// How long the window may sleep before KataGo and the LLM are looked at again.
+priv const ROUND_MS: u64 = 50
+
+pub fn main() -> u8 {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        provide { ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.KeychainSys } {
+            let trial = trial_folder()
+            if trial is .Some(folder) {
+                // A trial run also keeps away from the keychain.
+                provide { ui.desktop.Host.Live, ui.desktop.CredentialHost.Memory } { return start(folder) }
+            }
+            provide { ui.desktop.Host.Live, ui.desktop.CredentialHost.Live } { start(data_folder()) }
+        }
+    }
+}
+
+priv fn start(folder: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, ui.WindowHost, ui.desktop.CredentialHost, ui.desktop.Host } {
+    let shown = false
+    with_file(folder, mut shown) catch { why => {
+        log("the database cannot be used: $why")
+        // The window was there already: this is the end, not the start.
+        if shown { return 1 }
+        return without_file() catch { worse => {
+            log("no database in memory either: $worse")
+            return 1
+        } }
+    } }
+}
+
+priv fn log(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("tengen: $line")
+}
+
+priv fn with_file(folder: str, mut shown: bool) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, ui.WindowHost, ui.desktop.CredentialHost, ui.desktop.Host } fails { sql.Error } {
+    std.sys.Fs.make_dir_all(folder) catch { why => log("no folder for the data: $why") }
+    provide { sql.sqlite.Open("$folder/tengen.db", .{}) } {
+        tengen.store.prepare()?
+        let stored = tengen.store.load()?
+        shown = true
+        run(move stored, .None)
+    }
+}
+
+/// The app works without its database, but forgets everything at the end, and says so.
+priv fn without_file() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, ui.WindowHost, ui.desktop.CredentialHost, ui.desktop.Host } fails { sql.Error } {
+    provide { sql.sqlite.Memory } {
+        tengen.store.prepare()?
+        run(tengen.store.load()?, .Some(.StoreFailed(.Read)))
+    }
+}
+
+priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -> u8 needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, ui.WindowHost, ui.desktop.CredentialHost, ui.desktop.Host } {
+    let program = std.sys.Process.self_path() catch { why => {
+        log("the app cannot find itself: $why")
+        return 1
+    } }
+    let resources = resources_of(program)
+    let found = tengen.store.read_problems("$resources/problems")
+    for name in found.broken { log("not a valid problem: $name") }
+    stored.broken_problems = found.broken.len()
+    stored.problems = found.problems.clone()
+    let service = if stored.settings is .Some(s) { s.service.clone() } else { tengen.app.Service.first() }
+    stored.has_key = tengen.store.key(service.origin()) is .Some(_)
+    stored.system_language = system_language()
+    let home = std.sys.Env.var("HOME") ?? ""
+    let written = settings_written(home)
+    stored.system_is_dark = system_is_dark()
+
+    let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError => 0 }
+    let app = App { state: tengen.app.State.new(), ui: tengen.gui.Ui.new(zone) }
+    let engine = tengen.engine.Engine.new("$resources/katago")
+    defer engine.close()
+    let coach = tengen.coach.Coach.new()
+    defer coach.close()
+    app.hear(tick(zone))
+    app.hear(.Started(move stored))
+    app.ui = tengen.gui.Ui.new(zone, app.state.settings.level)
+    if trouble is .Some(event) { app.hear(event.clone()) }
+
+    let window = ui.app.Runner.open<ui.app.Main, tengen.gui.Msg>()
+    defer window.close()
+    for f in tengen.gui.fonts() { window.font(f.face, f.family, f.weight) }
+    window.set_idle_wait_ms(ROUND_MS)
+    let drawn_s: u64 = 0
+    while window.next(mut app, shell, paint, on) {
+        let changed = app.round(mut engine, mut coach, zone)
+        // Something can also be over because of the time alone.
+        let now_s = now_ms() / 1000
+        if changed || now_s != drawn_s {
+            drawn_s = now_s
+            let latest = settings_written(home)
+            if latest != written {
+                written = latest
+                app.hear(.SystemIsDark(system_is_dark()))
+            }
+            window.invalidate(ui.app.MAIN)
+        }
+    }
+    0
+}
+
+priv fn shell(a: App, mut sh: ui.app.Shell<ui.app.Main, tengen.gui.Msg>) {
+    let kind = ui.app.WindowKind.Standard { initial_size: ui.Size { w: 1280.0, h: 820.0 }, min: .Some(ui.Size { w: 960.0, h: 640.0 }), tabbed: true }
+    sh.window_with(ui.app.MAIN, "Tengen", ui.app.WindowSpec { kind, theme: if a.state.is_dark() { .Dark } else { .Light }, capacity: 2048 })
+}
+
+priv fn paint(_: ui.app.Main, a: App, mut v: ui.View<tengen.gui.Msg>) { tengen.gui.draw(a.state, a.ui, mut v) }
+
+priv fn on(mut a: App, move m: tengen.gui.Msg, mut c: ui.Cmds<tengen.gui.Msg>) {
+    let was_finding = a.ui.is_finding()
+    let waited = a.ui.next_name()
+    if a.ui.on(a.state, move m) is .Some(action) { a.act(action.clone()) }
+    if a.ui.is_finding() && !was_finding { c.focus(tengen.gui.finder_field()) }
+    if a.ui.next_name() is .Some(n) { if waited != .Some(n) { c.after(std.time.millis(tengen.gui.TIP_DELAY_MS.to_i64()), .Name(n)) } }
+}

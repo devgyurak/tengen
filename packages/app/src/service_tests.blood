@@ -1,0 +1,60 @@
+namespace tengen.app
+
+priv fn service(address: str) -> Service { Service { address: "$address", model: "m" } }
+
+test "given addresses as people paste them, when they are cleaned, then the part before the call is left" {
+    // Given
+    let pasted = " https://api.example.com/v1/chat/completions/ "
+
+    // When / Then
+    assert clean_address(pasted) == .Some("https://api.example.com/v1")
+    assert clean_address("http://localhost:11434/v1/") == .Some("http://localhost:11434/v1")
+    assert clean_address("http://192.168.0.7:8000/v1") is .Some(_) && clean_address("http://[::1]:8080/v1") is .Some(_)
+}
+
+test "given addresses that would show the key to others, when they are cleaned, then they are refused" {
+    // Given
+    let open = "http://api.example.com/v1"
+
+    // When / Then
+    assert clean_address(open) is .None && clean_address("http://10.example.com/v1") is .None
+    assert clean_address("http://127.0.0.1.example.com/v1") is .None && clean_address("http://172.32.0.1/v1") is .None
+    assert clean_address("http://localhost@example.com/v1") is .None && clean_address("ftp://localhost/v1") is .None
+}
+
+test "given text that is no address, when it is cleaned, then it is refused" {
+    // Given
+    let broken = "https://a.example/\"\nurl = \"http://b.example"
+
+    // When / Then
+    assert clean_address(broken) is .None && clean_address("") is .None && clean_address("https://") is .None
+    assert clean_address("https:///v1") is .None && clean_address("https://{a,b}.example/v1") is .None && clean_address("api.example.com") is .None
+}
+
+test "given addresses of one host, when their origins are compared, then the port and the scheme count and the path does not" {
+    // Given
+    let one = service("https://API.example.com/v1").origin()
+
+    // When / Then
+    assert one == "https://api.example.com" && service("https://api.example.com/v2").origin() == one
+    assert service("https://api.example.com:8443/v1").origin() != one && service("https://api.example.com:8443/v1").host() == "api.example.com"
+}
+
+test "given numbers with a zero in front, when an address is cleaned, then it is not taken for one nearby" {
+    // Given
+    let octal = "http://010.0.0.5/v1"
+
+    // When / Then
+    assert clean_address(octal) is .None && clean_address("http://127.0.0.01/v1") is .None
+    assert clean_address("http://10.0.0.5/v1") is .Some(_)
+}
+
+test "given brackets that curl reads as a range, when an address is cleaned, then it is refused" {
+    // Given
+    let hosts = "https://[a-b].example.com/v1"
+
+    // When / Then
+    assert clean_address(hosts) is .None && clean_address("https://api.example.com/v[1-3]") is .None
+    assert clean_address("http://[::1].example.com/v1") is .None && clean_address("http://[::1]/v[1-3]") is .None
+    assert clean_address("https://[1-3]/v1") is .None && clean_address("http://[::1]/v1") is .Some(_)
+}

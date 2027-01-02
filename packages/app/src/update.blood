@@ -25,35 +25,86 @@ pub fn State.hear(mut s: State, move e: Event) -> Vec<Request> {
     std.mem.take(mut s.out)
 }
 
+/// How long each move stays when a game is replayed.
+pub const REPLAY_MS: u64 = 900
+
+/// What the user does ends a replay and a game of KataGo with itself: nothing moves the board under their hands.
 fn State.perform(mut s: State, move a: Action) {
+    let replaying = s.replaying is .Some(_)
+    let alone = s.runs_alone()
+    s.replaying = .None
+    s.held = .None
+    // Asking KataGo again goes on with what it was asked.
+    if s.is_watching() && !(a is .RetryEngine) { s.research[0].watch = false }
     match move a {
         .Go(screen) => s.screen = screen
         .Continue => s.go_on()
-        .Click(p) => s.click(p)
+        // The position can have changed a moment before the click, so it only stops what runs and plays nothing.
+        .Click(p) => if !alone { s.click(p) }
+        .Halt => {}
         .OpenProblem { id } => {
+            if s.table == .Problem && s.solving[0].attempt.problem().id == id && !s.is_over_with() {
+                s.screen = .Board
+                return
+            }
+            for i in 0..s.parked.len() {
+                if s.parked[i].table == .Problem && s.parked[i].solving[0].attempt.problem().id == id {
+                    s.switch_to(i)
+                    return
+                }
+            }
             for i in 0..s.problems.len() {
                 if s.problems[i].id == id { s.open_problem(i); break }
             }
         }
+        .Switch { tab } => {
+            if s.table != .Empty && s.tab == tab { s.screen = .Board }
+            for i in 0..s.parked.len() {
+                if s.parked[i].tab == tab { s.switch_to(i); break }
+            }
+        }
+        .Close { tab } => s.close(tab)
         .NextProblem => if s.table == .Problem {
             match next_problem(s.problems, s.results, s.solving[0].attempt.problem(), s.day) {
-                .Some(i) => s.open_problem(i)
+                .Some(i) => s.go_to_problem(i)
                 .None => s.notice = .Some(.NoOtherProblem)
             }
         }
         .TryAgain => if s.table == .Problem {
             let p = s.solving[0].attempt.problem()
             s.new_session(.Problem)
-            s.solving = [Solving { attempt: tengen.core.Attempt.open(p) }]
+            s.solving = [s.first_try(p)]
         }
         .Hint => if s.table == .Problem && s.solving[0].hints < 3 {
             s.solving[0].hints += 1
-            s.solving[0].helped = true
+            s.help()
         }
-        .NewGame { me, rules, komi } => s.new_game(me, rules, komi)
+        .ShowSolution => if s.table == .Problem && s.solving[0].attempt.verdict() == .Some(.Failed) {
+            s.solving[0].revealed = true
+            s.help()
+        }
+        .NewGame { me, rules, komi } => {
+            s.settings.by_lot = false
+            s.new_game(me, rules, komi)
+        }
+        .NewGameByLot { rules, komi } => {
+            s.settings.by_lot = true
+            s.new_game(s.lot(), rules, komi)
+        }
+        .Replay => if s.length() > 0 {
+            if s.view() == s.length() { s.show(0) }
+            s.replaying = .Some(s.at_ms + REPLAY_MS)
+        }
+        .WatchEngine => if s.can_watch() {
+            s.wake_engine()
+            if s.research.is_empty() { s.branch_off(s.main_view()) }
+            s.research[0].engine = .None
+            s.research[0].shown = .None
+            s.research[0].watch = true
+        }
         .Pass => if s.my_turn() {
             // Who looks at an earlier position first sees where the pass would go.
-            if s.main_view() == s.length() { s.main_move(.Pass) } else { s.show(s.length()) }
+            if s.main_view() == s.length() && !replaying { s.main_move(.Pass) } else { s.show(s.length()) }
         }
         .Resign => if s.table == .Game && s.playing[0].phase == .Turns {
             if s.playing[0].me is .Some(me) { s.end_game(.Resigned { winner: me.other() }) }
@@ -82,13 +133,11 @@ fn State.perform(mut s: State, move a: Action) {
             s.research[0].engine = .Some(s.position().turn().other())
         }
         .EngineAnswers(on) => if !s.research.is_empty() {
-            s.research[0].undecided = false
             s.research[0].engine = if on { .Some(s.position().turn().other()) } else { .None }
         }
         .BackToFork => if !s.research.is_empty() {
             s.research[0].branch.go(0)
             s.research[0].shown = .None
-            s.research[0].undecided = false
             // The user is to move again, whatever colour that is.
             if s.research[0].engine is .Some(_) { s.research[0].engine = .Some(s.position().turn().other()) }
         }
@@ -104,19 +153,37 @@ fn State.perform(mut s: State, move a: Action) {
         .ShowVariation { entry, variation, moves } => s.show_variation(entry, variation, moves)
         .AllowSending(yes) => {
             s.settings.may_send = yes
-            s.out.push(.SaveSettings(s.settings))
-            // Only the last question is sent. Those before it have been waiting for a consent that was not given.
+            s.out.push(.SaveSettings(s.settings.clone()))
+        }
+        .Consent { entry, yes } => {
             for i in 0..s.entries.len() {
-                if s.entries[i].answer != .NeedsPermission { continue }
-                if yes && i == s.entries.len() - 1 { s.explain(i) } else { s.entries[i].answer = .Evidence }
+                if s.entries[i].id != entry || s.entries[i].answer != .NeedsPermission { continue }
+                if yes {
+                    s.settings.may_send = true
+                    s.out.push(.SaveSettings(s.settings.clone()))
+                    s.explain(i)
+                } else {
+                    s.entries[i].answer = .Evidence
+                }
             }
         }
         .OpenGame { id } => {
+            if s.table == .Game && s.playing[0].id == id {
+                s.screen = .Board
+                return
+            }
+            for i in 0..s.parked.len() {
+                if s.parked[i].table == .Game && s.parked[i].playing[0].id == id {
+                    s.switch_to(i)
+                    return
+                }
+            }
             s.opening = .Some(id)
             s.out.push(.OpenSavedGame { id })
         }
         .DeleteGame { id } => {
             if s.table == .Game && s.playing[0].id == id { s.new_session(.Empty) }
+            s.parked.retain { x => x.table != .Game || x.playing[0].id != id }
             if s.opening == .Some(id) { s.opening = .None }
             s.games.retain { g => g.id != id }
             s.out.push(.DeleteSavedGame { id })
@@ -129,25 +196,40 @@ fn State.perform(mut s: State, move a: Action) {
         .CancelImport => s.importing = .None
         .SetLanguage(l) => {
             s.settings.language = l
-            s.out.push(.SaveSettings(s.settings))
+            // Saved settings mean that the first start is over, so nothing is saved before its end.
+            if !s.first_start { s.out.push(.SaveSettings(s.settings.clone())) }
         }
-        .SetKey { key } => {
-            let trimmed = std.text.trim(key)
-            if trimmed.len > 0 { s.out.push(.SaveKey { key: move trimmed }) }
+        .SetLevel(level) => {
+            s.settings.level = level
+            s.out.push(.SaveSettings(s.settings.clone()))
         }
-        .RemoveKey => s.out.push(.RemoveKey)
-        .RetryEngine => {
-            s.given_up = []
-            s.notice = .None
-            // One that runs but has missed two answers in a row hangs, so another one takes its place.
-            if s.engine is .Stopped(_) || s.slow >= 2 {
-                s.engine_tries = 0
-                s.slow = 0
-                s.waiting = []
-                s.start_engine()
-            }
+        .Begin { level } => {
+            s.settings.level = level
+            s.first_start = false
+            s.screen = .Home
+            s.out.push(.SaveSettings(s.settings.clone()))
         }
+        .SetAppearance(chosen) => {
+            s.settings.appearance = chosen
+            s.out.push(.SaveSettings(s.settings.clone()))
+        }
+        .SetService { address, model, key } => s.set_service(address, model, key)
+        .RemoveKey => s.out.push(.RemoveKey { origin: s.settings.service.origin() })
+        .RetryEngine => s.wake_engine()
         .CloseNotice => s.notice = .None
+    }
+}
+
+/// Forgets what KataGo did not answer, and starts it when it does not run.
+fn State.wake_engine(mut s: State) {
+    s.given_up = []
+    s.notice = .None
+    // One that runs but has missed two answers in a row hangs, so another one takes its place.
+    if s.engine is .Stopped(_) || s.slow >= 2 {
+        s.engine_tries = 0
+        s.slow = 0
+        s.waiting = []
+        s.start_engine()
     }
 }
 
@@ -183,7 +265,7 @@ fn State.take_in(mut s: State, move e: Event) {
         }
         .ExplanationFailed { id, why } => {
             for i in 0..s.entries.len() {
-                if s.entries[i].id == id && s.entries[i].answer == .Explaining { s.entries[i].answer = .NoExplanation(why) }
+                if s.entries[i].id == id && s.entries[i].answer == .Explaining { s.no_explanation(i, why) }
             }
         }
         .GameOpened { id, sgf } => if s.opening == .Some(id) {
@@ -194,6 +276,7 @@ fn State.take_in(mut s: State, move e: Event) {
         .FileSaved => s.notice = .Some(.FileSaved)
         .FileCancelled => {}
         .KeyStored(there) => s.has_key = there
+        .SystemIsDark(dark) => s.system_is_dark = dark
         .StoreFailed(why) => {
             s.opening = .None
             s.notice = .Some(.Store(why))
@@ -208,8 +291,20 @@ fn State.start_with(mut s: State, move stored: Stored) {
     s.results = stored.results.clone()
     s.games = stored.games.clone()
     s.has_key = stored.has_key
+    if stored.help is .Some(h) {
+        // The next tick forgets what is from another day.
+        s.helped_today = h.problems.clone()
+        s.helped_on = h.day
+        if s.day != 0 && s.day != h.day {
+            s.helped_today = []
+            s.helped_on = s.day
+        }
+    }
+    s.system_is_dark = stored.system_is_dark
+    s.first_start = stored.settings is .None
+    s.screen = if s.first_start { .Welcome } else { .Home }
     s.settings = match stored.settings {
-        .Some(found) => found
+        .Some(found) => found.clone()
         .None => Settings.first(stored.system_language)
     }
     s.start_engine()
@@ -228,14 +323,28 @@ fn State.engine_stopped(mut s: State, why: EngineTrouble) {
         s.engine_tries += 1
         s.start_engine()
     } else {
-        s.notice = .Some(.Engine(why))
+        if s.is_watching() { s.research[0].watch = false }
+        // That nothing is saved matters more. What KataGo does is at the bottom of the window too.
+        if !(s.notice is .Some(.Store(_))) { s.notice = .Some(.Engine(why)) }
     }
 }
 
 fn State.tick(mut s: State, at_ms: u64, unix: i64, day: i64) {
     s.at_ms = at_ms
     s.unix = unix
+    if day != s.helped_on {
+        s.helped_today = []
+        s.helped_on = day
+    }
     s.day = day
+    if s.replaying is .Some(due) {
+        if at_ms >= due {
+            // The last move stays as long as the others, so that a click that was meant to stop it is none on the board.
+            s.replaying = if s.view() < s.length() { .Some(at_ms + REPLAY_MS) } else { .None }
+            s.show(s.view() + 1)
+        }
+    }
+    if s.held is .Some(until) { if at_ms >= until { s.held = .None } }
     for w in s.waiting.clone() {
         if at_ms < w.since_ms + ENGINE_LIMIT_MS { continue }
         let _ = s.no_longer_waiting(w.id)
@@ -246,7 +355,7 @@ fn State.tick(mut s: State, at_ms: u64, unix: i64, day: i64) {
     for i in 0..s.entries.len() {
         if s.entries[i].answer == .Explaining && at_ms >= s.entries[i].since_ms + COACH_LIMIT_MS {
             s.out.push(.StopExplaining { id: s.entries[i].id })
-            s.entries[i].answer = .NoExplanation(.TooSlow)
+            s.no_explanation(i, .TooSlow)
         }
     }
 }
@@ -265,7 +374,7 @@ fn State.wants(s: State) -> Vec<Want> {
     }
     if !s.research.is_empty() {
         let at_end = s.research[0].branch.cursor() == s.research[0].branch.len()
-        if s.research[0].engine == .Some(s.position().turn()) && at_end && !s.research[0].undecided && s.position().passes() < 2 {
+        if (s.research[0].watch || (s.research[0].engine == .Some(s.position().turn()) && at_end)) && s.position().passes() < 2 {
             out.push(Want { why: .ResearchReply, place: s.place() })
         }
         // The game waits until the user is back in it.
@@ -298,7 +407,7 @@ priv fn Entry.other_best(e: Entry) -> Option<tengen.core.Move> {
 /// soon as another position is on the board: the next click there is a move.
 fn State.leave_old_questions(mut s: State) {
     for i in 0..s.entries.len() {
-        if s.entries[i].answer == .NeedsPoint && s.place() != s.entries[i].place {
+        if s.entries[i].answer == .NeedsPoint && !s.is_shown(s.entries[i]) {
             s.entries[i].answer = .Stopped
             s.pointing = false
         }
@@ -379,7 +488,7 @@ fn State.query(s: State, id: u64, want: Want) -> Query {
                 if want.why is .AfterBest { .. } {
                     if e.other_best() is .Some(best) { turns.push(tengen.core.Turn { color: e.position.turn(), play: best }) }
                 }
-                return Query { id, start: move start, turns: move turns, visits: STUDY_VISITS, ownership: false, only: s.local_points() }
+                return Query { id, start: move start, turns: move turns, visits: STUDY_VISITS, ownership: false, only: s.local(LOCAL_LINE) }
             }
         }
         _ => {}
@@ -388,7 +497,7 @@ fn State.query(s: State, id: u64, want: Want) -> Query {
     let position = if in_branch { s.position() } else { s.playing[0].record.last() }
     let (start, turns) = asked(s.start(), if in_branch { s.turns() } else { s.main_turns() }, position)
     let ownership = want.why == .Count
-    Query { id, start: move start, turns: move turns, visits: GAME_VISITS, ownership, only: s.local_points() }
+    Query { id, start: move start, turns: move turns, visits: GAME_VISITS, ownership, only: s.local(LOCAL_ANSWER) }
 }
 
 /// The moves that lead to a position, for KataGo. It takes the player after the last move to be the other one; where a
@@ -398,28 +507,28 @@ priv fn asked(start: tengen.core.Start, turns: Vec<tengen.core.Turn>, now: tenge
     if in_turn { (start.clone(), turns.clone()) } else { (now.as_start(), []) }
 }
 
-/// In a problem KataGo answers near the stones, because it would otherwise play in the empty part of the board: the
-/// smallest rectangle around the stones, with two lines more.
-fn State.local_points(s: State) -> Option<tengen.core.Points> {
+/// An answer needs one move near the target, a variation some more. With many more KataGo misses refutations; the numbers
+/// are in docs/decisions.md.
+priv const LOCAL_ANSWER: u64 = 1
+priv const LOCAL_LINE: u64 = 3
+
+/// In a problem KataGo stays where the fight is. It would rather play in the empty part of the board as soon as it takes
+/// the stones for safe or dead.
+fn State.local(s: State, moves: u64) -> Option<Local> {
     if s.table != .Problem { return .None }
-    let board = s.solving[0].attempt.at(0).board()
-    let stones = board.stones(.Black)
-    stones.add_all(board.stones(.White))
-    let (left, top, right, bottom) = (tengen.core.SIZE, tengen.core.SIZE, 0u64, 0u64)
-    for p in stones.list() {
-        left = std.num.min<u64>(left, p.col())
-        top = std.num.min<u64>(top, p.row())
-        right = std.num.max<u64>(right, p.col())
-        bottom = std.num.max<u64>(bottom, p.row())
+    .Some(Local { points: s.solving[0].attempt.problem().area(), moves })
+}
+
+/// What a line shows of the fight in a problem: it ends before the first move elsewhere, and with the first pass.
+fn State.local_part(s: State, move turns: Vec<tengen.core.Turn>) -> Vec<tengen.core.Turn> {
+    let .Some(near) = s.local(LOCAL_LINE) else { return turns }
+    let keep: u64 = 1
+    while keep < turns.len() && turns[keep - 1].play != .Pass {
+        if turns[keep].play is .Play(p) { if !near.points.has(p) { break } }
+        keep += 1
     }
-    let out = tengen.core.Points.none()
-    for row in 0..tengen.core.SIZE {
-        for col in 0..tengen.core.SIZE {
-            if col + 2 < left || row + 2 < top || col > right + 2 || row > bottom + 2 { continue }
-            if tengen.core.Point.at(col, row) is .Some(p) { out.add(p) }
-        }
-    }
-    .Some(out)
+    turns.truncate(keep)
+    move turns
 }
 
 fn State.analysed(mut s: State, id: u64, move a: Analysis) {
@@ -432,14 +541,17 @@ fn State.analysed(mut s: State, id: u64, move a: Analysis) {
             .None => s.give_up(want, .EngineConfused)
         }
         .ResearchReply => match s.first_legal(a) {
-            // Within a problem passing means that nothing is left to do here, or that elsewhere is bigger.
-            .Some(m) => if m == .Pass && s.table == .Problem {
-                s.research[0].undecided = true
-            } else {
+            // A pass is a move too: after it the user is to play.
+            .Some(m) => {
                 let _ = s.research[0].branch.play(m) catch { why => {
                     s.refuse(why)
                     return
                 } }
+                // KataGo alone would not leave a cycle that Korean rules allow.
+                if s.is_watching() && (s.position().passes() >= 2 || s.position().repeats()) {
+                    s.research[0].watch = false
+                    s.held = .Some(s.at_ms + REPLAY_MS)
+                }
             }
             .None => s.give_up(want, .EngineConfused)
         }
@@ -470,7 +582,8 @@ fn State.first_legal(s: State, a: Analysis) -> Option<tengen.core.Move> {
 /// Clears the table. Answers to anything asked before belong to another session from now on.
 fn State.new_session(mut s: State, table: Table) {
     s.stop_answers()
-    s.session += 1
+    s.last_session += 1
+    s.session = s.last_session
     s.table = table
     s.solving = []
     s.playing = []
@@ -484,19 +597,141 @@ fn State.new_session(mut s: State, table: Table) {
     s.importing = .None
 }
 
+/// More than these are not kept open. The one that was opened first is closed then; games are saved anyway.
+priv const OPEN_AT_MOST: u64 = 8
+
+/// Whether nothing is lost when something else takes its place: nothing was asked, and nothing is going on.
+fn State.is_over_with(s: State) -> bool {
+    if !s.entries.is_empty() || !s.research.is_empty() { return false }
+    match s.table {
+        .Empty => true
+        .Problem => s.solving[0].attempt.verdict() is .Some(_) || (s.length() == 0 && s.solving[0].hints == 0)
+        .Game => s.playing[0].phase is .Over | .Review
+    }
+}
+
+/// Makes room on the board for something else. What is going on there stays open.
+fn State.make_room(mut s: State, table: Table) {
+    if s.table != .Empty && s.is_over_with() {
+        s.new_session(table)
+        return
+    }
+    s.park()
+    s.new_session(table)
+    s.last_tab += 1
+    s.tab = s.last_tab
+}
+
+/// Takes what is on the board away and keeps it. Nobody calculates for it until it is back.
+priv fn State.park(mut s: State) {
+    if s.table == .Empty { return }
+    s.stop_answers()
+    s.parked.push(Parked {
+        tab: s.tab, table: s.table, session: s.session
+        solving: std.mem.take(mut s.solving), playing: std.mem.take(mut s.playing), research: std.mem.take(mut s.research), entries: std.mem.take(mut s.entries)
+    })
+    s.table = .Empty
+    if s.parked.len() < OPEN_AT_MOST { return }
+    let oldest: u64 = 0
+    for i in 0..s.parked.len() { if s.parked[i].tab < s.parked[oldest].tab { oldest = i } }
+    let first = s.parked[oldest].tab
+    s.parked.retain { x => x.tab != first }
+}
+
+/// Puts something that is open back on the board.
+priv fn State.switch_to(mut s: State, i: u64) {
+    let back = s.parked.remove(i) catch { std.NotFound => return }
+    s.park()
+    s.new_session(back.table)
+    // Its answers belong to the session in which they were asked.
+    s.session = back.session
+    s.tab = back.tab
+    s.solving = back.solving.clone()
+    s.playing = back.playing.clone()
+    s.research = back.research.clone()
+    s.entries = back.entries.clone()
+    s.screen = .Board
+}
+
+/// Closes something that is open. When it is on the board, the one before it takes its place, or the one after it.
+priv fn State.close(mut s: State, tab: u64) {
+    s.parked.retain { x => x.tab != tab }
+    if s.table == .Empty || s.tab != tab { return }
+    s.new_session(.Empty)
+    if s.parked.is_empty() {
+        if s.screen == .Board { s.screen = .Problems }
+        return
+    }
+    let next: u64 = 0
+    for i in 0..s.parked.len() {
+        let (a, b) = (s.parked[i].tab, s.parked[next].tab)
+        if (a < tab && (b > tab || a > b)) || (a > tab && b > tab && a < b) { next = i }
+    }
+    let screen = s.screen
+    s.switch_to(next)
+    s.screen = screen
+}
+
+/// A problem without moves. What the user was shown today is not forgotten by starting over.
+fn State.first_try(s: State, problem: tengen.core.Problem) -> Solving {
+    let helped = s.helped_today.contains(problem.id)
+    Solving { attempt: tengen.core.Attempt.open(problem), helped }
+}
+
+/// The user has seen something of the answer to the problem on the board, which counts for every try of the day. Whoever has
+/// solved it knows the answer anyway.
+fn State.help(mut s: State) {
+    if s.solving[0].attempt.verdict() == .Some(.Solved) { return }
+    s.solving[0].helped = true
+    let id = s.solving[0].attempt.problem().id
+    if s.helped_today.contains(id) { return }
+    s.helped_today.push(move id)
+    s.out.push(.SaveHelp(Help { day: s.day, problems: s.helped_today.clone() }))
+}
+
+/// A problem takes the place of the one on the board. One that is open and not finished comes back as it was left.
+priv fn State.go_to_problem(mut s: State, index: u64) {
+    let problem = s.problems[index].clone()
+    for i in 0..s.parked.len() {
+        if s.parked[i].table != .Problem || s.parked[i].solving[0].attempt.problem().id != problem.id { continue }
+        if s.parked[i].solving[0].attempt.verdict() is .None {
+            s.new_session(.Empty)
+            s.switch_to(i)
+            return
+        }
+        let over = s.parked[i].tab
+        s.parked.retain { x => x.tab != over }
+        break
+    }
+    s.new_session(.Problem)
+    s.solving = [s.first_try(problem)]
+    s.screen = .Board
+}
+
 fn State.open_problem(mut s: State, index: u64) {
     let problem = s.problems[index].clone()
-    s.new_session(.Problem)
-    s.solving = [Solving { attempt: tengen.core.Attempt.open(problem) }]
+    s.make_room(.Problem)
+    s.solving = [s.first_try(problem)]
     s.screen = .Board
+}
+
+/// A colour by chance: the time at which the user started the game, in milliseconds, decides.
+fn State.lot(s: State) -> tengen.core.Color {
+    let odd = false
+    let left = s.at_ms
+    while left > 0 {
+        if left & 1 == 1 { odd = !odd }
+        left = left >> 1
+    }
+    if odd { .Black } else { .White }
 }
 
 fn State.new_game(mut s: State, me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi) {
     s.settings.me = me
     s.settings.rules = rules
     s.settings.komi = komi
-    s.out.push(.SaveSettings(s.settings))
-    s.new_session(.Game)
+    s.out.push(.SaveSettings(s.settings.clone()))
+    s.make_room(.Game)
     let record = tengen.core.Record.new(rules, komi)
     record.set_engine(me.other())
     s.playing = [Game { id: s.new_game_id(), unix: s.unix, record: move record, me: .Some(me) }]
@@ -514,6 +749,10 @@ fn State.new_game_id(s: State) -> u64 {
 fn State.go_on(mut s: State) {
     if s.table != .Empty {
         s.screen = .Board
+        return
+    }
+    if !s.parked.is_empty() {
+        s.switch_to(s.parked.len() - 1)
         return
     }
     let newest: Option<u64> = .None
@@ -546,7 +785,7 @@ fn State.open_record(mut s: State, move sgf: tengen.core.Sgf, rules: tengen.core
         s.notice = .Some(.BadRecord(e))
         return
     } }
-    s.new_session(.Game)
+    s.make_room(.Game)
     let outcome = record.result()
     s.playing = [Game { id: s.new_game_id(), unix: s.unix, record: move record, me: .None, phase: .Review, outcome }]
     s.screen = .Board
@@ -573,7 +812,7 @@ fn State.open_saved(mut s: State, id: u64, bytes: Vec<u8>) {
             me = g.me
         }
     }
-    s.new_session(.Game)
+    s.make_room(.Game)
     let outcome = record.result()
     let phase: Phase = if me is .None { .Review } else if outcome is .Some(_) { .Over } else { .Turns }
     let view = record.len()
@@ -593,9 +832,17 @@ fn State.save_game(mut s: State) {
         me: g.me
         black: g.record.player(.Black) ?? ""
         white: g.record.player(.White) ?? ""
+        last: if g.outcome is .None && g.me is .Some(_) { .Some(g.record.last()) } else { .None }
     }
-    s.games.retain { old => old.id != g.id }
-    s.games.push(entry.clone())
+    // It keeps its place: the list is in the order in which the games began.
+    let there = false
+    for i in 0..s.games.len() {
+        if s.games[i].id == g.id {
+            s.games[i] = entry.clone()
+            there = true
+        }
+    }
+    if !there { s.games.push(entry.clone()) }
     s.out.push(.SaveGame(SavedGame { entry: move entry, sgf: g.record.sgf().write() }))
 }
 
@@ -624,6 +871,7 @@ fn State.click(mut s: State, p: tengen.core.Point) {
         s.research_move(p)
         return
     }
+    if s.is_solved() { return }
     let at_end = s.main_view() == s.length()
     match s.table {
         .Empty => {}
@@ -662,13 +910,12 @@ fn State.branch_off(mut s: State, ply: u64) {
 fn State.research_move(mut s: State, p: tengen.core.Point) {
     let now = s.research[0].branch.current()
     // While KataGo answers, its moves are not for the user to make.
-    if s.research[0].engine == .Some(now.turn()) && !s.research[0].undecided { return }
+    if s.research[0].engine == .Some(now.turn()) { return }
     let _ = s.research[0].branch.play(.Play(p)) catch { why => {
         s.refuse(why)
         return
     } }
     s.notice = .None
-    s.research[0].undecided = false
     // Leaving a variation that was shown: from here on KataGo answers.
     if s.research[0].shown.take() is .Some(_) { s.research[0].engine = .Some(now.turn().other()) }
 }
@@ -737,10 +984,12 @@ fn State.main_move(mut s: State, m: tengen.core.Move) {
 }
 
 fn State.take_back(mut s: State) {
+    if s.is_solved() { return }
     if s.table == .Problem && s.research.is_empty() {
         // Whoever takes a move back has seen the reviewed answer to it.
-        if s.solving[0].attempt.len() > 0 { s.solving[0].helped = true }
+        if s.solving[0].attempt.len() > 0 { s.help() }
         s.solving[0].attempt.take_back()
+        s.solving[0].revealed = false
         s.solving[0].view = s.solving[0].attempt.len()
         return
     }
@@ -889,7 +1138,6 @@ fn State.new_entry(mut s: State, topic: Topic, text: str, point: Option<tengen.c
         position: s.position()
         answer: .Calculating
         variations: []
-        techniques: []
         raw: ""
         start: s.start()
         turns: s.turns()
@@ -919,6 +1167,11 @@ fn State.ask(mut s: State, topic: Topic, text: str) {
     }
     let i = s.new_entry(topic, text, point)
     s.show(view)
+    // KataGo is about to move: its move waits until the user goes back to the game. The question belongs to the game, so that
+    // its answer stays when the branch is left.
+    if s.table == .Game && s.research.is_empty() && s.playing[0].phase == .Turns && s.playing[0].me == .Some(s.playing[0].record.last().turn().other()) {
+        s.branch_off(s.main_view())
+    }
     if s.table == .Problem {
         if s.research.is_empty() { s.entries[i].variations = s.reviewed(view, point, at_end) }
         if point is .None && s.entries[i].variations.is_empty() {
@@ -927,24 +1180,28 @@ fn State.ask(mut s: State, topic: Topic, text: str) {
             s.pointing = true
             return
         }
-        s.solving[0].helped = true
+        // Why the own move failed says nothing about the right one.
+        if point is .Some(_) || s.solving[0].attempt.verdict() is .None { s.help() }
         if !s.entries[i].variations.is_empty() { s.evidence_is_there(i) }
     }
 }
 
-/// What the reviewed tree says: about the move the user points at, or after the end about the mistake and the solution.
+/// What the reviewed tree says: about the move the user points at, or after the end about the mistake, and about the solution
+/// when the user has asked to see it.
 fn State.reviewed(s: State, ply: u64, point: Option<tengen.core.Point>, at_end: bool) -> Vec<Variation> {
     let attempt = s.solving[0].attempt.clone()
     if point is .Some(p) {
         let .Some(r) = attempt.reviewed(ply, .Play(p)) else { return [] }
-        return [Variation { origin: .Reviewed(r.verdict), turns: r.turns.clone(), lead: .None, visits: 0 }]
+        // That a move is right answers the question. What follows it is the solution, which has to be asked for.
+        let hidden = r.verdict == .Solved && !s.solving[0].revealed && attempt.verdict() != .Some(.Solved)
+        return [Variation { origin: .Reviewed(r.verdict), turns: if hidden { [r.turns[0]] } else { r.turns.clone() }, lead: .None, visits: 0 }]
     }
     if !at_end || attempt.verdict() is .None { return [] }
     let out: Vec<Variation> = []
     match attempt.mistake() {
         .Some(m) => {
             out.push(Variation { origin: .Reviewed(.Failed), turns: rest_of(attempt.turns(), m.ply), lead: .None, visits: 0 })
-            out.push(Variation { origin: .Reviewed(.Solved), turns: m.solution.clone(), lead: .None, visits: 0 })
+            if s.solving[0].revealed { out.push(Variation { origin: .Reviewed(.Solved), turns: m.solution.clone(), lead: .None, visits: 0 }) }
         }
         .None => out.push(Variation { origin: .Reviewed(.Solved), turns: attempt.turns(), lead: .None, visits: 0 })
     }
@@ -971,6 +1228,13 @@ fn State.compare(mut s: State) {
     s.show(view)
 }
 
+/// How likely a move looked before any search, from the search of the position it belongs to.
+fn Entry.seen_first(e: Entry, m: tengen.core.Move, local: bool) -> Option<i64> {
+    if local { return .None }
+    let .Some(b) = e.base else { return .None }
+    b.first_sight(m)
+}
+
 /// Builds the variations when everything KataGo was asked for an entry is there.
 fn State.complete(mut s: State, i: u64) {
     let e = s.entries[i].clone()
@@ -982,14 +1246,14 @@ fn State.complete(mut s: State, i: u64) {
         if e.after is .Some(a) {
             let line: Vec<tengen.core.Move> = [.Play(p)]
             if !a.candidates.is_empty() { line.append_copy(a.candidates[0].line) }
-            out.push(Variation { origin: .Asked, turns: legal_part(e.position, line), lead: if local { .None } else { .Some(a.lead) }, visits: a.visits })
+            out.push(Variation { origin: .Asked, turns: s.local_part(legal_part(e.position, line)), lead: if local { .None } else { .Some(a.lead) }, win: if local { .None } else { a.win }, first_sight: e.seen_first(.Play(p), local), visits: a.visits })
         }
     }
     if e.other_best() is .Some(best) {
         if e.after_best is .Some(a) {
             let line: Vec<tengen.core.Move> = [best]
             if !a.candidates.is_empty() { line.append_copy(a.candidates[0].line) }
-            out.push(Variation { origin: .Best, turns: legal_part(e.position, line), lead: if local { .None } else { .Some(a.lead) }, visits: a.visits })
+            out.push(Variation { origin: .Best, turns: s.local_part(legal_part(e.position, line)), lead: if local { .None } else { .Some(a.lead) }, win: if local { .None } else { a.win }, first_sight: e.seen_first(best, local), visits: a.visits })
         }
     } else if e.point is .None {
         // Nothing is compared, so one search is enough.
@@ -997,9 +1261,12 @@ fn State.complete(mut s: State, i: u64) {
             if !b.candidates.is_empty() {
                 // The estimate of this move, not the one of the whole position.
                 let first = b.candidates[0].clone()
-                let turns = legal_part(e.position, first.line)
+                let turns = s.local_part(legal_part(e.position, first.line))
                 let lead: Option<i64> = if local { .None } else { .Some(first.lead) }
-                if !turns.is_empty() { out.push(Variation { origin: .Best, turns: move turns, lead, visits: first.visits }) }
+                if !turns.is_empty() {
+                    let win: Option<i64> = if local { .None } else { first.win }
+                    out.push(Variation { origin: .Best, turns: move turns, lead, win, first_sight: e.seen_first(first.play, local), visits: first.visits })
+                }
             }
         }
     }
@@ -1011,15 +1278,51 @@ fn State.complete(mut s: State, i: u64) {
     s.evidence_is_there(i)
 }
 
+/// What has arrived of an explanation that failed is no explanation.
+fn State.no_explanation(mut s: State, i: u64, why: CoachTrouble) {
+    s.entries[i].raw = ""
+    s.entries[i].answer = .NoExplanation(why)
+}
+
+/// Another service has its own key, and the user has to agree again before it gets anything.
+fn State.set_service(mut s: State, address: str, model: str, key: str) {
+    let .Some(clean) = clean_address(address) else {
+        s.notice = .Some(.BadAddress)
+        return
+    }
+    let before = s.settings.service.origin()
+    s.settings.service = Service { address: move clean, model: std.text.trim(model) }
+    let origin = s.settings.service.origin()
+    if origin != before {
+        s.settings.may_send = false
+        s.has_key = false
+        // What is under way belongs to the service of before, and so does a consent that was asked for.
+        for i in 0..s.entries.len() {
+            if s.entries[i].answer == .NeedsPermission { s.entries[i].answer = .Evidence }
+        }
+        s.out.push(.FindKey { origin: origin.clone() })
+    }
+    s.notice = .None
+    s.out.push(.SaveSettings(s.settings.clone()))
+    let typed = std.text.trim(key)
+    if typed.len > 0 { s.out.push(.SaveKey { origin: move origin, key: move typed }) }
+}
+
 /// The evidence is shown at once. The LLM explains it when there is a question, a key and the permission.
 fn State.evidence_is_there(mut s: State, i: u64) {
     s.entries[i].answer = .Evidence
-    for v in s.entries[i].variations.clone() { s.entries[i].techniques.append_copy(techniques_in(s.entries[i].position, v.turns)) }
-    if !s.has_key || s.entries[i].topic != .Typed { return }
+    for k in 0..s.entries[i].variations.len() { s.entries[i].variations[k].techniques = techniques_in(s.entries[i].position, s.entries[i].variations[k].turns) }
+    if !s.can_explain() || s.entries[i].topic != .Typed { return }
     if s.settings.may_send { s.explain(i) } else { s.entries[i].answer = .NeedsPermission }
 }
 
 fn State.explain(mut s: State, i: u64) {
+    // One explanation at a time: the service is asked by one process.
+    for k in 0..s.entries.len() {
+        if s.entries[k].answer != .Explaining { continue }
+        s.out.push(.StopExplaining { id: s.entries[k].id })
+        s.entries[k].answer = .Stopped
+    }
     s.entries[i].answer = .Explaining
     s.entries[i].since_ms = s.at_ms
     let goal: Option<tengen.core.Goal> = if s.table == .Problem { .Some(s.solving[0].attempt.problem().goal) } else { .None }
@@ -1027,10 +1330,10 @@ fn State.explain(mut s: State, i: u64) {
     s.out.push(.Explain(Question {
         id: s.entries[i].id
         language: s.settings.language
+        service: s.settings.service.clone()
         text: s.entries[i].text.clone()
         position: s.entries[i].position.clone()
         variations: s.entries[i].variations.clone()
-        techniques: s.entries[i].techniques.clone()
         goal
         level
     }))
@@ -1065,9 +1368,8 @@ fn State.show_variation(mut s: State, entry: u64, variation: u64, moves: u64) {
         let from = s.research[0].branch.len() - std.num.min<u64>(turns.len(), s.research[0].branch.len())
         s.research[0].branch.go(from + moves)
         s.research[0].engine = .None
-        s.research[0].undecided = false
         s.research[0].shown = .Some(Shown { entry, variation })
-        if s.table == .Problem { s.solving[0].helped = true }
+        if s.table == .Problem && s.solving[0].attempt.verdict() is .None { s.help() }
         return
     }
 }

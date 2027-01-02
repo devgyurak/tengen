@@ -1,114 +1,352 @@
-/// Colours, fonts and the few controls that all screens share.
+/// Colours, fonts and the few controls that all screens share: a development environment without a colour of its own, dark
+/// first. Areas lie side by side and are told apart by their ground and by hairlines. One colour means "this needs you",
+/// another one marks points in the text. The board is the only thing of another material.
 namespace tengen.gui
 
-priv const PAPER: u32 = 0xf4f0e6
-priv const CARD: u32 = 0xfffdf8
-priv const LINE: u32 = 0xd9d1bf
-priv const INK: u32 = 0x24211b
-priv const SOFT: u32 = 0x6a6355
-priv const GREEN: u32 = 0x1f5c48
-priv const PALE_GREEN: u32 = 0xe3ece4
-priv const RED: u32 = 0x9a3324
-priv const PALE_RED: u32 = 0xf8e6df
-priv const WOOD: u32 = 0xdeb56c
-priv const WOOD_LINE: u32 = 0x5a4420
-priv const BLACK_STONE: u32 = 0x1c1c1e
-priv const WHITE_STONE: u32 = 0xfcfbf7
+@derive(Copy)
+struct Palette {
+    dark: bool
+    /// Around the work: the title, the signs on the left, the explorer and the status.
+    sunken: u32
+    /// Around the board, and behind the pages.
+    ground: u32
+    /// The tabs and the chat.
+    panel: u32
+    /// What stands out of the chat: a question, the field for the next one.
+    raised: u32
+    hover: u32
+    selected: u32
+    /// While it is pressed, and while the keyboard is on it, where the window library adds a ring.
+    pressed: u32
+    /// Hairlines between areas.
+    line: u32
+    text: u32
+    dim: u32
+    faint: u32
+    /// Something needs the user. Nothing else has this colour.
+    signal: u32
+    /// Behind what needs the user: a breath of the signal.
+    waiting: u32
+    danger: u32
+    good: u32
+    /// A point that the text is about.
+    mark: u32
+}
+
+/// Warm graphite, as killerwhale has it: it lets the wood of the board belong to the window.
+const DARK: Palette = Palette {
+    dark: true, sunken: 0x0f0e0d, ground: 0x171614, panel: 0x1f1d1a, raised: 0x2a2723, hover: 0x332f2a, selected: 0x38342e, pressed: 0x413c35, line: 0x36322c
+    text: 0xeae5db, dim: 0xc4bdb0, faint: 0xafa89b, signal: 0xff7a1a, waiting: 0x3a210f, danger: 0xf5887e, good: 0x93b37c
+    mark: 0x7ab8ff
+}
+const LIGHT: Palette = Palette {
+    dark: false, sunken: 0xe9e7e3, ground: 0xffffff, panel: 0xf8f7f5, raised: 0xeeece8, hover: 0xe3e0da, selected: 0xd9d5cd, pressed: 0xccc8bf, line: 0xdedbd5
+    text: 0x1f1d1a, dim: 0x46423b, faint: 0x57534b, signal: 0x943700, waiting: 0xfbe9db, danger: 0xa0201b, good: 0x126b3c
+    mark: 0x0d55ad
+}
+
+const BLACK_STONE: u32 = 0x09090a
+const WHITE_STONE: u32 = 0xf6f6f7
+/// The board is of wood in both appearances.
+const WOOD: u32 = 0xe0b870
 
 fn color_of(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 
 /// A font for a slot of the window, to be registered before the first frame.
 pub struct FontChoice { pub face: u8, pub family: str, pub weight: u8 }
 
-/// Chinese, Japanese and Korean share characters that each of them draws in its own way, so each has its own font. English
-/// uses the font of the system.
+/// Chinese and Japanese share characters that each of them draws in its own way, so each has its own font. English and
+/// Korean use the font of the system: its Korean letters are made for screens, and stronger than those of the family that
+/// one can name. Blood draws letters without the thickening that other apps on the Mac have, so they are of medium weight.
 pub fn fonts() -> Vec<FontChoice> {
     let out: Vec<FontChoice> = []
-    for (face, family) in [(20u8, "PingFang SC"), (22u8, "Apple SD Gothic Neo"), (24u8, "Hiragino Sans")] {
+    for (face, family) in [(20u8, "PingFang SC"), (24u8, "Hiragino Sans")] {
         out.push(FontChoice { face, family: "$family", weight: 0 })
         out.push(FontChoice { face: face + 1, family: "$family", weight: 2 })
     }
     move out
 }
 
-/// The language of a screen, with what follows from it for the look.
+/// There are three sizes of text and no others, so that one sees at once what belongs to what.
+const TITLE: f32 = 15.0
+const BODY: f32 = 13.0
+const SMALL: f32 = 11.0
+/// Points, numbers and keys have letters of one width, as code has.
+const CODE: f32 = 12.0
+/// Corners of rows, buttons and fields, and those of areas.
+const ROUND: f32 = 6.0
+const ROUND_LARGE: f32 = 10.0
+
+/// The language and the colours of a screen, with what follows from them for the look.
 @derive(Copy)
-struct Look { language: tengen.core.Language }
+struct Look {
+    language: tengen.core.Language
+    p: Palette
+    /// The control whose name is shown or about to be.
+    named: ui.Id = ui.NO_KEY
+    named_at: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+fn Look.of(s: tengen.app.State) -> Look { Look { language: s.settings.language, p: if s.is_dark() { DARK } else { LIGHT } } }
 
 fn Look.say(l: Look, t: Text) -> str { say(l.language, t) }
 
 fn Look.font(l: Look, size: f32, strong: bool) -> ui.Font {
-    let plain: u8 = match l.language { .English => 0, .Chinese => 20, .Korean => 22, .Japanese => 24 }
-    let bold: u8 = if l.language == .English { 2 } else { plain + 1 }
-    // With the line height of the font itself, the last line of a Japanese paragraph is cut off.
-    ui.Font { line_height: size * 1.5, ..ui.Font.sized(size, if strong { bold } else { plain }) }
+    let plain: u8 = match l.language { .English | .Korean => 1, .Chinese => 20, .Japanese => 24 }
+    let bold: u8 = if plain == 1 { 2 } else { plain + 1 }
+    // With the line height of the font itself, the last line of a Japanese paragraph is cut off. Digits of one width do
+    // not push what is beside them.
+    ui.Font { line_height: size * 1.5, tabular_digits: true, ..ui.Font.sized(size, if strong { bold } else { plain }) }
 }
 
 @derive(Copy, Eq)
-enum Tone { Plain, Soft, Good, Bad, Strong, Title }
+enum Tone { Plain, Soft, Label, Faint, Good, Bad, Signal, Strong, Title }
 
-fn Look.words(l: Look, mut v: ui.View<Msg>, text: str, tone: Tone) {
+fn Look.words(l: Look, mut v: ui.View<Msg>, text: str, tone: Tone) { l.write(mut v, text, tone, false) }
+
+/// `alone` is for a single line in a row: only the height of its letters counts, so that the fonts of all languages stand
+/// in the middle.
+priv fn Look.write(l: Look, mut v: ui.View<Msg>, text: str, tone: Tone, alone: bool) {
     let (size, strong, ink) = match tone {
-        .Plain => (14.0f32, false, INK)
-        .Soft => (12.5f32, false, SOFT)
-        .Good => (14.0f32, true, GREEN)
-        .Bad => (14.0f32, true, RED)
-        .Strong => (14.0f32, true, INK)
-        .Title => (20.0f32, true, INK)
+        .Plain => (BODY, false, l.p.text)
+        .Soft => (BODY, false, l.p.dim)
+        .Label => (SMALL, true, l.p.dim)
+        .Faint => (SMALL, false, l.p.faint)
+        .Good => (BODY, true, l.p.good)
+        .Bad => (BODY, true, l.p.danger)
+        .Signal => (BODY, true, l.p.signal)
+        .Strong => (BODY, true, l.p.text)
+        .Title => (TITLE, true, l.p.text)
     }
-    v.label_styled(text, v.style(ui.Style { font: l.font(size, strong), color: .Some(color_of(ink)) }))
+    v.label_styled(text, v.style(ui.Style { font: l.font(size, strong), color: .Some(color_of(ink)), text_trim: if alone { .Cap } else { .None } }))
+}
+
+/// A single line that is as wide as its text.
+fn Look.line(l: Look, mut v: ui.View<Msg>, text: str, tone: Tone) { l.write(mut v, text, tone, true) }
+
+/// A few small letters, as at the end of a row.
+fn Look.small(l: Look, mut v: ui.View<Msg>, text: str, ink: u32) { v.label_styled(text, v.style(ui.Style { font: l.font(SMALL, false), color: .Some(color_of(ink)), text_trim: .Cap })) }
+
+/// A point, a number or a key.
+fn Look.code(l: Look, mut v: ui.View<Msg>, text: str, size: f32, ink: u32) {
+    v.label_styled(text, v.style(ui.Style { font: ui.Font { line_height: size * 1.5, ..ui.Font.sized(size, ui.FACE_MONO) }, color: .Some(color_of(ink)), text_trim: .Cap }))
 }
 
 @derive(Copy, Eq)
-enum Kind { Main, Normal, Quiet, Chosen, Danger }
+enum Kind {
+    /// What one most likely wants next. At most one on a screen.
+    Main
+    Normal
+    /// Only its text, as in a toolbar.
+    Quiet
+    Danger
+}
 
-fn Look.button_style(l: Look, kind: Kind) -> ui.Style {
-    let (bg, hover, ink, border): (u32, u32, u32, u32) = match kind {
-        .Main => (GREEN, 0x184a3a, CARD, GREEN)
-        .Normal => (CARD, 0xf3ecdd, INK, LINE)
-        .Quiet => (PAPER, 0xe9e2d1, INK, PAPER)
-        .Chosen => (PALE_GREEN, PALE_GREEN, GREEN, GREEN)
-        .Danger => (CARD, PALE_RED, RED, LINE)
-    }
+fn Look.button_style(l: Look, kind: Kind, id: ui.Id) -> ui.Style {
+    let ink = match kind { .Main => l.p.ground, .Normal => l.p.text, .Quiet => l.p.dim, .Danger => l.p.danger }
     ui.Style {
-        font: l.font(13.5, kind == .Main || kind == .Chosen)
+        focus_for: id
+        font: l.font(BODY, kind == .Main)
         color: .Some(color_of(ink))
-        bg: .Some(color_of(bg))
-        hover_bg: .Some(color_of(hover))
-        border: .Some(color_of(border))
-        border_w: 1.0
-        radius: 7.0
-        pad: ui.Insets { left: 12.0, right: 12.0, top: 7.0, bottom: 7.0 }
+        // Without a ground of its own a button gets one from the library.
+        bg: .Some(if kind == .Main { color_of(l.p.text) } else { ui.Color.clear() })
+        hover_bg: .Some(color_of(if kind == .Main { l.p.dim } else { l.p.hover }))
+        pressed_bg: .Some(color_of(if kind == .Main { l.p.faint } else { l.p.pressed }))
+        border: if kind is .Normal { .Some(color_of(l.p.line)) } else { .None }
+        border_w: if kind is .Normal { 1.0 } else { 0.0 }
+        radius: ROUND
+        pad: ui.Insets { left: if kind is .Main | .Normal { 12.0 } else { 8.0 }, right: if kind is .Main | .Normal { 12.0 } else { 8.0 } }
     }
 }
+
+/// Fonts differ in their height, and the controls of a row shall not.
+const CONTROL: f32 = 26.0
 
 fn Look.button(l: Look, mut v: ui.View<Msg>, key: str, text: Text, kind: Kind, move msg: Msg) {
-    v.button_styled(key, l.say(text), v.style(l.button_style(kind)), move msg)
+    v.button_box(key, l.say(text), .Hug, .Fixed(CONTROL), v.style(l.button_style(kind, v.scope_id().child(key))), move msg)
 }
 
-/// A button as wide as what it is in, with its words on the left.
-fn Look.wide_button(l: Look, mut v: ui.View<Msg>, key: str, label: str, kind: Kind, move msg: Msg) {
-    v.button_box(key, label, .Fill, .Hug, v.style(l.button_style(kind)), move msg)
+fn Look.sign(l: Look, mut v: ui.View<Msg>, name: str, size: f32, ink: u32) {
+    v.system_symbol("sign", name, size + 6.0, size, 1, .Color { color: color_of(ink) })
+    v.decorative()
 }
 
-/// One of several choices. The chosen one has a mark, so that colour is not the only sign.
+/// What reacts to the pointer and the keyboard: brighter below the pointer, more so while it is pressed or the keyboard is
+/// on it, which also draws a ring around it. The library draws that only for a control whose style names it, so every one
+/// has its `id` here. `chosen` is for the one of several that is shown.
+fn Look.live(l: Look, chosen: bool, id: ui.Id) -> ui.Style {
+    ui.Style {
+        focus_for: id
+        bg: if chosen { .Some(color_of(l.p.selected)) } else { .None }
+        hover_bg: .Some(color_of(if chosen { l.p.selected } else { l.p.hover })), pressed_bg: .Some(color_of(l.p.pressed)), radius: ROUND
+    }
+}
+
+/// Whether the pointer is on a control that is shown or about to be named and lies inside this one, as the cross of a tab does.
+/// Both hear of the pointer, and only the inner one is named.
+fn is_inside(named: ui.Rect, outer: ui.Rect, x: f32, y: f32) -> bool {
+    named.contains(x, y) && outer.contains(named.x, named.y) && outer.contains(named.x + named.w - 0.5, named.y + named.h - 0.5) && named.w < outer.w
+}
+
+/// The name of the control that was drawn last, with its keys. It shows when the pointer rests there (`draw_tip`).
+fn Look.name_it(l: Look, mut v: ui.View<Msg>, id: ui.Id, text: str, keys: str) {
+    let (named, place) = (l.named, l.named_at)
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e =>
+        match e.kind {
+            .Move => {
+                let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
+                if id == named || is_inside(place, e.rect, x, y) { .Pass } else { .Send(.Over(Tip { id, at: e.rect, text: "$text", keys: "$keys", x, y })) }
+            }
+            .Leave => if id == named { .Send(.Left(id)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// A button that is only a sign. Its name shows while the pointer rests on it.
+fn Look.sign_button(l: Look, mut v: ui.View<Msg>, key: str, sign: str, name: Text, move msg: Msg) {
+    let keys = keys_of(msg)
+    let id = v.scope_id().child(key)
+    v.row(key, ui.Box { w: .Fixed(CONTROL), h: .Fixed(CONTROL), align: .Center, justify: .Center, style: v.style(l.live(false, id)) }) { mut v => l.sign(mut v, sign, 12.0, l.p.dim) }
+    v.on_click(move msg)
+    l.name_it(mut v, id, l.say(name), keys)
+    v.describe_label(l.say(name))
+}
+
+/// Choices that exclude each other, in one frame.
+fn Look.group(l: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { border: .Some(color_of(l.p.line)), border_w: 1.0, radius: ROUND })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(CONTROL + 2.0), style, gap: 4.0, align: .Center, pad: ui.Insets.all(1.0) }, body)
+}
+
+/// One of a group. The chosen one is filled and its letters are stronger, so that the colour is not the only sign.
 fn Look.choice(l: Look, mut v: ui.View<Msg>, key: str, label: str, chosen: bool, move msg: Msg) {
-    v.button_styled(key, if chosen { "✓ $label" } else { label }, v.style(l.button_style(if chosen { .Chosen } else { .Normal })), move msg)
+    l.choice_with(mut v, key, label, .None, chosen, move msg)
+}
+
+/// The same with a stone before the name.
+fn Look.choice_with(l: Look, mut v: ui.View<Msg>, key: str, label: str, stone: Option<tengen.core.Color>, chosen: bool, move msg: Msg) {
+    let style = v.style(ui.Style { radius: ROUND - 1.0, pad: ui.Insets { left: 12.0, right: 12.0 }, ..l.live(chosen, v.scope_id().child(key)) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(CONTROL), gap: 7.0, style, align: .Center }) { mut v =>
+        if stone is .Some(c) { v.rect("stone", ui.Box.fixed(13.0, 13.0).with_style(v.style(l.stone(c, 13.0, 1.0)))) }
+        l.write(mut v, label, if chosen { .Strong } else { .Soft }, true)
+    }
+    v.on_click(move msg)
+    v.describe_label(label)
     v.describe_radio(chosen)
 }
 
-fn card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let style = v.style(ui.Style { bg: .Some(color_of(CARD)), border: .Some(color_of(LINE)), border_w: 1.0, radius: 9.0, pad: ui.Insets.all(14.0) })
-    v.col(key, ui.Box { gap: 9.0, style }, body)
+/// Something that is on or off.
+fn Look.check(l: Look, mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    let style = v.style(ui.Style { pad: ui.Insets { left: 6.0, right: 8.0 }, ..l.live(false, v.scope_id().child(key)) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(CONTROL), gap: 7.0, style, align: .Center }) { mut v =>
+        let box_style = v.style(ui.Style { border: .Some(color_of(l.p.dim)), border_w: 1.2, radius: 3.0, bg: if on { .Some(color_of(l.p.text)) } else { .None } })
+        v.row("box", ui.Box.fixed(13.0, 13.0).with_align(.Center).with_justify(.Center).with_style(box_style)) { mut v => if on { l.sign(mut v, "checkmark", 8.0, l.p.ground) } }
+        l.write(mut v, label, .Soft, true)
+    }
+    v.on_click(move msg)
+    v.describe_label(label)
+    v.describe_switch(on)
 }
 
-fn strip(mut v: ui.View<Msg>, key: str, bad: bool, body: |mut ui.View<Msg>| -> ()) {
-    let (bg, line) = if bad { (PALE_RED, RED) } else { (PALE_GREEN, GREEN) }
-    let style = v.style(ui.Style { bg: .Some(color_of(bg)), border: .Some(color_of(line)), border_w: 1.0, radius: 7.0, pad: ui.Insets { left: 12.0, right: 8.0, top: 6.0, bottom: 6.0 } })
-    v.row(key, ui.Box { gap: 10.0, style, align: .Center }, body)
+/// One line of text. What does not fit is cut off after a word and does not push the rest away.
+fn Look.one_line(l: Look, mut v: ui.View<Msg>, key: str, text: str, tone: Tone) {
+    let size = if tone == .Title { TITLE } else { BODY }
+    v.row(key, ui.Box { h: .Fixed(size * 1.6), align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => l.write(mut v, text, tone, true) }
 }
 
-/// A button for something that has the same name in all languages, such as a point of the board.
-fn Look.button_named(l: Look, mut v: ui.View<Msg>, key: str, name: str, move msg: Msg) {
-    v.button_styled(key, name, v.style(l.button_style(.Normal)), move msg)
+const BAR: f32 = 38.0
+
+/// The strip above an area: what it shows on the left, what can be done on the right.
+fn Look.bar(l: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed(BAR), gap: 2.0, align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }, body)
 }
+
+fn Look.hairline(l: Look, mut v: ui.View<Msg>, key: str) {
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(color_of(l.p.line)) }) })
+}
+
+/// A hairline between two areas beside each other.
+fn Look.edge(l: Look, mut v: ui.View<Msg>, key: str) {
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(color_of(l.p.line)) }) })
+}
+
+/// A stone among text.
+fn Look.stone_sign(l: Look, mut v: ui.View<Msg>, c: tengen.core.Color, size: f32) {
+    v.rect("stone", ui.Box.fixed(size, size).with_style(v.style(l.stone(c, size, 1.0))))
+    v.describe_label(l.say(.ColorName(c)))
+}
+
+/// A part of the chat.
+fn Look.part(l: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { gap: 8.0, pad: ui.Insets { left: 14.0, right: 14.0, top: 12.0, bottom: 12.0 } }, body)
+}
+
+/// A field for one line of text. The window library shows `name` in it while it is empty.
+fn Look.field(l: Look, mut v: ui.View<Msg>, key: str, name: str, value: str, hidden: bool, send: (move str) -> Msg) {
+    // The library has no field for secrets, so hidden letters have the colour of the field they are in.
+    let ink = if value.len == 0 { l.p.faint } else if hidden { l.p.ground } else { l.p.text }
+    let style = v.style(ui.Style {
+        focus_for: v.scope_id().child(key)
+        bg: .Some(color_of(l.p.ground)), color: .Some(color_of(ink)), caret_ink: .Some(color_of(l.p.text)), border: .Some(color_of(l.p.line)), hover_border: .Some(color_of(l.p.faint)), border_w: 1.0
+        radius: ROUND, pad: ui.Insets { left: 10.0, right: 10.0, top: 4.0, bottom: 4.0 }, font: l.font(BODY, false)
+    })
+    v.field(key, name, value, ui.FieldSpec { h: .Fixed(30.0), style, font: .Some(l.font(BODY, false)) }, send)
+}
+
+/// The same without a frame of its own, for a field that shares one with its buttons. That frame shows the focus.
+fn Look.bare_field(l: Look, mut v: ui.View<Msg>, key: str, name: str, value: str, ground: u32, send: (move str) -> Msg) {
+    let style = v.style(ui.Style { bg: .Some(color_of(ground)), color: .Some(color_of(if value.len == 0 { l.p.faint } else { l.p.text })), caret_ink: .Some(color_of(l.p.text)), pad: ui.Insets { left: 8.0, right: 8.0, top: 5.0, bottom: 4.0 }, font: l.font(BODY, false) })
+    v.field(key, name, value, ui.FieldSpec { h: .Fixed(32.0), style, font: .Some(l.font(BODY, false)) }, send)
+}
+
+/// What an agent does. Each state has its own shape, so that nobody needs to tell colours apart, and none is a disc or a
+/// ring: those are stones.
+@derive(Copy, Eq, Show)
+pub enum Doing { Off, Starting, Idle, Working, NeedsYou, Done, Stopped }
+
+priv const MARK: f32 = 10.0
+
+fn Look.mark(l: Look, mut v: ui.View<Msg>, d: Doing) {
+    v.row("mark", ui.Box.fixed(MARK, MARK).with_align(.Center).with_justify(.Center)) { mut v =>
+        match d {
+            .NeedsYou => v.rect("m", ui.Box.fixed(MARK - 1.0, MARK - 1.0).with_style(v.style(ui.Style { bg: .Some(color_of(l.p.signal)), radius: 2.0 })))
+            // An arc that turns by itself, without another frame of the whole window.
+            .Working | .Starting => v.canvas("m", ui.Size { w: MARK, h: MARK }) { mut c, _ =>
+                c.arc(ui.canvas.Pt { x: MARK / 2.0, y: MARK / 2.0 }, 3.9, 0.0, 4.2, ui.canvas.StrokeStyle { width: 1.6, ink: color_of(l.p.text), drift: .Spin { rad_per_s: 4.0 } })
+            }
+            .Done => v.canvas_static("m", ui.Size { w: MARK, h: MARK }) { mut c => draw_tick(MARK / 2.0, MARK / 2.0, MARK * 0.42, 1.7, l.p.text, mut c) }
+            .Idle => v.rect("m", ui.Box.fixed(3.5, 3.5).with_style(v.style(ui.Style { bg: .Some(color_of(l.p.faint)), corners: .Circle })))
+            .Off | .Stopped => v.rect("m", ui.Box.fixed(MARK - 1.0, 1.6).with_style(v.style(ui.Style { bg: .Some(color_of(if d == .Off { l.p.faint } else { l.p.danger })) })))
+        }
+    }
+    v.decorative()
+}
+
+/// A tick around a middle, `r` to each side.
+fn draw_tick(x: f32, y: f32, r: f32, width: f32, ink: u32, mut c: ui.canvas.Ctx) {
+    let style = ui.canvas.StrokeStyle { width, ink: color_of(ink) }
+    let low = ui.canvas.Pt { x: x - r * 0.25, y: y + r * 0.72 }
+    c.line(ui.canvas.Pt { x: x - r, y: y + r * 0.02 }, low, style)
+    c.line(low, ui.canvas.Pt { x: x + r, y: y - r * 0.72 }, style)
+}
+
+/// A stone as a sign among text, flat and with an edge that shows it on every ground.
+fn Look.stone(l: Look, c: tengen.core.Color, size: f32, alpha: f32) -> ui.Style {
+    let (fill, edge) = if c == .Black { (BLACK_STONE, if l.p.dark { 0x7d7f89 } else { BLACK_STONE }) } else { (WHITE_STONE, if l.p.dark { WHITE_STONE } else { 0x777a85 }) }
+    ui.Style { corners: .Circle, bg: .Some(ui.Color.from_rgb(fill, alpha)), border: .Some(ui.Color.from_rgb(edge, alpha)), border_w: if size < 12.0 { 1.0 } else { 1.2 } }
+}
+
+/// A stone as it lies on the board: round to the eye, with a little shade on the wood.
+fn stone_style(c: tengen.core.Color, size: f32, alpha: f32) -> ui.Style {
+    let (top, bottom, edge): (u32, u32, u32) = if c == .Black { (0x4a4a4e, 0x0c0c0d, 0x0a0a0a) } else { (0xffffff, 0xdcd7cb, 0xa39c8c) }
+    ui.Style {
+        corners: .Circle
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(top, alpha), to: ui.Color.from_rgb(bottom, alpha), vertical: true })
+        border: .Some(ui.Color.from_rgb(edge, alpha)), border_w: 0.6
+        shadow_blur: size * 0.16, shadow_dy: size * 0.07, shadow_alpha: 0.38 * alpha
+    }
+}
+
+/// What can be read on a stone.
+fn on_stone(c: tengen.core.Color) -> u32 { if c == .Black { WHITE_STONE } else { BLACK_STONE } }

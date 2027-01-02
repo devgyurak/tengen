@@ -1,0 +1,23 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-018]TGVE[1]TGLV[elementary]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Two white stones protect the second eye. Count their liberties.]
+[zh:两颗白子守护着第二只眼。数一数它们的气。]
+[ko:백 두 점이 둘째 눈을 지키고 있습니다. 그 활로를 세어 보세요.]
+[ja:白二子が二つ目の眼を守っています。その呼吸点を数えましょう。]
+TGKE[br][bs][bq]
+AB[es][er][dq][eq][ap][bp][cp][dp]
+AW[bs][ds][br][dr][aq][bq]
+TGTA[bs][br][aq][bq]
+
+(;B[cq];W[cr]TGRE[failed])
+(;B[cr];W[cq]
+(;B[cs];W[dr]
+(;B[ds]TGRE[solved])
+(;B[ar];W[ds]TGRE[failed])
+(;B[as];W[ds]TGRE[failed]))
+(;B[ar];W[cs]TGRE[failed])
+(;B[as];W[cs]TGRE[failed]))
+(;B[cs];W[cr]TGRE[failed])
+(;B[ar];W[cr]TGRE[failed])
+(;B[as];W[cr]TGRE[failed]))

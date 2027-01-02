@@ -1,0 +1,34 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-027]TGVE[1]TGLV[advanced]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:One move puts the white stone on the edge in atari and prepares the corner. Then read on past the capture: White plays in again.]
+[zh:有一手既打吃边上的白子，又为角部做准备。提子之后还要继续计算，白棋会再次扑入。]
+[ko:변의 백 한 점을 단수로 몰면서 귀를 준비하는 수가 있습니다. 따낸 뒤에도 백이 다시 먹여치니 끝까지 읽어 보세요.]
+[ja:辺の白石をアタリにしながら隅を準備する手があります。石を取った後も白が再び放り込むので、その先まで読みましょう。]
+TGKE[rc]
+AB[se][rc][rd][re][qb]
+AW[sc][sf][rf][qd][qe][qf][pa][pb][pc][pd]
+TGTA[se][rc][rd][re]
+
+(;B[sd];W[sb]TGRE[failed])
+(;B[sb];W[ra]
+(;B[sd];W[qa]TGRE[failed])
+(;B[sa];W[rb]TGRE[failed])
+(;B[rb];W[qa]TGRE[failed])
+(;B[qa];W[rb]
+(;B[sd];W[qc]TGRE[failed])
+(;B[sa];W[rb]
+(;B[sd];W[qc]
+(;B[sc];W[ra]TGRE[failed])
+(;B[ra]TGRE[solved]))
+(;B[ra];W[qc]
+(;B[sd]TGRE[solved])
+(;B[rb];W[sd]TGRE[failed]))
+(;B[qc];W[ra]TGRE[failed]))
+(;B[qc];W[sd]TGRE[failed]))
+(;B[qc];W[qa]TGRE[failed]))
+(;B[sa];W[qa]TGRE[failed])
+(;B[rb];W[qa]TGRE[failed])
+(;B[ra];W[sb]TGRE[failed])
+(;B[qa];W[rb]TGRE[failed])
+(;B[qc];W[ra]TGRE[failed]))

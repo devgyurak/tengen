@@ -30,6 +30,9 @@ pub fn prepare() needs { sql.Db } fails { sql.Error } {
 priv struct GameRow { id: u64, unix: i64, rules: str, moves: u64, outcome: Option<str>, me: Option<str>, black: str, white: str }
 
 @derive(sql.Row)
+priv struct SgfRow { id: u64, sgf: Vec<u8> }
+
+@derive(sql.Row)
 priv struct ResultRow { problem: str, version: u64, level: str, day: i64, solved: bool, helped: bool, reviewed: bool }
 
 @derive(sql.Row)
@@ -51,11 +54,21 @@ pub fn load() -> tengen.app.Stored needs { sql.Db } fails { sql.Error } {
             white: r.white.clone()
         })
     }
+    // Only the latest games that can be gone on with are read as a whole: the home page shows them.
+    for r in sql"SELECT id, sgf FROM games WHERE outcome IS NULL AND me IS NOT NULL ORDER BY id DESC LIMIT 5".query_as<SgfRow>()? {
+        for i in 0..out.games.len() { if out.games[i].id == r.id {
+            // Without it the picture is an empty board. Opening the game says what is wrong with it.
+            let last: Option<tengen.core.Position> = try tengen.app.last_position(r.sgf, out.games[i].rules)
+            out.games[i].last = move last
+        } }
+    }
     for r in sql"SELECT problem, version, level, day, solved, helped, reviewed FROM results ORDER BY id".query_as<ResultRow>()? {
         let .Some(level) = tengen.core.Level.from_name(r.level) else { continue }
         out.results.push(tengen.app.Tried { problem: r.problem.clone(), version: r.version, level, day: r.day, solved: r.solved, helped: r.helped, reviewed: r.reviewed })
     }
-    out.settings = settings_of(sql"SELECT name, value FROM settings".query_as<SettingRow>()?)
+    let rows = sql"SELECT name, value FROM settings".query_as<SettingRow>()?
+    for r in rows { if r.name == HELP { out.help = help_of(r.value) } }
+    out.settings = settings_of(rows)
     move out
 }
 
@@ -84,16 +97,43 @@ pub fn save_settings(s: tengen.app.Settings) needs { sql.Db } fails { sql.Error 
             ("komi", "${s.komi.halves}"),
             ("me", s.me.sgf()),
             ("may_send", if s.may_send { "yes" } else { "no" }),
+            ("service", s.service.address.clone()),
+            ("model", s.service.model.clone()),
+            ("appearance", appearance_name(s.appearance)),
+            ("level", "${s.level.name()}"),
+            ("by_lot", if s.by_lot { "yes" } else { "no" }),
         ] {
             let _ = tx.exec(sql"INSERT OR REPLACE INTO settings(name, value) VALUES($name, $value)")?
         }
     })?
 }
 
+/// A row beside the settings: the day, then a line for each problem.
+priv const HELP: str = "help"
+
+pub fn save_help(h: tengen.app.Help) needs { sql.Db } fails { sql.Error } {
+    let text = "${h.day}"
+    for p in h.problems { text.push("\n$p") }
+    let _ = sql"INSERT OR REPLACE INTO settings(name, value) VALUES($HELP, $text)".exec()?
+}
+
+priv fn help_of(text: str) -> Option<tengen.app.Help> {
+    let out = tengen.app.Help { day: 0, problems: [] }
+    let first = true
+    for line in text.split("\n") {
+        if first {
+            out.day = std.num.parse_i64(line) catch { std.Malformed => return .None, std.Overflow => return .None }
+            first = false
+        } else { out.problems.push("$line") }
+    }
+    .Some(out)
+}
+
 /// Nothing on the first start, or when one of them cannot be read: then the first settings are as good.
 priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
     let out = tengen.app.Settings.first(.None)
     let found: u64 = 0
+    let known = false
     for r in rows {
         match r.name {
             "language" => match tengen.core.Language.from_code(r.value) { .Some(l) => out.language = l, .None => return .None }
@@ -104,12 +144,42 @@ priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
             }
             "me" => match color_of(r.value) { .Some(c) => out.me = c, .None => return .None }
             "may_send" => out.may_send = r.value == "yes"
+            // These came later. Without them the first ones hold, and the others still count.
+            "service" => {
+                if tengen.app.clean_address(r.value) is .Some(address) {
+                    out.service.address = address.clone()
+                    known = true
+                }
+                continue
+            }
+            "model" => {
+                out.service.model = r.value.clone()
+                continue
+            }
+            "appearance" => {
+                out.appearance = appearance_of(r.value)
+                continue
+            }
+            "by_lot" => {
+                out.by_lot = r.value == "yes"
+                continue
+            }
+            "level" => {
+                if tengen.core.Level.from_name(r.value) is .Some(level) { out.level = level }
+                continue
+            }
             _ => continue
         }
         found += 1
     }
+    // Without an address the permission was given for some other service than the first one.
+    if !known { out.may_send = false }
     if found == 5 { .Some(out) } else { .None }
 }
+
+priv fn appearance_name(a: tengen.app.Appearance) -> str { match a { .System => "system", .Light => "light", .Dark => "dark" } }
+
+priv fn appearance_of(text: str) -> tengen.app.Appearance { match text { "light" => .Light, "dark" => .Dark, _ => .System } }
 
 priv fn rules_of(text: str) -> Option<tengen.core.Rules> {
     match text { "Chinese" => .Some(.Chinese), "Korean" => .Some(.Korean), _ => .None }

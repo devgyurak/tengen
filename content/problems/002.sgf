@@ -1,0 +1,18 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-002]TGVE[1]TGLV[introductory]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White needs two separate eyes. Find the point where the space inside comes together.]
+[zh:白棋需要两只分开的眼。找出内部空间汇合的那一点。]
+[ko:백은 따로 떨어진 두 눈이 필요합니다. 안쪽 공간이 모이는 점을 찾아보세요.]
+[ja:白には離れた二つの眼が必要です。内側の空間が集まる点を探しましょう。]
+TGKE[bs][bq]
+AB[ds][dr][dq][cp][dp][ao][bo][co]
+AW[bs][cs][cr][bq][cq]
+TGTA[bs][cs][cr][bq][cq]
+
+(;B[aq];W[ar]TGRE[failed])
+(;B[br];W[ar]TGRE[failed])
+(;B[bp];W[ar]TGRE[failed])
+(;B[ap];W[ar]TGRE[failed])
+(;B[ar]TGRE[solved])
+(;B[as];W[ar]TGRE[failed]))

@@ -1,0 +1,304 @@
+/// Games that go on without the user: a replay, and KataGo against itself. And the colour by lot.
+namespace tengen.app
+
+/// A game with four moves, in which the user is to play.
+priv fn four_moves() -> State fails { tengen.core.BadProblem, NotFound } {
+    let s = game()?
+    for (mine, answer) in [((3u64, 3u64), (15u64, 15u64)), ((15u64, 3u64), (3u64, 15u64))] {
+        let asked = queries(s.act(.Click(at(mine.0, mine.1)?)))
+        let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(answer.0, answer.1)?]) })
+    }
+    s
+}
+
+priv fn time(at_ms: u64) -> Event { .Tick { at_ms, unix: 1_800_000_000, day: 100 } }
+
+test "given a game at its second move, when it is replayed from there, then a move follows after each interval and it ends with the last" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.Show { ply: 2 })
+    let _ = s.act(.Replay)
+
+    // When
+    let _ = s.hear(time(1000 + REPLAY_MS - 1))
+    let early = s.view()
+    let _ = s.hear(time(1000 + REPLAY_MS))
+    let first = s.view()
+    let _ = s.hear(time(1000 + 2 * REPLAY_MS))
+    let last = s.view()
+    let _ = s.hear(time(1000 + 3 * REPLAY_MS))
+
+    // Then
+    assert early == 2 && first == 3 && last == 4 && s.view() == 4 && s.replaying is .None
+}
+
+test "given a game at its last move, when it is replayed, then it begins with the empty board" {
+    // Given
+    let s = four_moves()?
+
+    // When
+    let _ = s.act(.Replay)
+
+    // Then
+    assert s.view() == 0 && s.replaying is .Some(_) && s.length() == 4
+}
+
+test "given a replay, when the user steps back, then it has stopped" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.Show { ply: 2 })
+    let _ = s.act(.Replay)
+
+    // When
+    let _ = s.act(.Previous)
+    let _ = s.hear(time(100_000))
+
+    // Then
+    assert s.view() == 1 && s.replaying is .None
+}
+
+test "given a replay, when it is stopped twice, then it stays where it is" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.Show { ply: 2 })
+    let _ = s.act(.Replay)
+
+    // When
+    let _ = s.act(.Halt)
+    let _ = s.act(.Halt)
+
+    // Then
+    assert s.view() == 2 && s.replaying is .None
+}
+
+test "given a game at its second move, when KataGo plays on from there, then it plays both colours in a branch and the game stays" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.Show { ply: 2 })
+
+    // When
+    let black = queries(s.act(.WatchEngine))
+    let white = queries(s.hear(.Analysed { id: black[0].id, analysis: says([stone(9, 9)?]) }))
+    let _ = s.hear(.Analysed { id: white[0].id, analysis: says([stone(10, 10)?]) })
+
+    // Then
+    assert s.position().at(at(9, 9)?) == .Some(.Black) && s.position().at(at(10, 10)?) == .Some(.White)
+    assert s.research[0].branch.fork() == 2 && s.playing[0].record.len() == 4 && s.is_watching()
+}
+
+test "given KataGo against itself, when the user stops it, then a late answer changes nothing" {
+    // Given
+    let s = four_moves()?
+    let asked = queries(s.act(.WatchEngine))
+
+    // When
+    let requests = s.act(.Halt)
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(9, 9)?]) })
+
+    // Then
+    assert stopped(requests) == [asked[0].id] && s.research[0].branch.len() == 0 && !s.is_watching()
+}
+
+test "given KataGo against itself, when both have passed, then it is over" {
+    // Given
+    let s = four_moves()?
+    let first = queries(s.act(.WatchEngine))
+    let second = queries(s.hear(.Analysed { id: first[0].id, analysis: says([.Pass]) }))
+
+    // When
+    let more = queries(s.hear(.Analysed { id: second[0].id, analysis: says([.Pass]) }))
+
+    // Then
+    assert more.is_empty() && !s.is_watching() && s.playing[0].phase == .Turns
+}
+
+test "given a colour by lot, when games start at different times, then both colours come up and the choice is kept" {
+    // Given
+    let s = running()?
+    let conditions = Action.NewGameByLot { rules: .Chinese, komi: tengen.core.Komi { halves: 15 } }
+
+    // When
+    let _ = s.hear(time(2))
+    let _ = s.act(conditions.clone())
+    let first = s.playing[0].me
+    let _ = s.hear(time(3))
+    let _ = s.act(conditions)
+
+    // Then
+    assert first == .Some(.Black) && s.playing[0].me == .Some(.White) && s.settings.by_lot
+}
+
+/// A game of the user, or of others without a colour.
+priv fn ended(me: Option<tengen.core.Color>, outcome: Option<tengen.core.Outcome>) -> GameKind {
+    GameEntry { id: 1, unix: 0, rules: .Chinese, moves: 9, outcome, me, black: "", white: "" }.kind()
+}
+
+test "given games with every end, when they are sorted, then each has its kind" {
+    // Given
+    let white_won = tengen.core.Outcome.Resigned { winner: .White }
+
+    // When / Then
+    assert ended(.Some(.Black), .Some(white_won)) == .Lost && ended(.Some(.White), .Some(white_won)) == .Won
+    assert ended(.Some(.Black), .Some(.Draw)) == .Even && ended(.Some(.Black), .Some(.NoResult)) == .Even
+    assert ended(.Some(.Black), .None) == .Going && ended(.None, .Some(white_won)) == .Elsewhere
+}
+
+test "given a game that ended with two passes, when KataGo is to play on from its end, then nothing begins" {
+    // Given
+    let s = game()?
+    let asked = queries(s.act(.Pass))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([.Pass]) })
+
+    // When
+    let _ = s.act(.WatchEngine)
+
+    // Then
+    assert !s.can_watch() && !s.is_watching() && s.research.is_empty()
+}
+
+test "given a replay that has just shown the last move, when the user clicks or passes, then no move is played in the game" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.Show { ply: 3 })
+    let _ = s.act(.Replay)
+    let _ = s.hear(time(1000 + REPLAY_MS))
+    let passing = s.clone()
+
+    // When
+    let _ = s.act(.Click(at(9, 9)?))
+    let _ = passing.act(.Pass)
+
+    // Then
+    assert s.playing[0].record.len() == 4 && s.replaying is .None && s.research.is_empty()
+    assert passing.playing[0].record.len() == 4
+}
+
+test "given KataGo against itself, when the user clicks, then it stops and no stone is played" {
+    // Given
+    let s = four_moves()?
+    let asked = queries(s.act(.WatchEngine))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(9, 9)?]) })
+
+    // When
+    let _ = s.act(.Click(at(10, 10)?))
+
+    // Then
+    assert !s.is_watching() && s.research[0].branch.len() == 1
+}
+
+test "given KataGo against itself without an answer in time, when it is asked again, then it goes on" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.WatchEngine)
+    let _ = s.hear(time(1000 + ENGINE_LIMIT_MS))
+    let gave_up = s.engine_gave_up() && s.notice == .Some(.EngineSlow)
+
+    // When
+    let asked = queries(s.act(.RetryEngine))
+
+    // Then
+    assert gave_up && asked.len() == 1 && s.is_watching()
+}
+
+test "given KataGo against itself without an answer in time, when the notice is closed and it is to play on again, then it is asked again" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.WatchEngine)
+    let _ = s.hear(time(1000 + ENGINE_LIMIT_MS))
+    let _ = s.act(.CloseNotice)
+    let stopped = !s.is_watching()
+
+    // When
+    let asked = queries(s.act(.WatchEngine))
+
+    // Then
+    assert stopped && asked.len() == 1 && s.is_watching()
+}
+
+test "given an engine that does not run, when KataGo is to play on, then it is started" {
+    // Given
+    let s = four_moves()?
+    let _ = s.hear(.EngineStopped(.Missing))
+
+    // When
+    let requests = s.act(.WatchEngine)
+    let _ = s.hear(.EngineStopped(.Missing))
+
+    // Then
+    assert requests.any({ r => r is .StartEngine }) && s.notice == .Some(.Engine(.Missing))
+}
+
+/// KataGo answers with these moves, one after the other, as long as it is asked.
+priv fn answers(mut s: State, moves: Vec<tengen.core.Move>) {
+    for m in moves { if s.waiting.len() > 0 { let _ = s.hear(.Analysed { id: s.waiting[0].id, analysis: says([m]) }) } }
+}
+
+test "given KataGo against itself in a triple ko by Korean rules, when the same stones come back, then it stops" {
+    // Given
+    let s = drawn([".XO.....XO.....XO.", "X.XO...XO.O...X.XO", ".XO.....XO.....XO."], .Korean, .White, "W")?
+    let _ = s.act(.WatchEngine)
+    answers(mut s, [stone(1, 1)?, stone(9, 1)?, stone(15, 1)?, stone(2, 1)?, stone(8, 1)?])
+    let before = s.is_watching()
+
+    // When
+    answers(mut s, [stone(16, 1)?])
+
+    // Then
+    assert before && s.research[0].branch.len() == 6 && !s.is_watching() && s.waiting.is_empty()
+}
+
+test "given two games, when the older one is saved again, then the list keeps its order" {
+    // Given
+    let s = four_moves()?
+    let first = s.playing[0].id
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let _ = s.act(.OpenGame { id: first })
+    let _ = s.act(.Switch { tab: 1 })
+
+    // When
+    let _ = s.act(.Bookmark)
+
+    // Then
+    assert s.games.len() == 2 && s.games[0].id == first
+}
+
+test "given KataGo against itself that has just ended, when a click that was meant to stop it arrives, then no stone is played" {
+    // Given
+    let s = four_moves()?
+    let first = queries(s.act(.WatchEngine))
+    let second = queries(s.hear(.Analysed { id: first[0].id, analysis: says([.Pass]) }))
+    let _ = s.hear(.Analysed { id: second[0].id, analysis: says([.Pass]) })
+
+    // When
+    let _ = s.act(.Click(at(9, 9)?))
+
+    // Then
+    assert s.research[0].branch.len() == 2
+}
+
+test "given KataGo against itself, when it stops for good, then the board does not count as moving alone" {
+    // Given
+    let s = four_moves()?
+    let _ = s.act(.WatchEngine)
+
+    // When
+    let _ = s.hear(.EngineStopped(.Missing))
+
+    // Then
+    assert !s.runs_alone() && s.notice == .Some(.Engine(.Missing))
+}
+
+test "given KataGo against itself that ended a while ago, when the user clicks, then the stone is played" {
+    // Given
+    let s = four_moves()?
+    let first = queries(s.act(.WatchEngine))
+    let second = queries(s.hear(.Analysed { id: first[0].id, analysis: says([.Pass]) }))
+    let _ = s.hear(.Analysed { id: second[0].id, analysis: says([.Pass]) })
+
+    // When
+    let _ = s.hear(time(s.at_ms + REPLAY_MS))
+    let _ = s.act(.Click(at(9, 9)?))
+
+    // Then
+    assert !s.runs_alone() && s.research[0].branch.len() == 3
+}

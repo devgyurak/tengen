@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The solver for life-and-death problems (packages/solver/):
+#   scripts/problems check content/problems/*.sgf      solves each problem completely and compares it with its file
+#   scripts/problems reviewed content/problems/*.sgf   names those that no person has reviewed
+#   scripts/problems find SEED TRIES LENGTH            prints new candidates, one in a line
+set -euo pipefail
+exec "$(dirname "${BASH_SOURCE[0]}")/blood" run tengen.solver.main -- "$@"

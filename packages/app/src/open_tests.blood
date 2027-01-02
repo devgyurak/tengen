@@ -1,0 +1,169 @@
+namespace tengen.app
+
+test "given a problem that was begun, when a game is opened and the problem comes back, then its moves are still there" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Hint)
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+
+    // When
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // Then
+    assert s.table == .Problem && s.solving[0].hints == 1 && s.playing.is_empty()
+    assert s.parked.len() == 1 && s.parked[0].table == .Game
+}
+
+test "given a problem without any move, when another thing is opened, then nothing is kept of it" {
+    // Given
+    let s = running()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+
+    // Then
+    assert s.table == .Game && s.parked.is_empty()
+}
+
+test "given KataGo's turn in a game, when a problem is opened, then it stops, and a late answer changes nothing" {
+    // Given
+    let s = running()?
+    let asked = queries(s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() }))
+
+    // When
+    let after = s.act(.OpenProblem { id: "t1" })
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(3, 3)?]) })
+
+    // Then
+    assert stopped(after) == [asked[0].id]
+    assert s.length() == 0 && s.parked[0].playing[0].record.len() == 0
+}
+
+test "given a game that waits behind a problem, when it comes back, then KataGo is asked for its move again" {
+    // Given
+    let s = running()?
+    let _ = s.act(.NewGame { me: .White, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+    let game = s.tab
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let asked = queries(s.act(.Switch { tab: game }))
+
+    // Then
+    assert s.table == .Game && s.tab == game && asked.len() == 1
+}
+
+test "given a question in a game, when the game comes back, then its answer still belongs to the position" {
+    // Given
+    let s = game()?
+    let _ = s.act(.Click(at(3, 3)?))
+    let _ = s.act(.Ask { text: "?" })
+    let game = s.tab
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let _ = s.act(.Switch { tab: game })
+
+    // Then
+    assert s.entries.len() == 1 && s.is_there(s.entries[0])
+}
+
+test "given two open ones, when the one on the board is closed, then the other takes its place" {
+    // Given
+    let s = game()?
+    let first = s.tab
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let _ = s.act(.Close { tab: s.tab })
+
+    // Then
+    assert s.table == .Game && s.tab == first && s.parked.is_empty() && s.screen == .Board
+}
+
+test "given the only open one, when it is closed, then the problems are shown" {
+    // Given
+    let s = game()?
+
+    // When
+    let _ = s.act(.Close { tab: s.tab })
+
+    // Then
+    assert s.table == .Empty && s.screen == .Problems
+}
+
+test "given a game that waits behind a problem, when it is deleted, then it is not open any more" {
+    // Given
+    let s = game()?
+    let id = s.playing[0].id
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let _ = s.act(.DeleteGame { id })
+
+    // Then
+    assert s.parked.is_empty() && s.table == .Problem
+}
+
+test "given an app without settings, when it starts, then the introduction is there, and with settings the home page" {
+    // Given
+    let (first, later) = (State.new(), State.new())
+    let empty = Stored { problems: [], results: [], games: [], settings: .None, system_language: .Some(.Japanese) }
+
+    // When
+    let _ = first.hear(.Started(empty.clone()))
+    let _ = later.hear(.Started(Stored { settings: .Some(Settings.first(.None)), ..empty }))
+
+    // Then
+    assert first.screen == .Welcome && first.settings.language == .Japanese
+    assert later.screen == .Home
+}
+
+test "given the introduction, when the language is changed, then nothing is saved before its end" {
+    // Given
+    let s = running()?
+
+    // When
+    let saved = s.act(.SetLanguage(.Chinese))
+
+    // Then
+    assert s.settings.language == .Chinese && saved.is_empty()
+}
+
+test "given the introduction, when it ends, then the choices are saved and the home page is there" {
+    // Given
+    let s = running()?
+    let _ = s.act(.SetLanguage(.Chinese))
+
+    // When
+    let saved = s.act(.Begin { level: .Intermediate })
+
+    // Then
+    let .SaveSettings(x) = saved[0] else { return assert false }
+    assert x.language == .Chinese && x.level == .Intermediate && s.screen == .Home
+}
+
+test "given a problem that was failed the day before, when the day begins, then it is due and comes first" {
+    // Given
+    let p = corner()?
+    let failed = Tried { problem: p.id.clone(), version: p.version, level: p.level, day: 99, solved: false, helped: false, reviewed: false }
+
+    // When / Then
+    assert due_today([p.clone()], [failed.clone()], 100) == [0] && due_today([p.clone()], [failed.clone()], 99).is_empty()
+    assert first_problem([p.clone()], [failed], .Elementary, 100) == .Some(0) && first_problem([p], [], .Advanced, 100) is .None
+}
+
+test "given the introduction opened again later, when the language is changed, then it is saved" {
+    // Given
+    let s = running()?
+    let _ = s.act(.Begin { level: .Elementary })
+    let _ = s.act(.Go(.Welcome))
+
+    // When
+    let saved = s.act(.SetLanguage(.Chinese))
+
+    // Then
+    assert saved.any({ r => r is .SaveSettings(_) })
+}

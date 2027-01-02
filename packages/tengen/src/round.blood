@@ -1,0 +1,67 @@
+/// One round of the program. Everything that happens outside the window comes in here and goes to the use cases as an
+/// event; what they ask for is carried out in the same round.
+namespace tengen
+
+struct App {
+    state: tengen.app.State
+    ui: tengen.gui.Ui
+    /// What the use cases asked for while the window handled its input.
+    requests: Vec<tengen.app.Request> = []
+}
+
+fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+fn tick(zone: i64) -> tengen.app.Event needs { std.sys.Clock } {
+    let unix = std.i64.div_floor(std.sys.Clock.wall().ns, 1_000_000_000)
+    .Tick { at_ms: now_ms(), unix, day: day_of(unix, zone) }
+}
+
+fn App.act(mut a: App, move x: tengen.app.Action) { for r in a.state.act(move x) { a.requests.push(r.clone()) } }
+fn App.hear(mut a: App, move e: tengen.app.Event) { for r in a.state.hear(move e) { a.requests.push(r.clone()) } }
+
+/// Hears what has arrived, and does what the use cases ask for until they want nothing more. Returns whether there was
+/// anything.
+fn App.round(mut a: App, mut engine: tengen.engine.Engine, mut coach: tengen.coach.Coach, zone: i64) -> bool needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, ui.desktop.CredentialHost, ui.desktop.Host } {
+    let events = engine.poll(now_ms())
+    for e in coach.poll() { events.push(e.clone()) }
+    let changed = !events.is_empty() || !a.requests.is_empty()
+    let (shown, replaying) = (a.state.view(), a.state.replaying is .Some(_))
+    for e in events { a.hear(e.clone()) }
+    // After the answers: one that arrived while a dialog was open is not late.
+    a.hear(tick(zone))
+    while !a.requests.is_empty() {
+        for r in std.mem.take(mut a.requests) {
+            for e in carry_out(r, a.state.settings.language, mut engine, mut coach) { a.hear(e.clone()) }
+        }
+    }
+    // A replay goes on by the time alone.
+    changed || a.state.view() != shown || a.state.replaying is .Some(_) != replaying
+}
+
+/// Gives a request to the adapter that can do it.
+priv fn carry_out(r: tengen.app.Request, l: tengen.core.Language, mut engine: tengen.engine.Engine, mut coach: tengen.coach.Coach) -> Vec<tengen.app.Event> needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, ui.desktop.CredentialHost, ui.desktop.Host } {
+    match r {
+        .StartEngine => engine.start(now_ms())
+        .Analyse(q) => {
+            engine.ask(q)
+            []
+        }
+        .StopAnalysis { id } => {
+            engine.stop(id, now_ms())
+            []
+        }
+        .Explain(q) => {
+            // A server nearby may want none. Every other one says itself that it is missing.
+            let key = tengen.store.key(q.service.origin())
+            coach.ask(q, tengen.gui.glossary(l), key)
+        }
+        .StopExplaining { id } => {
+            coach.stop(id)
+            []
+        }
+        _ => match tengen.store.carry_out(r) {
+            .Some(e) => [e]
+            .None => []
+        }
+    }
+}

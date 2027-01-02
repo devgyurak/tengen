@@ -46,7 +46,7 @@ State is in `.git/agentic/`. Deleting that folder is safe; recorded acks are los
 
 ## Gate
 
-`python3 scripts/agentic/checks.py` has five groups, which run side by side. The Stop hook, pre-commit and CI all use it. pre-commit checks a copy that holds exactly what the commit would contain, and runs only the groups that its changes touch, deleted files included (`--staged`).
+`python3 scripts/agentic/checks.py` has six groups, which run side by side. The Stop hook, pre-commit and CI all use it. pre-commit checks a copy that holds exactly what the commit would contain, and runs only the groups that its changes touch, deleted files included (`--staged`).
 
 | Group | Fails when |
 | --- | --- |
@@ -54,13 +54,14 @@ State is in `.git/agentic/`. Deleting that folder is safe; recorded acks are los
 | `architecture` | A package uses what its layer may not use. See [architecture](architecture.md#the-guard) |
 | `docs` | A document was left behind. See [doc sync](#doc-sync) |
 | `blood` | `blood check`, `lint` or `test` fails, a test is skipped, or fewer tests ran than the files hold |
+| `problems` | The solver disagrees with a file in `content/problems/`, a level lacks problems to live or to kill, or a problem changed without a new version. See [problems](problems.md) |
 | `selftest` | The tests of hooks, guard, checks or the opencode plugin fail, or were skipped because the compiler is missing |
 
 Without Blood code the group `blood` has only an empty workspace to check.
 
 ### Tests with KataGo
 
-They carry `@tag("live_katago")`, which only `packages/engine/` and `packages/tengen/` may use. The gate leaves them out, because they need an installed engine and its network, and says how many there are. Run them with `scripts/blood test --tag live_katago`. CI does not run them: the engine and its network are large downloads.
+They carry `@tag("live_katago")`, which only `packages/engine/` and `packages/tengen/` may use. The gate leaves them out, because they need an installed engine and its network, and says how many there are. Run them with `scripts/blood test --tag live_katago --timeout=300`: loading the network alone can take longer than the usual limit of 30 seconds. CI does not run them: the engine and its network are large downloads.
 
 ## Doc sync
 

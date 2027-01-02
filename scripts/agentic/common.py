@@ -19,8 +19,9 @@ REVIEW = "TENGEN_REVIEW"
 
 
 def clean_env(**extra):
-    """The environment without GIT_DIR and the like, which git sets for its own hooks and which would redirect us."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | extra
+    """The environment without GIT_DIR and the like, which git sets for its own hooks and which would redirect us.
+    TENGEN_BASE names a commit of this repository, and what we start can work in another one."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "TENGEN_BASE"} | extra
 
 
 def run(args, cwd=ROOT, timeout=600, stdin="", env=None, group=False):

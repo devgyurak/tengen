@@ -1,0 +1,115 @@
+namespace tengen.coach
+
+/// A script in place of curl.
+priv fn in_place_of_curl(folder: str, script: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Fs.write("$folder/curl", std.bytes.of_str("#!/bin/sh\n$script\n"))?
+    let chmod = std.sys.command("/bin/chmod")
+    chmod.args = ["700", "$folder/curl"]
+    let _ = std.sys.Process.run(chmod)?
+    "$folder/curl"
+}
+
+/// Everything that comes until the explanation ends, for at most ten seconds of real time.
+priv fn all_events(mut c: Coach) -> Vec<tengen.app.Event> needs { std.sys.Clock, std.sys.Process } {
+    let out: Vec<tengen.app.Event> = []
+    for _ in 0..1000u64 {
+        for e in c.poll() { out.push(e.clone()) }
+        if !out.is_empty() { if !(out[out.len() - 1] is .Explained { .. }) { return move out } }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    move out
+}
+
+test "given an answer in pieces, when it is read, then the text arrives and then the end" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let first = "printf 'data: {\"choices\":[{\"delta\":{\"cont'"
+        let rest = "echo 'ent\":\"{A1} cuts.\"}}]}'; echo 'data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}'"
+        let c = Coach.with_program(in_place_of_curl(folder.path(), "cat >/dev/null; $first; sleep 0.2; $rest; printf '\\ntengen-status 200 0\\n'")?)
+        defer c.close()
+
+        // When
+        let refused = c.ask(question(7, "why?"), "ko", .Some("sk-test"))
+        let events = all_events(mut c)
+
+        // Then
+        assert refused.is_empty() && events.len() == 2
+        assert events[0] is .Explained { id: 7, text: "{A1} cuts." } && events[1] is .ExplanationDone { id: 7 }
+    }
+}
+
+test "given a request, when it is sent, then the key goes through standard input and not into the arguments" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let c = Coach.with_program(in_place_of_curl(folder.path(), "echo \"$$@\" > '${folder.path()}/args'; cat > '${folder.path()}/input'; echo 'tengen-status 401 0'")?)
+        defer c.close()
+
+        // When
+        let _ = c.ask(question(1, "why?"), "ko", .Some("sk-test"))
+        let events = all_events(mut c)
+
+        // Then
+        let args = std.sys.Fs.read_text("${folder.path()}/args")?
+        let input = std.sys.Fs.read_text("${folder.path()}/input")?
+        assert args == "--disable --config -\n" && input.contains("authorization: Bearer sk-test")
+        assert events.len() == 1 && events[0] is .ExplanationFailed { id: 1, why: .BadKey }
+    }
+}
+
+test "given a program that ends without a word, when it is read, then the explanation failed" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let c = Coach.with_program(in_place_of_curl(folder.path(), "exit 2")?)
+        defer c.close()
+
+        // When
+        let _ = c.ask(question(1, "why?"), "ko", .Some("sk-test"))
+        let events = all_events(mut c)
+
+        // Then
+        assert events.len() == 1 && events[0] is .ExplanationFailed { id: 1, why: .Broken }
+    }
+}
+
+test "given an explanation under way, when it is stopped or another one starts, then nothing more comes of it" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let script = "if grep -q 'wait-here'; then exec sleep 60; else echo 'tengen-status 429 0'; fi"
+        let c = Coach.with_program(in_place_of_curl(folder.path(), script)?)
+        defer c.close()
+        let _ = c.ask(question(1, "wait-here"), "ko", .Some("sk-test"))
+
+        // When
+        let _ = c.ask(question(2, "second"), "ko", .Some("sk-test"))
+        c.stop(1)
+        let events = all_events(mut c)
+        let _ = c.ask(question(3, "wait-here"), "ko", .Some("sk-test"))
+        c.stop(3)
+
+        // Then
+        assert events.len() == 1 && events[0] is .ExplanationFailed { id: 2, why: .Limit }
+        assert c.poll().is_empty()
+    }
+}
+
+test "given a key with a line break, when a question is asked, then no process starts" {
+    provide { std.sys.SystemProcess } {
+        // Given
+        let c = Coach.with_program("/nowhere/curl")
+        defer c.close()
+
+        // When
+        let events = c.ask(question(1, "why?"), "ko", .Some("sk-test\"\nurl = \"http://example.com"))
+
+        // Then
+        assert events.len() == 1 && events[0] is .ExplanationFailed { id: 1, why: .BadKey }
+    }
+}

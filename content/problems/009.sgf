@@ -1,0 +1,24 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-009]TGVE[1]TGLV[elementary]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Make one eye for certain with a move that leaves room for the second in the corner.]
+[zh:用一手确保一只眼，同时在角上为第二只眼留下空间。]
+[ko:한 눈을 확실히 만들면서, 귀에 둘째 눈을 낼 공간을 남기는 수를 찾아보세요.]
+[ja:一つの眼を確実に作りながら、隅に二つ目の眼の余地を残す手を探しましょう。]
+TGKE[cr]
+AB[bq][cr][cq][ds][dr]
+AW[ap][bp][cp][dp][es][er][eq][ep]
+TGTA[bq][cr][cq][ds][dr]
+
+(;B[dq];W[bs]TGRE[failed])
+(;B[cs];W[bs]TGRE[failed])
+(;B[bs];W[ar]
+(;B[dq];W[aq]TGRE[failed])
+(;B[cs];W[dq]TGRE[failed])
+(;B[br];W[aq]TGRE[failed])
+(;B[as];W[aq]TGRE[failed])
+(;B[aq]TGRE[solved]))
+(;B[br];W[aq]TGRE[failed])
+(;B[as];W[bs]TGRE[failed])
+(;B[ar];W[bs]TGRE[failed])
+(;B[aq];W[bs]TGRE[failed]))

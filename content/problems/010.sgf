@@ -1,0 +1,21 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-010]TGVE[1]TGLV[elementary]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White will get one eye. Your first stone takes the other, if it can connect to the outside in time.]
+[zh:白棋会得到一只眼。你的第一子若能及时连回外面，就能破掉另一只眼。]
+[ko:백은 한 눈을 얻습니다. 내 첫 돌이 제때 바깥과 이어지면 다른 눈을 없앨 수 있습니다.]
+[ja:白は一つの眼を得ます。最初の石が間に合って外とつながれば、もう一つの眼を奪えます。]
+TGKE[ar]
+AB[ds][dr][dq][dp][ao][bo][co][do]
+AW[ar][cr][aq][cq][ap][bp]
+TGTA[ar][aq][ap][bp]
+
+(;B[cp];W[bs]TGRE[failed])
+(;B[bq];W[bs]TGRE[failed])
+(;B[br];W[bs]TGRE[failed])
+(;B[bs];W[br]
+(;B[cp];W[cs]TGRE[failed])
+(;B[as];W[cs]TGRE[failed])
+(;B[cs]TGRE[solved]))
+(;B[as];W[bs]TGRE[failed])
+(;B[cs];W[bs]TGRE[failed]))

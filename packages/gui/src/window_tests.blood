@@ -19,7 +19,7 @@ test "given the form of a new game, when other rules are chosen, then komi follo
     // When
     let _ = u.on(s, .PickRules(.Korean))
     let _ = u.on(s, .MoveKomi(-2))
-    let _ = u.on(s, .PickColor(.White))
+    let _ = u.on(s, .PickColor(.Some(.White)))
     let start = u.on(s, .StartGame)
 
     // Then
@@ -41,14 +41,16 @@ test "given a question of spaces, when it is sent, then nothing is asked" {
 test "given a typed key, when it is saved, then the window forgets it" {
     // Given
     let s = with_problem()?
+    let _ = s.act(.Go(.Settings))
     let u = Ui.new(0)
     let _ = u.on(s, .KeyTyped("secret"))
 
     // When
-    let action = u.on(s, .SaveKey)
+    let action = u.on(s, .SaveService)
 
     // Then
-    assert action is .Some(.SetKey { .. }) && u.key == ""
+    let .Some(.SetService { key, .. }) = action else { return assert false }
+    assert key == "secret" && u.key == ""
 }
 
 test "given resigning, when it is only considered, then the game goes on until it is confirmed" {
@@ -71,4 +73,729 @@ test "given a time shortly before midnight in UTC, when a day is shown, then it 
     // When / Then
     assert day_text(unix, 0) == "2027-01-01"
     assert day_text(unix, 9 * 3600) == "2027-01-02"
+}
+
+test "given the light and the dark colours, when text stands on its grounds, then it can be read" {
+    // Given
+    let none: Vec<str> = []
+
+    // When / Then
+    assert too_faint(LIGHT) == none
+    assert too_faint(DARK) == none
+}
+
+test "given stones of both colours, when a move has its number on one, then it can be read" {
+    // Given
+    let none: Vec<str> = []
+
+    // When / Then
+    assert unreadable_stones() == none
+}
+
+test "given a game on the board, when a level is chosen in the tree, then its problems are shown" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+
+    // When
+    let action = u.on(s, .PickLevel(.Advanced))
+
+    // Then
+    assert action is .Some(.Go(.Problems)) && u.level == .Advanced
+}
+
+test "given another screen, when a question is chosen in the tree, then the board comes back with its answer" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.Go(.Settings))
+    let u = Ui.new(0)
+
+    // When
+    let action = u.on(s, .OpenEntry(7))
+
+    // Then
+    assert action is .Some(.Continue) && u.opened == .Some(7)
+}
+
+test "given the service of the settings, when another is picked, then its address is filled in and the model is not taken along" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.SetService { address: "https://api.openai.com/v1", model: "a-model", key: "" })
+    let u = Ui.new(0)
+
+    // When
+    let _ = u.on(s, .PickService(4))
+
+    // Then
+    assert u.typed_address(s) == "http://localhost:11434/v1" && u.typed_model(s) == ""
+    assert s.settings.service.model == "a-model"
+}
+
+test "given an address that cannot be used, when it is saved, then it stays in its field and the key does not" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.Go(.Settings))
+    let u = Ui.new(0)
+    let _ = u.on(s, .AddressTyped("http://other.example/v1"))
+    let _ = u.on(s, .KeyTyped("secret"))
+
+    // When
+    let _ = u.on(s, .SaveService)
+
+    // Then
+    assert u.typed_address(s) == "http://other.example/v1" && u.key == ""
+}
+
+test "given a new app, when its agents are shown, then KataGo is idle and the LLM is off until there is a service" {
+    // Given
+    let s = with_problem()?
+    let before = (engine_doing(s), coach_doing(s))
+
+    // When
+    let _ = s.act(.SetService { address: "http://localhost:11434/v1", model: "a-model", key: "" })
+
+    // Then
+    assert before == (Doing.Idle, Doing.Off) && coach_doing(s) == .Idle
+}
+
+test "given KataGo that has to move, when the agents are shown, then it works" {
+    // Given
+    let s = with_game(.Chinese)?
+
+    // When
+    let _ = s.act(.Click(spot("Q16")?))
+
+    // Then
+    assert engine_doing(s) == .Working
+}
+
+test "given letters in the finder, when something is run, then it is what these letters found, and the finder closes" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenFinder)
+    let _ = u.on(s, .Searched("katago"))
+
+    // When
+    let action = u.on(s, .RunChosen)
+
+    // Then
+    assert action is .Some(.Go(.NewGame)) && !u.is_finding()
+}
+
+test "given the finder, when nothing fits its letters, then there is nothing to run" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenFinder)
+    let _ = u.on(s, .Searched("no such thing"))
+
+    // When / Then
+    assert commands(s, u, "no such thing").is_empty() && u.on(s, .RunChosen) is .None
+}
+
+test "given the first thing in the finder, when the user goes up, then the last one is chosen" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenFinder)
+
+    // When
+    let _ = u.on(s, .PickFound(-1))
+
+    // Then
+    let .Some(f) = u.finder else { return assert false }
+    assert f.at == commands(s, u, "").len() - 1
+}
+
+test "given resigning in the finder, when it is run, then the user is asked first" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenFinder)
+    let _ = u.on(s, .Searched(say(s.settings.language, .Resign)))
+
+    // When
+    let action = u.on(s, .RunChosen)
+
+    // Then
+    assert action is .None && u.doubt == .Some(.Resign)
+}
+
+test "given an open finder, when it is drawn, then its field is where the keyboard is sent, and the board keeps its place" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let board = ui.key("root").child("frame").child("body").child("area").child("middle").child("board")
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    let before = scene.rect_of(board).get()?
+
+    // When
+    let _ = b.window.on(b.app, .OpenFinder)
+    scene.invalidate()
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+
+    // Then
+    assert scene.rect_of(finder_field()) is .Some(_)
+    assert scene.rect_of(board).get()?.y == before.y
+}
+
+test "given the list of problems, when its sign is chosen again, then the explorer closes, and another sign opens it again" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+
+    // When
+    let _ = u.on(s, .Explore { side: .Problems, open: true })
+    let closed = u.turned
+    let _ = u.on(s, .Explore { side: .Games, open: false })
+
+    // Then
+    assert closed && !u.turned && u.side == .Games
+}
+
+test "given the list of games, when a problem is opened, then the explorer shows its level" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .Explore { side: .Games, open: true })
+
+    // When
+    let _ = u.on(s, .Act(.OpenProblem { id: s.problems[0].id.clone() }))
+
+    // Then
+    assert u.side == .Problems && u.level == s.problems[0].level
+}
+
+test "given eight problems and a page that is high enough, when laying them out, then fewer and larger diagrams stand in a row" {
+    // Given
+    let (count, room, height): (u64, f32, f32) = (8, 980.0, 860.0)
+
+    // When / Then
+    assert columns(count, room, height) == 3
+}
+
+test "given more problems than fill the page, when laying them out, then as many stand in a row as fit" {
+    // Given
+    let (count, room, height): (u64, f32, f32) = (200, 980.0, 860.0)
+
+    // When / Then
+    assert columns(count, room, height) == 4
+}
+
+test "given a page that is narrower than a diagram, when laying the problems out, then one stands in a row" {
+    // Given
+    let (count, room, height): (u64, f32, f32) = (8, 120.0, 400.0)
+
+    // When / Then
+    assert columns(count, room, height) == 1
+}
+
+test "given a level that is open in the explorer, when its row is clicked, then it folds and the screen stays" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+
+    // When
+    let action = u.on(s, .TurnLevel(.Introductory))
+
+    // Then
+    assert action is .None && u.folded && u.level == .Introductory
+}
+
+test "given a game and a folded level, when its row is clicked again, then it opens with its problems" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+    let _ = u.on(s, .TurnLevel(.Introductory))
+
+    // When
+    let action = u.on(s, .TurnLevel(.Introductory))
+
+    // Then
+    assert action is .Some(.Go(.Problems)) && !u.folded
+}
+
+test "given a folded level, when one of its problems is opened, then the explorer shows it" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .TurnLevel(.Introductory))
+
+    // When
+    let _ = u.on(s, .Act(.OpenProblem { id: s.problems[0].id.clone() }))
+
+    // Then
+    assert !u.folded && u.level == s.problems[0].level
+}
+
+test "given a chosen command, when KataGo moves and others could be chosen, then the chosen one is run" {
+    // Given
+    let s = with_game(.Chinese)?
+    let asked = s.act(.Click(spot("D4")?))
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenFinder)
+    let _ = u.on(s, .PickFound(1))
+    let _ = u.on(s, .PickFound(1))
+
+    // When
+    reply(mut s, asked, .Play(spot("Q16")?))
+    let action = u.on(s, .RunChosen)
+
+    // Then
+    assert s.my_turn() && action is .None && u.doubt == .Some(.Resign)
+}
+
+test "given other letters than a row was drawn for, when that row is clicked, then nothing is run" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenFinder)
+    let _ = u.on(s, .Searched("katago"))
+
+    // When
+    let action = u.on(s, .Run { query: "", at: 0 })
+
+    // Then
+    assert action is .None && u.is_finding()
+}
+
+test "given a typed key, when the user leaves the settings through the explorer, then it is forgotten" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.Go(.Settings))
+    let u = Ui.new(0)
+    let _ = u.on(s, .KeyTyped("secret"))
+
+    // When
+    let _ = u.on(s, .PickLevel(.Advanced))
+    let _ = s.act(.Go(.Problems))
+    let _ = u.on(s, .Act(.Go(.Settings)))
+
+    // Then
+    assert u.key == ""
+}
+
+test "given both appearances, when something is pointed at or pressed, then it is seen on its pane" {
+    // Given
+    let least: f64 = 1.2
+
+    // When / Then
+    assert contrast(DARK.hover, DARK.panel) >= least && contrast(DARK.hover, DARK.ground) >= least && contrast(DARK.pressed, DARK.hover) >= least
+    assert contrast(LIGHT.hover, LIGHT.panel) >= least && contrast(LIGHT.hover, LIGHT.ground) >= least && contrast(LIGHT.pressed, LIGHT.hover) >= least
+}
+
+test "given a game on the board, when the keys of a new game or the settings are pressed, then that page is there" {
+    // Given
+    let s = with_game(.Chinese)?
+
+    // When / Then
+    assert after_key(s, 'n').app.screen == .NewGame
+    assert after_key(s, ',').app.screen == .Settings
+}
+
+test "given a game on the board, when the keys to close are pressed, then its tab is closed" {
+    // Given
+    let s = with_game(.Chinese)?
+
+    // When
+    let after = after_key(s, 'w')
+
+    // Then
+    assert after.app.table == .Empty && after.app.parked.is_empty()
+}
+
+test "given the settings over a game, when the keys to close are pressed, then the game stays open" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.Go(.Settings))
+
+    // When / Then
+    assert after_key(s, 'w').app.table == .Game
+}
+
+test "given a problem and a game, when a number is pressed, then the tab at that place is in front" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    // Something has to have happened in it, or the game takes its place.
+    let _ = s.act(.Hint)
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+
+    // When / Then
+    assert after_key(s, '2').app.table == .Problem
+    assert after_key(s, '3').app.table == .Game
+    assert after_key(s, '1').app.screen == .Home
+    assert after_key(s, '9').app.table == .Game
+}
+
+test "given the finder, when it lists what can be done, then the keys are next to it" {
+    // Given
+    let s = with_game(.Chinese)?
+
+    // When
+    let all = commands(s, Ui.new(0), "")
+
+    // Then
+    assert all.any({ c => c.msg is .Act(.Go(.NewGame)) && keys_of(c.msg) == "⌘N" })
+    assert all.any({ c => c.msg is .CloseFront && keys_of(c.msg) == "⌘W" })
+    assert all.any({ c => c.msg is .Act(.Switch { .. }) && c.keys == "⌘2" })
+}
+
+test "given the pointer on a button, when it rests there, then the name appears inside the window" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = ui.Scene.open<Msg>(2048, 960.0, 640.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    let button = scene.rect_of(ui.key("root").child("frame").child("title").child("new")).get()?
+    scene.input_with(mut b, .Move { x: button.x + 5.0, y: button.y + 5.0 }, paint_both, on_both)
+    let waiting = b.window.next_name()
+
+    // When
+    let _ = b.window.on(b.app, .Name(waiting.get()?))
+    scene.invalidate()
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+
+    // Then
+    let chip = scene.rect_of(ui.key("root").child("tip").child("chip")).get()?
+    assert chip.x >= 0.0 && chip.x + chip.w <= 960.0 && chip.y > button.y
+    assert b.window.next_name() is .None
+}
+
+test "given the pointer that went on or a click, when the time of the first control is over, then no name appears" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+    let at = ui.Rect { x: 10.0, y: 10.0, w: 20.0, h: 20.0 }
+    let _ = u.on(s, .Over(Tip { id: ui.key("one"), at, text: "one", keys: "" }))
+
+    // When
+    let _ = u.on(s, .Over(Tip { id: ui.key("two"), at, text: "two", keys: "" }))
+    let _ = u.on(s, .Name(1))
+    let early = u.tip_shows
+    let _ = u.on(s, .Explorer)
+
+    // Then
+    assert !early && u.next_name() is .None
+}
+
+test "given a control at the right edge or the bottom, when its name is placed, then it is whole and does not cover the control" {
+    // Given
+    let window = ui.Size { w: 1000.0, h: 700.0 }
+    let corner = ui.Rect { x: 970.0, y: 670.0, w: 26.0, h: 26.0 }
+
+    // When
+    let (x, y) = tip_place(corner, 180.0, window)
+
+    // Then
+    assert x + 180.0 <= window.w && y + TIP <= corner.y
+}
+
+test "given a finished problem, when it is drawn, then no stone says whose turn it is" {
+    // Given
+    let b = Both { app: with_problem()?, window: Ui.new(0) }
+    let _ = b.app.act(.OpenProblem { id: "t1" })
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    let stone = ui.key("root").child("frame").child("body").child("area").child("middle").child("above").child("turn").child("stone")
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    let open = scene.rect_of(stone)
+
+    // When
+    let _ = b.app.act(.Click(spot("A19")?))
+    scene.invalidate()
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+
+    // Then
+    assert open is .Some(_) && scene.rect_of(stone) is .None
+}
+
+test "given a tab with a cross, when the pointer is on the cross, then the cross is named and not the tab" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    let tab = ui.key("root").child("frame").child("body").child("area").child("middle").child("tabs").child("tab").index(b.app.tab)
+    let cross = tab.child("in").child("close")
+    let at = scene.rect_of(cross).get()?
+
+    // When
+    scene.input_with(mut b, .Move { x: at.x + 5.0, y: at.y + 5.0 }, paint_both, on_both)
+
+    // Then
+    assert b.window.tip.get()?.id == cross
+}
+
+test "given a tab whose cross is named, when the pointer goes back to the tab, then the tab is named" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+    let tab = ui.Rect { x: 100.0, y: 10.0, w: 120.0, h: 26.0 }
+    let cross = ui.Rect { x: 194.0, y: 10.0, w: 26.0, h: 26.0 }
+    let _ = u.on(s, .Over(Tip { id: ui.key("cross"), at: cross, text: "", keys: "", x: 200.0, y: 20.0 }))
+
+    // When
+    let _ = u.on(s, .Over(Tip { id: ui.key("tab"), at: tab, text: "", keys: "", x: 120.0, y: 20.0 }))
+
+    // Then
+    assert u.tip.get()?.id == ui.key("tab")
+}
+
+test "given the introduction, when the user goes on and back, then it stays within its pages" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+
+    // When
+    let _ = u.on(s, .Turn(-1))
+    let first = u.step
+    let _ = u.on(s, .Turn(9))
+
+    // Then
+    assert first == 0 && u.step == STEPS - 1
+}
+
+test "given a level chosen in the introduction, when it is skipped, then the app begins with that level" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .PickStart(.Advanced))
+
+    // When
+    let begun = u.on(s, .Begin)
+
+    // Then
+    let .Some(.Begin { level }) = begun else { return assert false }
+    assert level == .Advanced && u.level == .Advanced
+}
+
+test "given the introduction, when keys of the window are pressed, then it stays" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.Go(.Welcome))
+
+    // When / Then
+    assert after_key(s, 'n').app.screen == .Welcome && after_key(s, ',').app.screen == .Welcome
+}
+
+test "given a game and a problem that are open, when the home page lists what was begun, then the latest is first" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let all = going_on(s, Look.of(s))
+
+    // Then
+    assert all.len() == 2 && all[0].stone is .None && all[1].stone == .Some(.Black)
+}
+
+test "given a problem that is over, when the home page lists what was begun, then it is not there" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Click(spot("B19")?))
+
+    // When / Then
+    assert going_on(s, Look.of(s)).is_empty()
+}
+
+test "given a pass of KataGo in a problem, when the window is drawn, then the panel says so until the next move" {
+    // Given
+    let b = Both { app: with_problem()?, window: Ui.new(0) }
+    let _ = b.app.act(.OpenProblem { id: "t1" })
+    let asked = b.app.act(.Click(spot("G16")?))
+    reply(mut b.app, asked, .Pass)
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    let words = ui.key("root").child("frame").child("body").child("area").child("chat").child("pass")
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    let said = scene.rect_of(words)
+
+    // When
+    let _ = b.app.act(.Click(spot("H16")?))
+    scene.invalidate()
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+
+    // Then
+    assert said is .Some(_) && scene.rect_of(words) is .None
+}
+
+test "given a colour by lot in the form, when the game starts, then the app draws it" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .PickColor(.None))
+
+    // When
+    let started = u.on(s, .StartGame)
+
+    // Then
+    assert started is .Some(.NewGameByLot { .. })
+}
+
+test "given many games in a low window, when the games are shown in the explorer, then the button for a new one is in the window" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    b.window.side = .Games
+    b.window.turned = true
+    b.app.games = std.Vec.filled(60, b.app.games[0].clone())
+    let scene = ui.Scene.open<Msg>(2048, 960.0, 640.0)
+    let shell = ui.FakeShell {}
+
+    // When
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+
+    // Then
+    let button = scene.rect_of(ui.key("root").child("frame").child("body").child("explorer").child("new").child("game")).get()?
+    assert button.y > 100.0 && button.y + button.h < 640.0
+}
+
+test "given a kind of games in the explorer, when its row is clicked twice, then it is folded and open again" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+
+    // When
+    let _ = u.on(s, .TurnKind(.Going))
+    let folded = u.folded_games.contains(.Going)
+    let _ = u.on(s, .TurnKind(.Going))
+
+    // Then
+    assert folded && u.folded_games.is_empty()
+}
+
+test "given a replay, when the user begins to write a question, then it stops at the position that is seen" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.Click(spot("Q16")?))
+    let _ = s.act(.Replay)
+    let u = Ui.new(0)
+
+    // When
+    let action = u.on(s, .Typed("w"))
+
+    // Then
+    assert action is .Some(.Halt) && u.question == "w"
+}
+
+/// The field of the question while the board goes through the game again, and the window around it.
+priv struct Writing { both: Both, scene: ui.Scene<Msg> }
+
+priv fn writing() -> Writing fails { NotFound, tengen.core.BadProblem } {
+    let s = with_game(.Chinese)?
+    let _ = s.act(.Click(spot("Q16")?))
+    let _ = s.act(.Replay)
+    let both = Both { app: s, window: Ui.new(0) }
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(both, mut shell, ui.OutlineText {}, paint_both)
+    let field = ui.key("root").child("frame").child("body").child("area").child("chat").child("ask").child("frame").child("question")
+    scene.input_with(mut both, .Focus { id: field }, paint_both, on_both)
+    Writing { both, scene }
+}
+
+test "given a replay, when a letter of the question is being composed, then it stops and the letter arrives" {
+    // Given
+    let w = writing()?
+
+    // When
+    w.scene.input_with(mut w.both, .Preedit { text: "ㅎ", cursor_start: 3, cursor_end: 3 }, paint_both, on_both)
+    let alone = w.both.app.runs_alone()
+    w.scene.input_with(mut w.both, .Commit { text: "하" }, paint_both, on_both)
+
+    // Then
+    assert !alone && w.both.window.question == "하"
+}
+
+test "given two games and the question whether to resign, when the front one is closed by its key, then the other is not asked about" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.NewGame { me: .Black, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
+    let u = Ui.new(0)
+    let _ = u.on(s, .Consider(.Resign))
+
+    // When
+    let action = u.on(s, .CloseFront)
+
+    // Then
+    assert action is .Some(.Close { .. }) && u.doubt is .None
+}
+
+test "given the home page, when another level to begin with is chosen in the settings, then the page offers that one" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+
+    // When
+    let _ = u.on(s, .Act(.SetLevel(.Advanced)))
+
+    // Then
+    assert u.level == .Advanced
+}
+
+test "given the first start, when nothing can be saved, then the introduction says so" {
+    // Given
+    let s = with_problem()?
+    s.screen = .Welcome
+    let _ = s.hear(.StoreFailed(.Write))
+    let b = Both { app: s, window: Ui.new(0) }
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+
+    // When
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+
+    // Then
+    assert scene.rect_of(ui.key("root").child("welcome").child("notice")) is .Some(_)
+}
+
+/// A game of the user with one move of each side, in a window with a problem of the level to begin with.
+priv fn home(s: tengen.app.State) -> ui.Scene<Msg> {
+    let u = Ui.new(0)
+    u.level = .Elementary
+    let b = Both { app: s.clone(), window: move u }
+    let scene = ui.Scene.open<Msg>(4096, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    scene
+}
+
+priv fn on_home(name: str) -> ui.Id { ui.key("root").child("frame").child("body").child("area").child("page").child("home").child("page").child("rows").child(name) }
+
+test "given two games and a problem that is due, when the home page is drawn, then it has both boards, the other game and the review" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.Click(spot("Q16")?))
+    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
+    let due = tengen.app.Tried { problem: "t1", version: 1, level: .Elementary, day: 1, solved: false, helped: false, reviewed: false }
+    s.results = [due.clone(), tengen.app.Tried { problem: "t2", ..due.clone() }]
+    let second = s.problems[0].clone()
+    s.problems.push(second)
+    let _ = s.act(.Go(.Home))
+
+    // When
+    let scene = home(s)
+
+    // Then
+    assert scene.rect_of(on_home("boards").child("problem").child("board")) is .Some(_) && scene.rect_of(on_home("boards").child("game").child("board")) is .Some(_)
+    assert scene.rect_of(on_home("more")) is .Some(_) && scene.rect_of(on_home("due")) is .Some(_) && scene.rect_of(on_home("progress")) is .Some(_)
+}
+
+test "given a game that took the tab of an older one, when the home page lists what was begun, then it is the first" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+    let _ = s.act(.Switch { tab: 1 })
+    let _ = s.act(.Resign)
+    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Rules.Korean.usual_komi() })
+
+    // When
+    let all = going_on(s, Look.of(s))
+
+    // Then
+    assert s.tab == 1 && all.len() == 2 && all[0].stone == .Some(.White)
 }

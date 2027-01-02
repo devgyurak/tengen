@@ -1,0 +1,27 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-019]TGVE[1]TGLV[intermediate]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:The stone at the open end can be given up. Which shape keeps two eyes even then?]
+[zh:敞开一端的棋子可以放弃。什么形状在那之后仍有两只眼？]
+[ko:열린 쪽 끝의 돌은 버려도 됩니다. 그래도 두 눈이 남는 모양은 무엇일까요?]
+[ja:開いた側の端の石は捨ててもかまいません。それでも二つの眼が残る形は何でしょう？]
+TGKE[rc][qc]
+AB[sb][rc][qc][pa][pc]
+AW[sd][rd][qd][pd][oa][ob][oc][od]
+TGTA[rc][qc][pc]
+
+(;B[pb];W[ra]TGRE[failed])
+(;B[qb];W[ra]TGRE[failed])
+(;B[qa];W[pb]TGRE[failed])
+(;B[rb];W[pb]TGRE[failed])
+(;B[ra];W[pb]
+(;B[qb];W[qa]
+(;B[rb];W[pa]TGRE[failed])
+(;B[sa];W[pa]TGRE[failed])
+(;B[sc]TGRE[solved]))
+(;B[qa];W[qb]TGRE[failed])
+(;B[rb];W[qb]TGRE[failed])
+(;B[sa];W[qb]TGRE[failed])
+(;B[sc];W[qb]TGRE[failed]))
+(;B[sa];W[qb]TGRE[failed])
+(;B[sc];W[ra]TGRE[failed]))

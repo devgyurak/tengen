@@ -1,0 +1,93 @@
+/// The LLM service of the user: anything that speaks the protocol of Chat Completions, in the cloud or on this computer.
+namespace tengen.app
+
+@derive(Eq, Show)
+pub struct Service {
+    /// What stands before `/chat/completions`, without a slash at the end.
+    pub address: str
+    /// The name that the service has for its model. Empty until the user chooses one.
+    pub model: str
+}
+
+/// Well-known addresses, so that nobody has to type them. Every other one can be typed.
+pub const SERVICES: [(str, str); 6] = [
+    ("OpenAI", "https://api.openai.com/v1"),
+    ("Anthropic", "https://api.anthropic.com/v1"),
+    ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+    ("OpenRouter", "https://openrouter.ai/api/v1"),
+    ("Ollama", "http://localhost:11434/v1"),
+    ("LM Studio", "http://localhost:1234/v1"),
+]
+
+pub fn Service.first() -> Service { Service { address: "${SERVICES[0].1}", model: "" } }
+
+priv const LONGEST: u64 = 300
+priv const CALL: str = "/chat/completions"
+
+/// An address as the app keeps it, or nothing when it is none. Without TLS the key and the question could be read on
+/// the way, so `http` is only for this computer and the private network around it.
+pub fn clean_address(text: str) -> Option<str> {
+    let out = std.text.trim(text)
+    while out.ends_with("/") { out = "${out[0..out.len - 1]}" }
+    if out.ends_with(CALL) { out = "${out[0..out.len - CALL.len]}" }
+    while out.ends_with("/") { out = "${out[0..out.len - 1]}" }
+    if out.len > LONGEST { return .None }
+    for b in std.bytes.of_str(out) {
+        // No user before the host, no query, and nothing that could end a line or a value of the configuration of curl.
+        if b <= ' ' || b > '~' || b == '"' || b == '\\' || b == '@' || b == '?' || b == '#' { return .None }
+        // curl would read these as a list of addresses.
+        if b == '{' || b == '}' || b == '*' { return .None }
+    }
+    let host = host_of(out)
+    if !has_good_brackets(out, host) { return .None }
+    if host.len == 0 || host.starts_with(".") || host.starts_with(":") { return .None }
+    if out.starts_with("https://") || (out.starts_with("http://") && is_near(host)) { .Some(out) } else { .None }
+}
+
+/// Scheme, host and port. A key belongs to exactly one of these.
+pub fn Service.origin(s: Service) -> str {
+    let from = (s.address.find("://") ?? return "") + 3
+    let rest = "${s.address[from..s.address.len]}"
+    std.text.lower("${s.address[0..from]}${rest[0..rest.find("/") ?? rest.len]}")
+}
+
+/// The name that the user sees before something is sent.
+pub fn Service.host(s: Service) -> str { host_of(s.address) }
+
+/// Servers on this computer and around it usually want no key.
+pub fn Service.is_near(s: Service) -> bool { is_near(s.host()) }
+
+/// The host in small letters, without its port.
+priv fn host_of(address: str) -> str {
+    let from = (address.find("://") ?? return "") + 3
+    let rest = "${address[from..address.len]}"
+    let host = std.text.lower("${rest[0..rest.find("/") ?? rest.len]}")
+    if host.starts_with("[") { return "${host[0..(host.find("]") ?? return "") + 1]}" }
+    "${host[0..host.find(":") ?? host.len]}"
+}
+
+/// Brackets stand around an address of IPv6 and nowhere else: curl would read others as a range.
+priv fn has_good_brackets(address: str, host: str) -> bool {
+    if !host.starts_with("[") { return !address.contains("[") && !address.contains("]") }
+    for b in std.bytes.of_str("${host[1..host.len - 1]}") {
+        if !(b == ':' || b == '.' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    let from = (address.find("://") ?? return false) + 3 + host.len
+    let rest = "${address[from..address.len]}"
+    (rest.len == 0 || rest.starts_with(":") || rest.starts_with("/")) && !rest.contains("[") && !rest.contains("]")
+}
+
+priv fn is_near(host: str) -> bool {
+    if host == "localhost" || host == "[::1]" || host.ends_with(".local") { return true }
+    // Only a complete address of four numbers: 10.example.com is somewhere else.
+    let parts: Vec<u64> = []
+    for part in std.text.split(host, ".") {
+        // With a zero in front curl reads a part as octal, and 010.0.0.5 is somewhere else than 10.0.0.5.
+        if part.len > 3 || (part.len > 1 && part.starts_with("0")) { return false }
+        let n = tengen.core.number("$part") ?? return false
+        if n > 255 { return false }
+        parts.push(n)
+    }
+    if parts.len() != 4 { return false }
+    parts[0] == 127 || parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31)
+}

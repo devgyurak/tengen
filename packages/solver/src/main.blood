@@ -1,0 +1,61 @@
+/// The command line of the solver.
+///
+///   scripts/problems find SEED TRIES LENGTH [LEAST MOST]   prints candidates, one in a line
+///   scripts/problems reviewed FILE...                      names those that no person has reviewed
+///   scripts/problems check FILE...                         solves the problems in the files and compares
+namespace tengen.solver
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } {
+        let args = std.os.args()
+        if args.len() >= 4 && args[0] == "find" {
+            let wish = Wish { length: number(args, 3) }
+            if args.len() == 6 {
+                wish.least = number(args, 4)
+                wish.most = number(args, 5)
+            }
+            let chance = Chance.new(number(args, 1))
+            for _ in 0..number(args, 2) {
+                for c in chance.candidates(wish) {
+                    let goal = if c.found.goal == .Kill { "kill" } else { "live" }
+                    let line = "$goal\t${c.found.length}\t${c.found.wrong}\t${c.found.choices}\t${c.found.nodes}\t${c.states}\t${c.setup()}\t${c.moves()}\n"
+                    std.sys.Stdio.write_out(line)?
+                }
+            }
+            return 0
+        }
+        if args.len() >= 2 && args[0] == "reviewed" {
+            let bad = 0u8
+            for i in 1..args.len() {
+                // The app reads the same file in the same way, so nothing else decides what counts as a review.
+                let bytes = std.sys.Fs.read(args[i])?
+                let read = try tengen.core.Problem.read(bytes)
+                if read is .Ok(p) { if p.review is .Human { .. } { continue } }
+                bad = 1
+                std.sys.Stdio.write_out("${args[i]}\n")?
+            }
+            return bad
+        }
+        if args.len() >= 2 && args[0] == "check" {
+            let bad = 0u8
+            for i in 1..args.len() {
+                let bytes = std.sys.Fs.read(args[i])?
+                let read = try tengen.core.Problem.read(bytes)
+                let .Ok(problem) = read else {
+                    if read is .Err(why) { std.sys.Stdio.write_out("${args[i]}: $why\n")? }
+                    bad = 1
+                    continue
+                }
+                let doubts = check(problem)
+                if doubts.is_empty() { continue }
+                bad = 1
+                for d in doubts { std.sys.Stdio.write_out("${args[i]}: $d\n")? }
+            }
+            return bad
+        }
+        std.sys.Stdio.write_out("find SEED TRIES LENGTH [LEAST MOST] | check FILE... | reviewed FILE...\n")?
+        2
+    }
+}
+
+priv fn number(args: Vec<str>, i: u64) -> u64 { tengen.core.number(args[i]) ?? 0 }

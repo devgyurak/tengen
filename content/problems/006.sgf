@@ -1,0 +1,19 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-006]TGVE[1]TGLV[introductory]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Play where White would make two eyes, even if your stone stands alone there.]
+[zh:走在白棋想做两只眼的地方，即使那里只有你的一颗子。]
+[ko:백이 두 눈을 내고 싶어 하는 자리에 두세요. 내 돌이 홀로 있어도 괜찮습니다.]
+[ja:白が二つの眼を作りたい場所に打ちましょう。自分の石が一つだけでもかまいません。]
+TGKE[rr][pr]
+AB[os][or][sq][oq][sp][rp][qp][pp][op]
+AW[sr][rr][pr][rq][qq][pq]
+TGTA[sr][rr][pr][rq][qq][pq]
+
+(;B[qr];W[qs]TGRE[failed])
+(;B[qs];W[rs]
+(;B[qr];W[ps]TGRE[failed])
+(;B[ps]TGRE[solved]))
+(;B[rs];W[qs]TGRE[failed])
+(;B[ps];W[qs]TGRE[failed])
+(;B[ss];W[qs]TGRE[failed]))

@@ -1,0 +1,23 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-026]TGVE[1]TGLV[intermediate]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Make the space smaller first. Then you can answer on either side of White's move.]
+[zh:先缩小空间。之后无论白棋走哪边，你都能应对。]
+[ko:먼저 공간을 줄이세요. 그러면 백이 어느 쪽에 두어도 받을 수 있습니다.]
+[ja:まず空間を狭めましょう。そうすれば白がどちらに打っても応じられます。]
+TGKE[br]
+AB[gs][gr][aq][bq][cq][dq][eq][fq][gq]
+AW[fs][br][cr][dr][er][fr]
+TGTA[fs][br][cr][dr][er][fr]
+
+(;B[es];W[ar]TGRE[failed])
+(;B[ds];W[ar]TGRE[failed])
+(;B[cs];W[ds]TGRE[failed])
+(;B[bs];W[ar]TGRE[failed])
+(;B[as];W[ar]TGRE[failed])
+(;B[ar];W[ds]
+(;B[cs];W[bs]TGRE[failed])
+(;B[bs];W[es]
+(;B[cs]TGRE[solved])
+(;B[as]TGRE[solved]))
+(;B[as];W[bs]TGRE[failed])))

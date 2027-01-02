@@ -48,4 +48,8 @@ jobs:
         if: hashFiles('package.lock') != ''
         run: scripts/blood pkg fetch
       - name: Gate
-        run: python3 scripts/agentic/checks.py
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
+          TENGEN_BASE="$BASE" python3 scripts/agentic/checks.py

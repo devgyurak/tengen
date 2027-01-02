@@ -1,0 +1,20 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-005]TGVE[1]TGLV[introductory]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Two eyes can lie diagonally next to each other. Look for the move that prepares both.]
+[zh:两只眼可以斜着相邻。找出能同时准备两只眼的一手。]
+[ko:두 눈은 대각선으로 이웃할 수도 있습니다. 두 눈을 함께 준비하는 수를 찾아보세요.]
+[ja:二つの眼は斜めに隣り合うこともあります。両方を準備する手を探しましょう。]
+TGKE[bc]
+AB[ba][bc][cb][cc]
+AW[ad][bd][cd][da][db][dc][dd]
+TGTA[bc][cb][cc]
+
+(;B[ca];W[ab]TGRE[failed])
+(;B[bb];W[ca]TGRE[failed])
+(;B[ab];W[ca]
+(;B[bb];W[ac]TGRE[failed])
+(;B[aa];W[ac]TGRE[failed])
+(;B[ac]TGRE[solved]))
+(;B[aa];W[ca]TGRE[failed])
+(;B[ac];W[ab]TGRE[failed]))

@@ -24,6 +24,7 @@ LAYERS = {
     "app": {"core", "app"},
     "adapter": {"core", "app"},
     "bin": {"core", "app", "adapter"},
+    "tool": {"core"},  # For development. Nothing of the app depends on it.
 }
 # What the inner layers may not touch. Time and chance come in through a service, so that tests can fix them.
 HOST = {
@@ -53,6 +54,7 @@ PACKAGES = {
     "store": package("tengen.store", "adapter", caps=["Clock", "Env", "Fs", "Random", "Stdio"], blood=["sql", "sql.sqlite", "ui.desktop"]),
     "gui": package("tengen.gui", "adapter", caps=["Clock", "Env", "Fs", "Process", "Scheduler", "Stdio"], blood=["ui", "ui.app", "ui.tokens"]),
     "tengen": package("tengen", "bin", caps=["Clock", "Env", "Fs", "Process", "Random", "Scheduler", "Stdio"], blood=["sql", "sql.sqlite", "ui", "ui.app", "ui.desktop"]),
+    "solver": package("tengen.solver", "tool", caps=["Env", "Fs", "Stdio"]),
 }
 MEMBERS = ["packages/*"]
 # What packages of Blood may pass on to packages they use themselves: the `grants` of workspace.blood, field by field as

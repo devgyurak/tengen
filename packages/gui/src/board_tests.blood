@@ -84,3 +84,83 @@ test "given a branch, when moves are played in it, then they are numbered from t
     assert m.numbers.len() == 2 && m.numbers[0] == (spot("D4")?, 1) && m.numbers[1] == (spot("D16")?, 2)
     assert takes_moves(s)
 }
+
+test "given a solved problem, when the pointer is on an empty point, then the board offers no stone there" {
+    // Given
+    let s = with_problem()?
+
+    // When
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let open = takes_moves(s)
+    let _ = s.act(.Click(spot("B19")?))
+
+    // Then
+    assert open && s.is_solved() && !takes_moves(s)
+}
+
+test "given a problem, when it is failed, then the wrong move is marked and nothing of the solution is seen" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let before = marks(s)
+
+    // When
+    let _ = s.act(.Click(spot("A19")?))
+
+    // Then
+    let m = marks(s)
+    assert before.wrong is .None && before.right is .None
+    assert m.wrong == .Some(spot("A19")?) && m.right is .None
+}
+
+test "given a failed problem, when it is tried again, then nothing of the solution is left on the board" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Click(spot("A19")?))
+    let _ = s.act(.ShowSolution)
+
+    // When
+    let _ = s.act(.TryAgain)
+
+    // Then
+    let m = marks(s)
+    assert m.wrong is .None && m.right is .None
+}
+
+test "given a stone that is both of the problem and of the hint, when both signs are on it, then the triangle is inside the square" {
+    // Given
+    let border = 2.0
+    let smallest = 24.0
+
+    // When / Then
+    assert key_size(true) * smallest < target_size(true) * smallest / 2.0 - border
+    assert target_size(true) > target_size(false) && key_size(true) < key_size(false)
+}
+
+test "given a problem with its stones marked by a hint, when it is over, then the result takes the place of the hint" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Hint)
+    let _ = s.act(.Hint)
+
+    // When
+    let _ = s.act(.Click(spot("A19")?))
+
+    // Then
+    assert marks(s).key.is_empty() && marks(s).target.len() == 2
+}
+
+test "given a failed problem, when the user wants to see the solution, then its move is marked" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Click(spot("A19")?))
+
+    // When
+    let _ = s.act(.ShowSolution)
+
+    // Then
+    assert marks(s).right == .Some(spot("B19")?)
+}

@@ -1,0 +1,150 @@
+/// What goes to the LLM service and what comes back: one request by the protocol of Chat Completions, answered as a stream.
+/// Only what every service with this protocol knows is sent: no limit of tokens, no temperature, no effort.
+namespace tengen.coach
+
+/// curl writes this after everything else, with the status of HTTP and how the transfer ended. A status of 000 means that
+/// there was no answer, and an end other than 0 that the answer may be cut off, whatever its status.
+priv const STATUS: str = "tengen-status "
+
+/// A key has only visible characters of ASCII.
+fn is_key(key: str) -> bool {
+    if key.len == 0 || key.len > 500 { return false }
+    for b in std.bytes.of_str(key) { if b <= ' ' || b > '~' || b == '"' || b == '\\' { return false } }
+    true
+}
+
+/// The configuration of curl. It is never logged: it holds the key. The address comes from `tengen.app.clean_address`.
+fn configuration(service: tengen.app.Service, key: Option<str>, body: str) -> str {
+    let out = "url = \"${service.address}/chat/completions\"\n"
+    if key is .Some(k) { out.push("header = \"authorization: Bearer $k\"\n") }
+    out.push("header = \"content-type: application/json\"\n")
+    // Only the protocol of the address, no progress bar, no waiting for more output, and an end even when the app forgets
+    // it. A server on this computer may have to load its model first.
+    out.push("proto = \"=${if service.address.starts_with("https://") { "https" } else { "http" }}\"\ngloboff\nsilent\nno-buffer\nconnect-timeout = 15\nmax-time = 180\n")
+    // No proxy gets what is meant for a server nearby.
+    if service.is_near() { out.push("noproxy = \"*\"\n") }
+    out.push("write-out = \"\\n$STATUS%{http_code} %{exitcode}\\n\"\n")
+    out.push("data-raw = \"${quoted(body)}\"\n")
+    out
+}
+
+/// Inside quotes curl reads a backslash and a quote with a backslash before it. JSON has no line breaks.
+priv fn quoted(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let code: u32 = c
+        if code == '\\' || code == '"' { out.push("\\") }
+        out.push_char(c)
+    }
+    out
+}
+
+fn body(q: tengen.app.Question, glossary: str) -> str {
+    let model = std.json.encode(q.service.model)
+    let system = std.json.encode(instructions(q.language, glossary))
+    let question = std.json.encode(material(q))
+    "{\"model\":$model,\"stream\":true,\"messages\":[{\"role\":\"system\",\"content\":$system},{\"role\":\"user\",\"content\":$question}]}"
+}
+
+@derive(Copy, Eq, Show)
+enum End { Done, Failed(tengen.app.CoachTrouble) }
+
+/// An answer as far as it has arrived.
+struct Answer {
+    /// Text that was not handed on yet.
+    text: str = ""
+    end: Option<End> = .None
+    /// The model has finished its answer. The end comes after it.
+    complete: bool = false
+    /// There was more in it than thoughts and spaces.
+    spoke: bool = false
+    /// What an error in the stream said about its kind.
+    trouble: Option<tengen.app.CoachTrouble> = .None
+    thought: Thought = .Unknown
+    /// What has arrived while it is not clear yet whether it is a thought.
+    held: str = ""
+}
+
+/// Some open models write their thoughts into the answer, between `<think>` and `</think>`, before anything else.
+@derive(Copy, Eq)
+enum Thought { Unknown, Inside, Over }
+
+/// Reads a line. Lines are `data: {...}` for pieces, `tengen-status NNN` at the end, and the body of an error.
+fn Answer.read_line(mut a: Answer, line: [u8]) {
+    if a.end is .Some(_) { return }
+    if std.bytes.starts_with(line, std.bytes.of_str(STATUS)) {
+        let said = std.text.trim(std.text.from_utf8_lossy(line[STATUS.len..line.len()]))
+        let space = said.find(" ") ?? said.len
+        let status = tengen.core.number("${said[0..space]}") ?? 0
+        let whole = said.ends_with(" 0")
+        a.end = .Some(if a.complete && status == 200 && whole {
+            if a.spoke { .Done } else { .Failed(.Broken) }
+        } else { .Failed(a.trouble ?? trouble_of(status, .Offline)) })
+        return
+    }
+    let data = std.bytes.of_str("data:")
+    if !std.bytes.starts_with(line, data) { return }
+    // `[DONE]` is no JSON. The reason why the model stopped came before it.
+    let v = std.json.Value.parse_bytes(line[data.len()..line.len()]) catch { std.json.Bad => return }
+    // Some services send an empty error with every piece.
+    if v.get_view("error") is .Some(e) && !e.is_null() {
+        a.trouble = .Some(trouble_of(if e.get_view("code") is .Some(code) { code.as_u64() ?? 0 } else { 0 }, .Broken))
+        return
+    }
+    let .Some(choices) = v.get_view("choices") else { return }
+    let .Some(choice) = choices.at_view(0) else { return }
+    if choice.get_view("delta") is .Some(delta) { a.take(text_at(delta, "content") ?? "") }
+    // Also `length`, `content_filter` and whatever a service adds: then the text is no answer.
+    if text_at(choice, "finish_reason") is .Some(why) {
+        a.complete = why == "stop"
+        if a.thought == .Unknown { a.say(std.mem.take(mut a.held)) }
+    }
+}
+
+priv fn Answer.say(mut a: Answer, piece: str) {
+    if std.text.trim(piece).len > 0 { a.spoke = true }
+    a.text.push(piece)
+}
+
+priv fn Answer.take(mut a: Answer, piece: str) {
+    if a.thought == .Over {
+        a.say(piece)
+        return
+    }
+    a.held.push(piece)
+    if a.thought == .Unknown {
+        let start = std.text.trim_start(a.held)
+        if start.starts_with("<think>") {
+            a.thought = .Inside
+        } else if !"<think>".starts_with(start) {
+            a.thought = .Over
+            a.say(std.mem.take(mut a.held))
+            return
+        }
+    }
+    if a.thought == .Inside {
+        let end = a.held.find("</think>") ?? return
+        let rest = std.text.trim_start("${a.held[end + 8..a.held.len]}")
+        a.held = ""
+        a.thought = .Over
+        a.say(rest)
+    }
+}
+
+priv fn text_at(v: std.json.Value, name: str) -> Option<str> {
+    let .Some(x) = v.get_view(name) else { return .None }
+    let .Some(s) = x.as_str() else { return .None }
+    .Some("$s")
+}
+
+/// What services write into their errors differs, so only the status counts.
+priv fn trouble_of(status: u64, otherwise: tengen.app.CoachTrouble) -> tengen.app.CoachTrouble {
+    match status {
+        0 => otherwise
+        401 | 403 => .BadKey
+        400 | 404 | 405 | 422 => .Refused
+        402 | 429 => .Limit
+        408 | 504 => .TooSlow
+        _ => .Broken
+    }
+}

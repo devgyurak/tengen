@@ -1,6 +1,6 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.5 · 2027-01-02 · draft
+Product spec v0.9 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
@@ -8,6 +8,10 @@ The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what t
 - v0.3: the app speaks [four languages](#languages).
 - v0.4: games are played by [Korean or Chinese rules](#korean-and-chinese-rules). Version 0.1 had Chinese rules only.
 - v0.5: the four levels are agreed, and Chinese rules are offered first.
+- v0.6: explanations come from any service with an OpenAI-compatible API. Before, the first version had one provider.
+- v0.7: after a failure the solution stays hidden until the user asks to see it, also in the answer to "Why was that wrong?". Added for the next steps of the window: [graph, recommended moves](#estimates-on-the-screen), [home and first start](#home-and-first-start).
+- v0.8: in a problem KataGo answers only in the area that the problem is about. Before, it could play elsewhere, and did so as soon as it took the stones for safe.
+- v0.9: game records are sorted by how the game ended and can be replayed from any move. KataGo can play on from there. The colour of the user can be drawn by lot.
 
 Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
@@ -23,7 +27,7 @@ The first users know the basic rules and study alone, by solving life-and-death 
 | Confirmed direction | Proposal for the first version |
 | --- | --- |
 | A native desktop app in Blood first; GPUI if the choice falls on Rust | Verify on macOS with Apple silicon first |
-| A local KataGo calculates moves, an LLM API explains them | The user brings the API key (BYOK); start with one provider |
+| A local KataGo calculates moves, an LLM API explains them | The user brings the service and its key (BYOK): any service with an OpenAI-compatible API, also one on the own computer |
 | **A 19×19 game against the local KataGo is required** | Part of the release criteria of every phase. When time is short, ship fewer problems, never without the game |
 | **Korean and Chinese rules** | The user chooses before each game |
 | **Life-and-death problems by level of difficulty** | Four levels. 30 reviewed problems for the private test, then 100; every level has problems each time |
@@ -40,9 +44,9 @@ The first version succeeds if users see the refutation that makes their move fai
 3. The user asks "Doesn't blocking here live?" The app freezes the current position and builds a separate variation from the candidate move that the user points at.
 4. The agent shows the refutation one move at a time. The user can stop at any point and play another move.
 5. "Back to the fork" returns to the position just before the question. "Start over" begins the same problem without hints.
-6. The result shows side by side: the first move that differed, what the user played, and the reviewed solution. If hints were used, the problem is scheduled for review.
+6. The result shows the first move that differed and what the user played. The reviewed solution appears beside it when the user asks to see it. If hints were used, the problem is scheduled for review.
 
-Hints come in three steps. The first names only the idea to look for. The second highlights the stones that matter. The last reveals the first move. The solution is not shown before the user asks "Why was that wrong?"
+Hints come in three steps. The first names only the idea to look for. The second highlights the stones that matter. The last reveals the first move. The solution is not shown while the attempt is open, nor after a failure before the user asks to see it.
 
 ### Levels of difficulty
 
@@ -63,12 +67,19 @@ Every problem has one level. The user can pick any level at any time; none is lo
 
 ### The 19×19 game against KataGo (required)
 
-The user confirms colour, rules and komi and plays KataGo on a 19×19 board from the first move to the end. This is in every build from the first demo on. A game must be playable to its end without API key and network. When the user asks a question, the next move of the AI waits, and a research branch opens from the current position.
+The user confirms colour (or has it drawn by lot), rules and komi and plays KataGo on a 19×19 board from the first move to the end. This is in every build from the first demo on. A game must be playable to its end without API key and network. When the user asks a question, the next move of the AI waits, and a research branch opens from the current position.
 
 - Compare with my move: the move played and its alternative are analysed from the same position. The app shows the expected difference in points and the main variations.
 - Play it out: the user continues freely, in the research branch only. Returning to the main line restores the turn and the record.
+- KataGo plays on: from any position of a game KataGo plays both colours, in a research branch, until both pass, the same position comes back, or the user stops it.
 - End of the game: by resignation or two passes in a row. After passes the players confirm the dead stones, and the game is counted by its rules; if they disagree, play resumes. The final result and an estimate by the engine are kept apart.
-- Review: the user bookmarks positions and exports the game as SGF. The same position can be opened again in the next session.
+- Review: records are sorted into games in progress, won, lost, drawn or without result, and opened files. The moves can be replayed from any point. The user bookmarks positions and exports the game as SGF. The same position can be opened again in the next session.
+
+### Estimates on the screen
+
+- The graph of the lead is off while a game is being played and can be switched on. After the end and in a review it is on. It says that it shows estimates of KataGo, and a move without an analysis stays empty.
+- Recommended moves and the areas that KataGo expects can be switched on, also during a game. The user can ask about a move that is shown: "Why is this move good?"
+- None of this is there while a problem is being solved.
 
 ### Korean and Chinese rules
 
@@ -97,6 +108,13 @@ The app supports English, Chinese, Korean and Japanese.
 
 ## 3. Screen
 
+### Home and first start
+
+- The app opens with a home page: go on with what is open, what is due for review today, and the progress per level.
+- On the first start one short page asks for the language, with the one of the system already chosen, and the level to begin with. After it a short introduction shows how the app is used. Both can be skipped.
+
+### Areas
+
 | Area | Default behaviour |
 | --- | --- |
 | Navigation on the left | Continue, problems by level, 19×19 game, game records, settings |
@@ -113,8 +131,8 @@ KataGo's evaluation of the whole board can differ from the local goal of a probl
 | Situation | What the app does |
 | --- | --- |
 | Matches a reviewed solution or refutation | Plays the reviewed answer, and grades at a node with a confirmed result |
-| Legal move outside the reviewed tree | Switches to free research: KataGo answers, and nothing is marked wrong automatically |
-| The opponent plays elsewhere, or no local answer is found | Shows "local result undecided" and offers the way back to the reviewed fork |
+| Legal move outside the reviewed tree | Switches to free research: KataGo answers within the area of the problem, and nothing is marked wrong automatically |
+| KataGo passes in that area | Says so and why: it sees nothing left to do, or a ko keeps it from answering. That is no verdict. Offers the way back to the reviewed fork |
 | The result depends on ko, seki or an outside connection | Names the condition and keeps it apart from unconditional life and death. Not among the first graded problems |
 | Analysis stopped or timed out | Keeps the board and offers to try again. Records no failure |
 

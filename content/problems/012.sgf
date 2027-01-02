@@ -1,0 +1,24 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-012]TGVE[1]TGLV[elementary]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Prepare an eye in two places, so that White can spoil only one of them.]
+[zh:在两处准备眼，让白棋只能破坏其中一处。]
+[ko:두 곳에 눈을 준비해서 백이 한 곳만 없앨 수 있게 하세요.]
+[ja:二か所に眼を準備して、白が一か所しか壊せないようにしましょう。]
+TGKE[qb]
+AB[qb][pb][sc][rc][qc]
+AW[na][ob][nb][pc][oc][sd][rd][qd][pd]
+TGTA[qb][pb][sc][rc][qc]
+
+(;B[rb];W[sa]TGRE[failed])
+(;B[sb];W[ra]TGRE[failed])
+(;B[ra];W[sb]
+(;B[rb];W[pa]TGRE[failed])
+(;B[sa];W[pa]TGRE[failed])
+(;B[qa];W[oa]TGRE[failed])
+(;B[pa]TGRE[solved])
+(;B[oa];W[pa]TGRE[failed]))
+(;B[sa];W[rb]TGRE[failed])
+(;B[qa];W[oa]TGRE[failed])
+(;B[pa];W[ra]TGRE[failed])
+(;B[oa];W[pa]TGRE[failed]))

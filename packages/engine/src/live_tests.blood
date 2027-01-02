@@ -89,3 +89,82 @@ test "given the real KataGo, when a game by Korean rules is played to the end, t
         assert compared(game) == "agree"
     }
 }
+
+/// A corner where Black lives with B19.
+priv fn corner() -> tengen.core.Problem fails { tengen.core.BadProblem } {
+    let head = "TGID[t1]TGVE[1]TGSO[made for a test]TGPE[own work]TGLV[elementary]TGAC[unconditional]TGKE[ba]TGHE[en:a][zh:b][ko:c][ja:d]TGRV[machine]TGGO[live]TGTA[ab][bb]"
+    let stones = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+    tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$head$stones(;B[ba]TGRE[solved])(;B[aa];W[ba]TGRE[failed]))"))?
+}
+
+/// What KataGo does in the problem while the user plays three times far away: its stones in the area and its passes.
+priv fn answers_far_away(p: tengen.core.Problem) -> (u64, u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let s = tengen.app.State.new()
+    let e = Engine.new("build/katago")
+    defer e.close()
+    let _ = s.hear(.Started(tengen.app.Stored { problems: [p.clone()], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = e.start(0)
+    for event in wait_until(mut e, 120_000, 1) { carry_out(mut e, s.hear(event.clone()), 1) }
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let (inside, passes) = (0u64, 0u64)
+    for name in ["Q16", "Q4", "D4"] {
+        if tengen.core.Point.from_name(name) is .Some(far) { carry_out(mut e, s.act(.Click(far)), 1) }
+        let before = s.research[0].branch.len()
+        for event in wait_until(mut e, 60_000, 1) { carry_out(mut e, s.hear(event.clone()), 1) }
+        if s.passed() is .Some(_) { passes += 1 }
+        if s.research[0].branch.len() > before {
+            let turns = s.research[0].branch.turns()
+            if turns[turns.len() - 1].play is .Play(at) { if p.area().has(at) { inside += 1 } }
+        }
+    }
+    (inside, passes)
+}
+
+@tag("live_katago")
+test "given the real KataGo in a problem, when the user plays far away again and again, then it never leaves the area" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live } {
+        // Given
+        let p = corner()?
+
+        // When
+        let (inside, passes) = answers_far_away(p)
+
+        // Then
+        assert inside >= 1 && inside + passes == 3
+    }
+}
+
+/// KataGo plays both colours from the first move of the user on, until it stops by itself. The state is the one it leaves.
+priv fn alone_to_the_end() -> tengen.app.State needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let s = tengen.app.State.new()
+    let e = Engine.new("build/katago")
+    defer e.close()
+    let _ = s.hear(.Started(tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = e.start(0)
+    for event in wait_until(mut e, 120_000, 1) { carry_out(mut e, s.hear(event.clone()), 1) }
+    carry_out(mut e, s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() }), 1)
+    if tengen.core.Point.from_name("Q16") is .Some(p) { carry_out(mut e, s.act(.Click(p)), 1) }
+    carry_out(mut e, s.act(.WatchEngine), 1)
+    for _ in 0..1200 {
+        if !s.is_watching() { break }
+        let events = wait_until(mut e, 60_000, 1)
+        if events.is_empty() { break }
+        for event in events { carry_out(mut e, s.hear(event.clone()), 1) }
+    }
+    s
+}
+
+@tag("live_katago")
+test "given the real KataGo, when it plays on alone, then it ends with two passes in the branch and the game stays" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live } {
+        // Given
+        let moves_of_the_game: u64 = 1
+
+        // When
+        let s = alone_to_the_end()
+
+        // Then
+        assert !s.is_watching() && s.notice is .None && s.position().passes() == 2
+        assert s.research[0].branch.len() > 100 && s.playing[0].record.len() == moves_of_the_game
+    }
+}

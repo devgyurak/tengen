@@ -156,3 +156,26 @@ test "given a hint of spaces only, when it is read, then it counts as missing" {
     // When / Then
     assert problem_error(text_of("${head}TGGO[live]TGTA[ab][bb]", STONES, TREE)) == .Some(.Missing { name: "TGHE zh:" })
 }
+
+test "given a closed corner, when the area of the problem is wanted, then it is what the chain around it holds" {
+    // Given
+    let p = sample()?
+
+    // When
+    let area = p.area()
+
+    // Then
+    assert area == Points.of([pt(0, 0), pt(1, 0), pt(2, 0), pt(3, 0), pt(0, 1), pt(1, 1), pt(2, 1), pt(3, 1)])
+}
+
+test "given a gap in the chain around the target, when the area is wanted, then it ends near the stones" {
+    // Given: White has no stone at E19 and E18.
+    let open = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec]"
+    let p = Problem.read(std.bytes.of_str(text_of("${HEAD}TGGO[live]TGTA[ab][bb]", open, TREE)))?
+
+    // When
+    let area = p.area()
+
+    // Then
+    assert area.has(pt(4, 0)) && area.has(pt(6, 4)) && !area.has(pt(7, 0)) && !area.has(pt(0, 5)) && !area.has(pt(4, 2))
+}

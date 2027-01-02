@@ -1,0 +1,244 @@
+/// The explorer on the left, with the problems or the games and the moves of what is open, and the line at the bottom.
+namespace tengen.gui
+
+priv const TREE_ROW: f32 = 27.0
+priv const MOVE_ROW: f32 = 22.0
+
+/// A row that leads somewhere. What needs the user lies on a breath of the signal until it is open.
+priv fn tree_row(look: Look, mut v: ui.View<Msg>, key: str, id: u64, left: f32, here: bool, waits: bool, label: str, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let p = look.p
+    let base = look.live(here, v.id_at(key, id))
+    let style = v.style(if waits && !here { ui.Style { bg: .Some(color_of(p.waiting)), hover_bg: .Some(color_of(p.waiting)), ..base } } else { base })
+    v.row_at(key, id, ui.Box { h: .Fixed(TREE_ROW), gap: 7.0, align: .Center, pad: ui.Insets { left, right: 8.0 }, style }, body)
+    v.on_click(move msg)
+    v.describe_label(label)
+}
+
+// ---------------------------------------------------------------- the explorer
+
+fn draw_explorer(s: tengen.app.State, u: Ui, look: Look, on_board: bool, height: f32, mut v: ui.View<Msg>) {
+    v.row("title", ui.Box { h: .Fixed(TABS), align: .Center, pad: ui.Insets { left: 6.0, right: 6.0 } }) { mut v =>
+        draw_side(u, look, .Problems, .Problems, mut v)
+        draw_side(u, look, .Games, .Games, mut v)
+        v.spacer("gap", .Fill, .Fixed(1.0))
+        if u.side == .Games {
+            look.sign_button(mut v, "open", "folder", .OpenFile, .Act(.Import))
+        }
+    }
+    v.scroll("tree", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { gap: 1.0, pad: ui.Insets { left: 6.0, right: 6.0, bottom: 10.0 } }) { mut v =>
+        if u.side == .Problems {
+            for i in 0..tengen.core.LEVELS.len() { draw_level(s, u, tengen.core.LEVELS[i], i, look, on_board, mut v) }
+        } else { draw_games(s, u, look, on_board, mut v) }
+    } }
+    // Below the list and not in it, so that it is there however many games there are.
+    if u.side == .Games {
+        v.col("new", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, top: 8.0, bottom: 10.0 } }) { mut v =>
+            let style = v.style(ui.Style { border: .Some(color_of(look.p.line)), border_w: 1.0, ..look.live(false, v.scope_id().child("game")) })
+            v.row("game", ui.Box { h: .Fixed(CONTROL + 6.0), gap: 5.0, align: .Center, justify: .Center, style }) { mut v =>
+                look.sign(mut v, "plus", 12.0, look.p.text)
+                look.line(mut v, look.say(.NewGame), .Strong)
+            }
+            v.on_click(.Act(.Go(.NewGame)))
+            v.describe_label(look.say(.NewGame))
+        }
+    }
+    if s.table == .Empty { return }
+    look.hairline(mut v, "moves line")
+    draw_moves(s, look, on_board, if height >= 760.0 { 10 } else { 6 }, mut v)
+}
+
+/// The name of one half of the explorer. The one that is shown is strong.
+priv fn draw_side(u: Ui, look: Look, side: Side, name: Text, mut v: ui.View<Msg>) {
+    let here = u.side == side
+    let key = if side == .Problems { "problems" } else { "games" }
+    let style = v.style(if here { ui.Style { radius: ROUND } } else { look.live(false, v.scope_id().child(key)) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(CONTROL), align: .Center, style, pad: ui.Insets { left: 7.0, right: 7.0 } }) { mut v => look.line(mut v, look.say(name), if here { .Strong } else { .Soft }) }
+    if !here { v.on_click(.Explore { side, open: true }) }
+    v.describe_label(look.say(name))
+}
+
+/// A level as a folder. The one that was chosen last is open, until its row is clicked again.
+priv fn draw_level(s: tengen.app.State, u: Ui, level: tengen.core.Level, i: u64, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+    let p = tengen.app.progress(s.problems, s.results, level, s.day)
+    let name = look.say(.LevelName(level))
+    let chosen = u.level == level
+    let open = chosen && !u.folded
+    if i > 0 { v.spacer("over $i", .Fixed(1.0), .Fixed(8.0)) }
+    tree_row(look, mut v, "level", i, 4.0, chosen && !on_board && s.screen is .Problems | .Board, false, "$name, ${look.say(.Solved { solved: p.solved, all: p.all })}", .TurnLevel(level)) { mut v =>
+        look.sign(mut v, if open { "chevron.down" } else { "chevron.right" }, 8.0, look.p.faint)
+        look.one_line(mut v, "name", name, .Title)
+        if p.due > 0 { look.small(mut v, look.say(.DueCount { n: p.due }), look.p.text) }
+        look.code(mut v, if p.solved > 0 { "${p.solved}/${p.all}" } else { "${p.all}" }, SMALL, look.p.faint)
+    }
+    if !open { return }
+    let n: u64 = 0
+    for x in s.problems {
+        if x.level != level { continue }
+        n += 1
+        let here = on_board && s.table == .Problem && s.solving[0].attempt.problem().id == x.id
+        let task = look.say(.TaskShort { turn: x.start().turn(), goal: x.goal })
+        tree_row(look, mut v, "problem $i", n, 22.0, here, false, "${look.say(.ProblemNumber { n })}: $task", .Act(.OpenProblem { id: x.id.clone() })) { mut v =>
+            look.code(mut v, if n < 10 { "0$n" } else { "$n" }, SMALL, look.p.faint)
+            look.one_line(mut v, "name", task, .Plain)
+            match tengen.app.standing(s.results, x, s.day) {
+                .New => {}
+                .Solved => look.sign(mut v, "checkmark", 9.0, look.p.good)
+                .Due => look.small(mut v, look.say(.StandingOf(.Due)), look.p.text)
+                .Later => look.small(mut v, look.say(.StandingOf(.Later)), look.p.faint)
+            }
+        }
+    }
+}
+
+priv fn draw_games(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+    if s.games.is_empty() { v.col("none", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => look.words(mut v, look.say(.NoRecords), .Faint) } }
+    for k in 0..tengen.app.GAME_KINDS.len() {
+        let kind = tengen.app.GAME_KINDS[k]
+        let games = games_of(s, kind)
+        if games.is_empty() { continue }
+        let open = !u.folded_games.contains(kind)
+        tree_row(look, mut v, "kind", k, 4.0, false, false, "${look.say(.GameKindName(kind))}, ${games.len()}", .TurnKind(kind)) { mut v =>
+            look.sign(mut v, if open { "chevron.down" } else { "chevron.right" }, 8.0, look.p.faint)
+            look.one_line(mut v, "name", look.say(.GameKindName(kind)), .Title)
+            look.code(mut v, "${games.len()}", SMALL, look.p.faint)
+        }
+        if open { for i in 0..std.num.min<u64>(games.len(), LISTED) { draw_game_row(s, u, games[i], look, on_board, mut v) } }
+        v.spacer("after $k", .Fixed(1.0), .Fixed(8.0))
+    }
+    tree_row(look, mut v, "all", 0, 8.0, s.screen == .Records, false, look.say(.Records), .Act(.Go(.Records))) { mut v =>
+        look.sign(mut v, "clock", 11.0, look.p.dim)
+        look.one_line(mut v, "name", look.say(.Records), .Soft)
+        look.code(mut v, "${s.games.len()}", SMALL, look.p.faint)
+    }
+}
+
+priv fn draw_game_row(s: tengen.app.State, u: Ui, g: tengen.app.GameEntry, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+    let here = on_board && s.table == .Game && s.playing[0].id == g.id
+    let players = look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) })
+    tree_row(look, mut v, "game", g.id, 22.0, here, false, players, .Act(.OpenGame { id: g.id })) { mut v =>
+        draw_game_name(look, g, mut v)
+        let day = day_text(g.unix, u.zone)
+        // The year is on the page with all games.
+        look.code(mut v, if day.len == 10 { "${day[5..10]}" } else { day }, SMALL, look.p.faint)
+    }
+}
+
+/// More games of a kind than these are on their own page.
+priv const LISTED: u64 = 20
+
+/// Which problem of its level it is.
+fn number_of(s: tengen.app.State, problem: tengen.core.Problem) -> u64 {
+    let n: u64 = 0
+    for p in s.problems {
+        if p.level == problem.level { n += 1 }
+        if p.id == problem.id { return n }
+    }
+    n
+}
+
+/// A game against KataGo by the stone of the user and how it ended, another by its players.
+priv fn draw_game_name(look: Look, g: tengen.app.GameEntry, mut v: ui.View<Msg>) {
+    if g.me is .Some(c) {
+        v.row("stone", ui.Box.fixed(17.0, 12.0).with_align(.Center).with_justify(.Center)) { mut v =>
+            v.rect("in", ui.Box.fixed(11.0, 11.0).with_style(v.style(look.stone(c, 11.0, 1.0))))
+        }
+        v.describe_label(look.say(.ColorName(c)))
+        look.one_line(mut v, "name", match g.outcome { .Some(o) => look.say(.OutcomeShort(o)), .None => look.say(.Moves { n: g.moves }) }, .Plain)
+    } else {
+        look.sign(mut v, "doc.text", 11.0, look.p.dim)
+        look.one_line(mut v, "name", "${player_name(look, .None, .Black, g.black)} – ${player_name(look, .None, .White, g.white)}", .Plain)
+    }
+}
+
+// ---------------------------------------------------------------- the moves
+
+/// The moves of what is open, two in a row, always with the one on the board among them.
+priv fn draw_moves(s: tengen.app.State, look: Look, on_board: bool, rows: u64, mut v: ui.View<Msg>) {
+    let all = s.line()
+    let fork: Option<u64> = if s.research.is_empty() { .None } else { .Some(s.research[0].branch.fork()) }
+    // A branch counts its moves from where it began.
+    let before = fork ?? 0
+    let at = before + s.view()
+    v.row("moves title", ui.Box { h: .Fixed(32.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 14.0, right: 14.0 } }) { mut v =>
+        v.row("name", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+            look.words(mut v, look.say(.MovesTitle), .Label)
+            if fork is .Some(_) { look.sign(mut v, "arrow.triangle.branch", 10.0, look.p.mark) }
+        }
+        look.code(mut v, "$at/${all.len()}", SMALL, look.p.faint)
+    }
+    v.col("moves", ui.Box { h: .Fixed(rows.to_f32() * MOVE_ROW + 8.0), pad: ui.Insets { left: 6.0, right: 6.0 } }) { mut v =>
+        let total = (all.len() + 1) / 2
+        let middle = if at == 0 { 0 } else { (at - 1) / 2 }
+        let first = std.num.min<u64>(middle - std.num.min<u64>(middle, rows / 2), total - std.num.min<u64>(total, rows))
+        for row in first..std.num.min<u64>(first + rows, total) {
+            v.row_ix(row, ui.Box { h: .Fixed(MOVE_ROW) }) { mut v =>
+                for i in row * 2..std.num.min<u64>(row * 2 + 2, all.len()) { draw_move(look, all[i], i + 1, i + 1 == at, fork is .Some(_) && i >= before, if on_board && i >= before { .Some(i + 1 - before) } else { .None }, mut v) }
+                if row * 2 + 1 == all.len() { v.spacer("none", .Fill, .Fixed(1.0)) }
+            }
+        }
+    }
+}
+
+priv fn draw_move(look: Look, t: tengen.core.Turn, number: u64, here: bool, tried: bool, ply: Option<u64>, mut v: ui.View<Msg>) {
+    let p = look.p
+    let style = v.style(ui.Style { radius: 4.0, ..look.live(here, v.scope_id().index(number)) })
+    v.row_ix(number, ui.Box { h: .Fixed(MOVE_ROW), gap: 7.0, align: .Center, style, pad: ui.Insets { left: 8.0, right: 4.0 } }) { mut v =>
+        v.row("number", ui.Box { w: .Fixed(22.0), justify: .End }) { mut v => look.code(mut v, "$number", SMALL, p.faint) }
+        look.stone_sign(mut v, t.color, 9.0)
+        look.code(mut v, match t.play { .Play(x) => x.name(), .Pass => look.say(.MoveName(.Pass)) }, CODE, if tried { p.mark } else if here { p.text } else { p.dim })
+    }
+    if ply is .Some(n) { v.on_click(.Act(.Show { ply: n })) }
+    v.describe_label("$number ${look.say(.ColorName(t.color))} ${look.say(.MoveName(t.play))}")
+}
+
+// ---------------------------------------------------------------- the agents
+
+/// What KataGo does.
+fn engine_doing(s: tengen.app.State) -> Doing {
+    match s.engine {
+        .Starting => .Starting
+        .Stopped(_) => .Stopped
+        .Ready => if s.engine_thinks() || s.entries.any({ e => e.answer == .Calculating }) { .Working } else { .Idle }
+    }
+}
+
+/// What the LLM does, or waits for.
+fn coach_doing(s: tengen.app.State) -> Doing {
+    if s.entries.any({ e => e.answer is .NeedsPermission | .NeedsPoint }) { return .NeedsYou }
+    if s.entries.any({ e => e.answer == .Explaining }) { return .Working }
+    if s.can_explain() { .Idle } else { .Off }
+}
+
+/// The two agents with what they do, in a line that is always there, and on the right what the game is played by.
+fn draw_status(s: tengen.app.State, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+    v.row("status", ui.Box { h: .Fixed(STATUS_BAR), gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0, right: 6.0 } }) { mut v =>
+        draw_agent(look, mut v, "katago", "KataGo", engine_doing(s), look.say(.AgentState(engine_doing(s))))
+        draw_agent(look, mut v, "coach", if s.can_explain() { s.settings.service.model.clone() } else { look.say(.Explainer) }, coach_doing(s), look.say(.AgentState(coach_doing(s))))
+        v.spacer("gap", .Fill, .Fixed(1.0))
+        if on_board && s.table == .Game {
+            let now = s.position()
+            look.small(mut v, look.say(.GameConditions { rules: now.rules(), komi: now.komi() }), look.p.faint)
+            v.spacer("apart", .Fixed(8.0), .Fixed(1.0))
+        }
+        let style = v.style(ui.Style { radius: 4.0, pad: ui.Insets { left: 6.0, right: 6.0 }, ..look.live(false, v.scope_id().child("search")) })
+        v.row("search", ui.Box { w: .Hug, h: .Fixed(18.0), gap: 6.0, style, align: .Center }) { mut v =>
+            look.small(mut v, look.say(.Search), look.p.faint)
+            look.code(mut v, "⌘K", SMALL, look.p.dim)
+        }
+        v.on_click(.OpenFinder)
+        v.describe_label("${look.say(.Search)}, ⌘K")
+    }
+}
+
+/// The shape of a state, the name of the agent, and the state in words. It leads to what the agent is about.
+priv fn draw_agent(look: Look, mut v: ui.View<Msg>, key: str, name: str, d: Doing, state: str) {
+    let style = v.style(ui.Style { radius: 4.0, pad: ui.Insets { left: 6.0, right: 6.0 }, ..look.live(false, v.scope_id().child(key)) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(18.0), gap: 6.0, style, align: .Center }) { mut v =>
+        look.mark(mut v, d)
+        look.small(mut v, name, look.p.dim)
+        look.small(mut v, state, if d == .NeedsYou { look.p.signal } else { look.p.faint })
+    }
+    v.on_click(.Act(if d is .Off | .Stopped { .Go(.Settings) } else { .Continue }))
+    v.describe_label("$name: $state")
+    v.describe_live_polite()
+}

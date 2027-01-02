@@ -1,0 +1,23 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-016]TGVE[1]TGLV[elementary]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Take the middle, then stay connected along the edge. If White cuts, look at the liberties of that stone.]
+[zh:先占中间，再沿边保持联络。如果白棋切断，就看那颗子的气。]
+[ko:가운데를 차지한 뒤 변을 따라 연결을 지키세요. 백이 끊으면 그 돌의 활로를 보세요.]
+[ja:中央を占めてから、辺に沿って連絡を保ちましょう。白が切ってきたら、その石の呼吸点を見ます。]
+TGKE[bb][db]
+AB[fa][fb][ac][ec][fc][ad][bd][cd][dd][ed]
+AW[ab][bb][db][bc][cc][dc]
+TGTA[ab][bb][db][bc][cc][dc]
+
+(;B[cb];W[ca]TGRE[failed])
+(;B[ca];W[ba]
+(;B[cb];W[da]TGRE[failed])
+(;B[da];W[ea];B[eb]TGRE[solved])
+(;B[ea];W[da]TGRE[failed])
+(;B[eb];W[da]TGRE[failed]))
+(;B[ba];W[ca]TGRE[failed])
+(;B[da];W[ca]TGRE[failed])
+(;B[ea];W[ca]TGRE[failed])
+(;B[eb];W[ca]TGRE[failed])
+(;B[aa];W[ca]TGRE[failed]))

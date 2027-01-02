@@ -6,7 +6,7 @@ repos:
       - id: gate
         name: Static checks, architecture, Blood, self-tests
         # It picks the groups itself: the `files` filter of pre-commit does not see deleted files.
-        entry: python3 scripts/agentic/checks.py --staged static architecture blood selftest
+        entry: python3 scripts/agentic/checks.py --staged static architecture blood problems selftest
         language: system
         stages: [pre-commit]
         pass_filenames: false

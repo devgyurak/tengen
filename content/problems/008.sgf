@@ -1,0 +1,22 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-008]TGVE[1]TGLV[introductory]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White has room, but one point touches more empty points than any other.]
+[zh:白棋有空间，但有一点比其他点接触更多的空点。]
+[ko:백에게 공간이 있지만, 빈 점과 가장 많이 맞닿은 점이 하나 있습니다.]
+[ja:白には広さがありますが、空点に最も多く接する点が一つあります。]
+TGKE[ad][cb]
+AB[da][db][dc][dd][ae][be][ce][de]
+AW[ba][cb][cc][ad][bd][cd]
+TGTA[cb][cc][ad][bd][cd]
+
+(;B[bc];W[ab]TGRE[failed])
+(;B[ac];W[ab]TGRE[failed])
+(;B[bb];W[ab]TGRE[failed])
+(;B[ab];W[ac]
+(;B[bc];W[bb]TGRE[failed])
+(;B[bb]TGRE[solved])
+(;B[aa];W[bb]TGRE[failed])
+(;B[ca];W[bb]TGRE[failed]))
+(;B[aa];W[ab]TGRE[failed])
+(;B[ca];W[bb]TGRE[failed]))

@@ -1,0 +1,30 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-015]TGVE[1]TGLV[elementary]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:There are three places for an eye. White can attack only one at a time.]
+[zh:有三处可以做眼，白棋一次只能攻击一处。]
+[ko:눈을 낼 수 있는 곳이 세 군데입니다. 백은 한 번에 한 곳만 공격할 수 있습니다.]
+[ja:眼を作れる場所は三か所あります。白は一度に一か所しか攻められません。]
+TGKE[rq]
+AB[rq][rp][qs][qr][qp]
+AW[sn][ro][rn][qo][ps][pr][pq][pp][po]
+TGTA[rq][rp][qp]
+
+(;B[qq];W[sp]TGRE[failed])
+(;B[rr];W[ss]TGRE[failed])
+(;B[rs];W[sr]TGRE[failed])
+(;B[sr];W[rs]
+(;B[qq];W[sp]TGRE[failed])
+(;B[rr];W[sp]TGRE[failed])
+(;B[ss];W[qq]TGRE[failed])
+(;B[sq];W[so]TGRE[failed])
+(;B[sp];W[qq]
+(;B[rr]TGRE[solved])
+(;B[ss];W[rr]TGRE[failed])
+(;B[sq];W[rr]TGRE[failed])
+(;B[so];W[rr]TGRE[failed]))
+(;B[so];W[qq]TGRE[failed]))
+(;B[ss];W[rr]TGRE[failed])
+(;B[sq];W[so]TGRE[failed])
+(;B[sp];W[sr]TGRE[failed])
+(;B[so];W[sp]TGRE[failed]))

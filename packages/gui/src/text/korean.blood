@@ -20,13 +20,33 @@ priv fn techniques_ko(all: Vec<tengen.app.Technique>, between: str) -> str {
 
 fn korean(t: Text) -> str {
     match t {
+        // The start
+        .Home => "홈"
+        .DueToday { n } => if n == 0 { "오늘 복습" } else { "오늘 복습 $n문제" }
+        .NothingDue => "오늘 복습할 문제가 없습니다. 풀지 못한 문제는 다른 날 여기에 다시 나옵니다."
+        .ProgressTitle => "진도"
+        .Solve => "풀기"
+        .StartLevel => "시작 난이도"
+        .Introduction => "사용 안내 보기"
+        .WelcomeTitle => "언어와 난이도를 고르세요"
+        .WelcomeBody => "둘 다 설정에서 언제든 바꿀 수 있습니다. 모든 난이도는 처음부터 열려 있습니다."
+        .IntroProblems => "사활 문제를 풉니다"
+        .IntroProblemsBody => "판에 바로 두면 상대가 응수합니다. 힌트는 세 단계로 볼 수 있습니다. 틀려도 정답은 직접 볼 때까지 가려지고, 그 문제는 다른 날 다시 나옵니다."
+        .IntroGame => "KataGo와 19줄 바둑을 둡니다"
+        .IntroGameBody => "KataGo는 이 컴퓨터에서 실행되어 인터넷도 API 키도 필요 없습니다. 중국 규칙과 한국 규칙 중에서 고를 수 있습니다. 한 수마다 저장되니 멈췄다가 이어서 둘 수 있습니다."
+        .IntroAsk => "왜 안 되는지 물어봅니다"
+        .IntroAskBody => "판에서 수를 가리키고 물어보세요. KataGo가 계산한 수순을 같은 판에서 직접 따라가 볼 수 있습니다. 글로 된 해설은 설정에서 LLM 서비스를 연결하면 나옵니다. 연결하지 않아도 나머지는 모두 됩니다."
+        .Skip => "건너뛰기"
+        .Back => "이전"
+        .Forward => "다음"
+        .Begin => "시작하기"
         // Navigation
         .Continue => "이어서 하기"
         .Problems => "사활"
+        .Games => "대국"
         .PlayKataGo => "KataGo와 대국"
         .Records => "기보"
         .Settings => "설정"
-        .Menu => "메뉴"
         .Cancel => "취소"
         .Close => "닫기"
         // Problems
@@ -39,7 +59,6 @@ fn korean(t: Text) -> str {
         }
         .Solved { solved, all } => "$all문제 중 $solved문제 해결"
         .DueCount { n } => "복습 $n문제"
-        .LeftCount { n } => "남은 문제 $n"
         .StandingOf(x) => match x {
             .New => "새 문제"
             .Due => "지금 복습"
@@ -52,17 +71,24 @@ fn korean(t: Text) -> str {
             .Live => "${color_ko(turn)} 차례. ${color_ko(turn)}을 살리세요."
             .Kill => "${color_ko(turn)} 차례. ${color_ko(turn.other())}을 잡으세요."
         }
+        .TaskShort { turn, goal } => match goal {
+            .Live => "${color_ko(turn)}선 활"
+            .Kill => "${color_ko(turn)}선 ${color_ko(turn.other())}사"
+        }
         .TargetMark => "문제의 돌에는 네모 표시가 있습니다."
         .Unreviewed => "미검수"
         .UnreviewedNote => "이 문제는 프로그램으로만 확인했습니다. 사람이 문제와 난이도를 아직 검수하지 않아 결과는 통계에 넣지 않습니다."
         .NoProblems => "이 난이도에는 아직 문제가 없습니다."
-        .Hints => "힌트"
         .ShowHint { step } => if step <= 1 { "생각할 점 보기" } else if step == 2 { "중요한 돌 보기" } else { "첫 수 보기" }
         .HintStones => "중요한 돌에는 세모 표시가 있습니다."
         .HintMove { at } => "첫 수는 ${at.name()}입니다. 동그라미로 표시했습니다."
         .SolvedClean => "풀었습니다."
         .SolvedHelped => "도움을 받아 풀었습니다. 다른 날 다시 나옵니다."
         .Failed => "풀지 못했습니다. 다른 날 다시 나옵니다."
+        .VerdictName(x) => if x == .Solved { "해결" } else { "실패" }
+        .YourLine => "내 수순"
+        .SolutionLine => "정답 수순"
+        .ShowSolution => "정답 보기"
         .Mistake { number, played, solution } => match solution {
             .Some(m) => "$number번째 수부터 달랐습니다. 둔 수는 ${move_name_ko(played)}, 정답은 ${move_name_ko(m)}입니다."
             .None => "$number번째 수부터 달랐습니다. 둔 수는 ${move_name_ko(played)}입니다."
@@ -73,6 +99,7 @@ fn korean(t: Text) -> str {
         .NextProblem => "다음 문제"
         // The game
         .NewGame => "새 대국"
+        .RandomColor => "랜덤"
         .YourColor => "내 돌"
         .ColorName(x) => "${color_ko(x)}"
         .RulesLabel => "규칙"
@@ -82,13 +109,17 @@ fn korean(t: Text) -> str {
             .Korean => "집과 따낸 돌을 셉니다. 자기 집에 두면 한 집 손해입니다."
         }
         .KomiLabel => "덤 (백이 받음)"
+        .MoreKomi => "덤 늘리기"
+        .LessKomi => "덤 줄이기"
         .StartGame => "대국 시작"
+        .AlsoBegun => "그 밖에 하던 것"
+        .GameSoFar { moves, rules } => "$moves수, ${rules_ko(rules)}"
         .GameConditions { rules, komi } => "${rules_ko(rules)}, 덤 ${tengen.core.halves_text(komi.halves)}집"
         .YourTurn => "내 차례입니다"
         .ToPlay(x) => "${color_ko(x)} 차례"
         .EngineThinks => "KataGo가 생각하고 있습니다"
         .GameWaits => "연구하는 동안 대국은 멈춰 있습니다."
-        .Prisoners { black, white } => "따낸 돌: 흑 $black개, 백 $white개"
+        .Took { n } => "따낸 돌 $n"
         .Pass => "패스"
         .LastPassed(x) => "${color_ko(x)}이 패스했습니다."
         .Resign => "기권"
@@ -114,60 +145,74 @@ fn korean(t: Text) -> str {
             .Draw => "비김"
             .NoResult => "무승부 (결과 없음)"
         }
+        .OutcomeShort(x) => korean(.OutcomeOf(x))
         .Disputed => "죽은 돌 표시가 KataGo의 판단과 달랐습니다."
         // Below the board
         .PreviousMove => "이전 수"
         .NextMove => "다음 수"
         .MoveOf { n, all } => "$all수 중 $n수"
         .Latest => "마지막 수"
+        .Replay => "여기서부터 재생"
+        .PauseReplay => "일시 정지"
+        .WatchEngine => "KataGo가 이어 두기"
+        .StopWatching => "KataGo 멈추기"
+        .Watching => "KataGo가 흑과 백을 모두 두고 있습니다. 대국은 멈춰 있습니다."
+        .GameKindName(x) => match x {
+            .Going => "진행 중"
+            .Won => "이긴 대국"
+            .Lost => "진 대국"
+            .Even => "무승부·무효"
+            .Elsewhere => "불러온 기보"
+        }
         .PlayItOut => "직접 두어 보기"
         .Compare => "내 수와 비교"
         .SetBookmark => "책갈피"
         .DropBookmark => "책갈피 빼기"
         .Bookmarks => "책갈피"
         .BookmarkAt { n } => "$n수"
-        .ResearchFrom { n, table } => match table {
-            .Problem => "연구 · 문제의 $n수에서 갈라짐"
-            .Game | .Empty => "연구 · 대국의 $n수에서 갈라짐"
-        }
+        .ResearchFrom { n } => "연구 · ${n}수에서 갈라짐"
         .EngineAnswers => "KataGo가 응수"
         .BackToFork => "갈림길로"
         .BackToGame => "대국으로 돌아가기"
         .BackToProblem => "문제로 돌아가기"
-        .Undecided => "KataGo는 다른 곳에 두려고 합니다. 이 부분의 결과는 정해지지 않았습니다."
+        .PassedHere(x) => match x {
+            .NothingLeft => "KataGo가 한 수 쉬었습니다. 여기에 결과를 바꿀 수가 더 없다고 봅니다. 판정은 아닙니다."
+            .Ko => "KataGo가 한 수 쉬었습니다. 바로 되따낼 수 없는 패가 있어서 결과가 패에 달려 있을 수 있습니다."
+        }
         // Questions
-        .AskTitle => "이 장면에 대해 묻기"
         .AskExample => "예: 여기를 막으면 살지 않나요?"
         .AskButton => "묻기"
         .PointAt => "판에서 수 가리키기"
         .PointNow => "판에서 말하는 자리를 누르세요."
         .About { at } => "${at.name()}에 대해"
         .RemovePoint => "자리 지우기"
-        .Calculating => "KataGo가 계산하고 있습니다"
+        .Calculating => "계산하고 있습니다"
         .WhichPoint => "어느 수를 말하나요? 판에서 누르세요."
         .Explaining => "설명을 쓰고 있습니다"
         .StopAnswer => "멈추기"
         .Stopped => "멈췄습니다."
-        .NoEvidence => "KataGo가 답하지 못했습니다. 판은 그대로이니 다시 물을 수 있습니다."
+        .NoEvidence => "답하지 못했습니다. 판은 그대로이니 다시 물을 수 있습니다."
         .CoachFailed(x) => match x {
             .Offline => "연결이 없어 글로 된 설명이 없습니다. 변화도는 그대로 유효합니다."
-            .BadKey => "API 키가 거부되었습니다. 설정에서 확인하세요."
-            .Limit => "API 키의 한도에 도달했습니다. 나중에 다시 시도하세요."
+            .BadKey => "서비스가 API 키를 거부했습니다. 설정에서 확인하세요."
+            .Limit => "서비스의 사용 한도에 도달했습니다. 나중에 다시 시도하세요."
             .Broken => "설명을 읽을 수 없었습니다. 변화도는 그대로 유효합니다."
             .TooSlow => "설명이 너무 오래 걸렸습니다. 변화도는 그대로 유효합니다."
+            .Refused => "서비스가 요청을 받아들이지 않았습니다. 설정에서 키, 주소, 모델을 확인하세요."
         }
-        .NoKeyNote => "변화도는 KataGo와 문제의 정답에서 나옵니다. 글로 된 설명을 보려면 설정에서 API 키를 추가하세요."
-        .ConsentTitle => "이 질문을 Anthropic에 보낼까요?"
-        .ConsentBody => "보내는 것: 질문, 판의 장면, 변화도, API 키. 보내지 않는 것: 이름, 다른 대국, 이전 질문."
+        .NoKeyNote => "글로 된 해설을 보려면 LLM 서비스를 설정하세요."
+        .ConsentTitle { host } => "이 질문을 ${host}에 보낼까요?"
+        .ConsentBody => "보내는 것: 질문, 이 장면, 변화도와 KataGo의 추정치, 그리고 API 키(있을 때). 보내지 않는 것: 이름, 다른 대국, 지난 질문."
         .Allow => "보내기, 앞으로도"
         .NotNow => "보내지 않기"
         .LeftOut { n } => "분석에 근거가 없어 뺀 문장: $n"
-        .VariationTitle { name, origin } => "$name · ${origin_name_ko(origin)}"
+        .OriginName(x) => "${origin_name_ko(x)}"
         .MoveName(x) => "${move_name_ko(x)}"
-        .LeadAfter { lead, visits } => "KataGo 추정: $lead (탐색 $visits회)"
         .Cost { points } => "KataGo의 수보다 약 $points집 손해입니다."
         .NoCost => "KataGo는 둘의 가치가 비슷하다고 봅니다."
-        .SeenTechniques { names } => "변화도에 나오는 수단: ${techniques_ko(names, ", ")}"
+        .LeadOf { tenths } => if tenths == 0 { "호각" } else { "${color_ko(if tenths > 0 { .Black } else { .White })} ${tengen.app.tenths_text(tenths)}집 우세" }
+        .WinOf { black } => "${color_ko(if black >= 500 { .Black } else { .White })} 승률 ${tengen.app.percent_text(if black >= 500 { black } else { 1000 - black })}"
+        .SeenTechniques { names } => techniques_ko(names, ", ")
         .PositionGone => "이 장면은 이제 판에 없습니다."
         .CompareTitle => "내 수와 KataGo의 수"
         // Game records
@@ -186,13 +231,13 @@ fn korean(t: Text) -> str {
         .OpenRecord => "기보 열기"
         // Settings
         .LanguageLabel => "언어"
-        .KeyTitle => "Anthropic API 키"
-        .KeyNote => "글로 된 설명에만 필요합니다. 대국, 문제, 변화도는 키 없이 됩니다. 키는 macOS 키체인에 보관합니다."
+        .KeyTitle => "LLM 서비스"
+        .KeyNote => "KataGo가 찾은 것을 글로 풀어 줍니다. OpenAI 호환 API라면 어떤 서비스든 쓸 수 있고, 이 컴퓨터에서 돌리는 서버도 됩니다. 대국, 사활, 변화도는 이것 없이도 됩니다. 키는 서비스마다 따로 macOS 키체인에 보관합니다."
         .KeyThere => "키가 저장되어 있습니다."
         .KeyTyped { n } => "$n자를 입력했습니다. 내용은 보이지 않습니다."
-        .SaveKey => "키 저장"
+        .SaveKey => "저장"
         .RemoveKey => "키 삭제"
-        .MaySend => "매번 묻지 않고 Anthropic에 질문 보내기"
+        .MaySend { host } => "매번 묻지 않고 ${host}에 질문 보내기"
         .EngineState(x) => match x {
             .Starting => "KataGo를 시작하고 있습니다. 1분쯤 걸릴 수 있습니다."
             .Ready => "KataGo가 준비되었습니다. 이 컴퓨터에서 실행됩니다."
@@ -201,6 +246,38 @@ fn korean(t: Text) -> str {
         }
         .AskEngineAgain => "KataGo 다시 시도"
         .Credits => "Tengen에는 David J. Wu와 기여자들이 만든 KataGo와 그 신경망이 들어 있습니다. 라이선스는 앱 안에 있습니다."
+        // Agents and the LLM service
+        .Explainer => "해설"
+        .AddressLabel => "주소"
+        .ModelLabel => "모델"
+        .KeyLabel => "API 키"
+        .ModelNote => "서비스에서 쓰는 모델 이름입니다. 반드시 입력해야 합니다."
+        .NearNote => "이 컴퓨터나 내 네트워크의 서버는 대개 키가 필요 없습니다."
+        .BadAddress => "이 주소는 쓸 수 없습니다. https://로 시작해야 합니다. http://는 이 컴퓨터와 내 네트워크에서만 쓸 수 있습니다."
+        .AppearanceLabel => "화면 색"
+        .LeadLabel => "집 차이"
+        .WinLabel => "승률"
+        .SightLabel => "탐색 없이 고를 확률"
+        .EstimateNote => "각 변화도의 첫 수를 둔 뒤의 KataGo 추정치"
+        .FirstMove => "첫 수"
+        .LastMove => "마지막 수"
+        .Searched { lines, visits } => "변화도 계산: ${lines}개 · 탐색 ${visits}회"
+        .FromSolution { lines } => "문제의 정답에서 찾음: ${lines}개"
+        .WroteIt => "해설을 씀. 수와 수치는 변화도에서 가져옴"
+        .AppearanceName(x) => match x {
+            .System => "시스템 설정대로"
+            .Light => "밝게"
+            .Dark => "어둡게"
+        }
+        .AgentState(x) => match x {
+            .Off => "설정 안 됨"
+            .Starting => "시작 중"
+            .Idle => "대기"
+            .Working => "작업 중"
+            .NeedsYou => "내 차례"
+            .Done => "완료"
+            .Stopped => "멈춤"
+        }
         // Notices
         .Refused(x) => match x {
             .Occupied => "이미 돌이 있는 자리입니다."
@@ -227,6 +304,17 @@ fn korean(t: Text) -> str {
         }
         .FileSaved => "파일을 저장했습니다."
         .NoOtherProblem => "이 난이도에는 다른 문제가 없습니다. 다른 난이도를 골라 보세요."
+        // The window
+        .Search => "검색"
+        .SearchExample => "문제, 대국, 명령 검색"
+        .NothingFound => "찾은 것이 없습니다"
+        .Sidebar => "사이드바"
+        .CloseTab => "탭 닫기"
+        .Board => "바둑판"
+        .MovesTitle => "수순"
+        .ChatTitle => "채팅"
+        .ChatHelp => "바둑판의 장면에 대해 물어보세요. KataGo가 계산하고, 답에 변화도를 함께 보여 줍니다."
+        .UnreviewedListNote => "이 문제들은 프로그램으로만 확인했습니다. 사람이 문제와 난이도를 아직 검수하지 않아 결과는 통계에 넣지 않습니다."
         // For screen readers
         .BoardLabel { latest } => "바둑판 19줄. 마지막 수: $latest"
         .NoMove => "없음"

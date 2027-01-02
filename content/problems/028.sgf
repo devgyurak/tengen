@@ -1,0 +1,41 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-028]TGVE[1]TGLV[advanced]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:The white stone in the corner is cut off. Let White come in, and read which captures leave you a real eye.]
+[zh:角上的白子已被切断。让白棋进来，并算清哪些提子能留下真眼。]
+[ko:귀의 백 한 점은 끊겨 있습니다. 백이 들어오게 두고, 어디를 따내야 진짜 눈이 남는지 읽어 보세요.]
+[ja:隅の白石は切り離されています。白に入らせて、どこを取れば本当の眼が残るかを読みましょう。]
+TGKE[ob][oa]
+AB[oa][ob][rc][qc][oc]
+AW[sa][na][nb][nc][sd][rd][qd][pd][od][nd]
+TGTA[oa][ob][oc]
+
+(;B[pc];W[sc]TGRE[failed])
+(;B[pb];W[rb]TGRE[failed])
+(;B[qb];W[pc]TGRE[failed])
+(;B[pa];W[pc]TGRE[failed])
+(;B[qa];W[pc]TGRE[failed])
+(;B[ra];W[pc]TGRE[failed])
+(;B[rb];W[pc]
+(;B[pb];W[qa]
+(;B[qb];W[sc]TGRE[failed])
+(;B[pa];W[qb]TGRE[failed])
+(;B[ra];W[qb]
+(;B[pa];W[qb]
+(;B[qa];W[sb]
+(;B[qb];W[sc]TGRE[failed])
+(;B[sc]TGRE[solved]))
+(;B[sb];W[qa]TGRE[failed])
+(;B[sc];W[qa]TGRE[failed]))
+(;B[sb];W[pa]TGRE[failed])
+(;B[sc];W[pa]TGRE[failed]))
+(;B[sb];W[ra]TGRE[failed])
+(;B[sc];W[qb]TGRE[failed]))
+(;B[qb];W[pb]TGRE[failed])
+(;B[pa];W[qa]TGRE[failed])
+(;B[qa];W[pb]TGRE[failed])
+(;B[ra];W[pb]TGRE[failed])
+(;B[sb];W[pb]TGRE[failed])
+(;B[sc];W[pb]TGRE[failed]))
+(;B[sb];W[pc]TGRE[failed])
+(;B[sc];W[pc]TGRE[failed]))

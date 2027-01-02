@@ -1,0 +1,10 @@
+/// The LLM that explains what was calculated: any service with the protocol of Chat Completions, through the `curl` of the system.
+Package {
+    name: "tengen.coach"
+    caps: [.Process]
+    deps: [
+        Dep { name: "tengen.app" },
+        Dep { name: "tengen.core" },
+    ]
+    test_caps: [.Clock, .Env, .Fs, .Process]
+}

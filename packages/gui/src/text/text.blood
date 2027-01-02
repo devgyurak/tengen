@@ -3,13 +3,34 @@
 namespace tengen.gui
 
 pub enum Text {
+    // The start
+    Home
+    DueToday { n: u64 }
+    NothingDue
+    ProgressTitle
+    Solve
+    StartLevel
+    Introduction
+    WelcomeTitle
+    WelcomeBody
+    IntroProblems
+    IntroProblemsBody
+    IntroGame
+    IntroGameBody
+    IntroAsk
+    IntroAskBody
+    Skip
+    Back
+    Forward
+    Begin
+
     // Navigation
     Continue
     Problems
+    Games
     PlayKataGo
     Records
     Settings
-    Menu
     Cancel
     Close
 
@@ -18,22 +39,27 @@ pub enum Text {
     LevelGuide(tengen.core.Level)
     Solved { solved: u64, all: u64 }
     DueCount { n: u64 }
-    LeftCount { n: u64 }
     StandingOf(tengen.app.Standing)
     Retention { again: u64, solved: u64, never: u64 }
     ProblemNumber { n: u64 }
     Task { turn: tengen.core.Color, goal: tengen.core.Goal }
+    /// The same as the name of a diagram in a book.
+    TaskShort { turn: tengen.core.Color, goal: tengen.core.Goal }
     TargetMark
     Unreviewed
     UnreviewedNote
     NoProblems
-    Hints
     ShowHint { step: u64 }
     HintStones
     HintMove { at: tengen.core.Point }
     SolvedClean
     SolvedHelped
     Failed
+    /// The result of a problem in a word or two.
+    VerdictName(tengen.core.Verdict)
+    YourLine
+    SolutionLine
+    ShowSolution
     Mistake { number: u64, played: tengen.core.Move, solution: Option<tengen.core.Move> }
     WhyWrong
     WhySolved
@@ -43,18 +69,26 @@ pub enum Text {
     // The game
     NewGame
     YourColor
+    RandomColor
     ColorName(tengen.core.Color)
     RulesLabel
     RulesName(tengen.core.Rules)
     RulesNote(tengen.core.Rules)
     KomiLabel
+    MoreKomi
+    LessKomi
     StartGame
+    /// Above what else can be gone on with.
+    AlsoBegun
+    /// A game that is not finished.
+    GameSoFar { moves: u64, rules: tengen.core.Rules }
     GameConditions { rules: tengen.core.Rules, komi: tengen.core.Komi }
     YourTurn
     ToPlay(tengen.core.Color)
     EngineThinks
     GameWaits
-    Prisoners { black: u64, white: u64 }
+    /// The stones that a player has captured.
+    Took { n: u64 }
     Pass
     LastPassed(tengen.core.Color)
     Resign
@@ -75,6 +109,8 @@ pub enum Text {
     KomiCount { komi: tengen.core.Komi }
     HandicapCount { n: u64 }
     OutcomeOf(tengen.core.Outcome)
+    /// For a narrow row.
+    OutcomeShort(tengen.core.Outcome)
     Disputed
 
     // Below the board
@@ -83,20 +119,26 @@ pub enum Text {
     MoveOf { n: u64, all: u64 }
     Latest
     PlayItOut
+    Replay
+    PauseReplay
+    WatchEngine
+    StopWatching
+    Watching
+    GameKindName(tengen.app.GameKind)
     Compare
     SetBookmark
     DropBookmark
     Bookmarks
     BookmarkAt { n: u64 }
-    ResearchFrom { n: u64, table: tengen.app.Table }
+    ResearchFrom { n: u64 }
     EngineAnswers
     BackToFork
     BackToGame
     BackToProblem
-    Undecided
+    /// KataGo has passed in a problem.
+    PassedHere(tengen.app.Passed)
 
     // Questions
-    AskTitle
     AskExample
     AskButton
     PointAt
@@ -111,15 +153,18 @@ pub enum Text {
     NoEvidence
     CoachFailed(tengen.app.CoachTrouble)
     NoKeyNote
-    ConsentTitle
+    ConsentTitle { host: str }
     ConsentBody
     Allow
     NotNow
     LeftOut { n: u64 }
-    VariationTitle { name: str, origin: tengen.app.Origin }
+    OriginName(tengen.app.Origin)
     MoveName(tengen.core.Move)
-    LeadAfter { lead: str, visits: u64 }
     Cost { points: str }
+    /// Estimates inside a sentence: who is ahead by how many tenths of a point, above zero for Black, and the chance that
+    /// Black wins in tenths of a percent.
+    LeadOf { tenths: i64 }
+    WinOf { black: i64 }
     NoCost
     SeenTechniques { names: Vec<tengen.app.Technique> }
     PositionGone
@@ -148,10 +193,31 @@ pub enum Text {
     KeyTyped { n: u64 }
     SaveKey
     RemoveKey
-    MaySend
+    MaySend { host: str }
     EngineState(tengen.app.Engine)
     AskEngineAgain
     Credits
+
+    // Agents and the LLM service
+    Explainer
+    AddressLabel
+    ModelLabel
+    KeyLabel
+    ModelNote
+    NearNote
+    BadAddress
+    AppearanceLabel
+    LeadLabel
+    WinLabel
+    SightLabel
+    EstimateNote
+    FirstMove
+    LastMove
+    AppearanceName(tengen.app.Appearance)
+    AgentState(Doing)
+    Searched { lines: u64, visits: u64 }
+    FromSolution { lines: u64 }
+    WroteIt
 
     // Notices
     Refused(tengen.core.Illegal)
@@ -162,6 +228,18 @@ pub enum Text {
     StoreFailed(tengen.app.StoreTrouble)
     FileSaved
     NoOtherProblem
+
+    // The window
+    Search
+    SearchExample
+    NothingFound
+    Sidebar
+    CloseTab
+    Board
+    MovesTitle
+    ChatTitle
+    ChatHelp
+    UnreviewedListNote
 
     // For screen readers
     BoardLabel { latest: str }

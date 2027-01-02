@@ -1,0 +1,29 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-023]TGVE[1]TGLV[intermediate]TGGO[kill]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:White can make an eye in several places. Play in the middle between them, then take the rest from the edge.]
+[zh:白棋有几处可以做眼。先走在它们中间，再从边上破掉其余的。]
+[ko:백은 여러 곳에서 눈을 낼 수 있습니다. 그 사이 한가운데에 두고, 나머지는 변에서 없애세요.]
+[ja:白は何か所かで眼を作れます。その間の中央に打ち、残りは辺から奪いましょう。]
+TGKE[rq][qq]
+AB[so][ro][qp][qo][pp][os][or][oq][op]
+AW[rq][rp][qs][qq][pr][pq]
+TGTA[rq][rp][qq][pr][pq]
+
+(;B[ps];W[rr]TGRE[failed])
+(;B[qr];W[rr]TGRE[failed])
+(;B[rr];W[sr]
+(;B[ps];W[rs]TGRE[failed])
+(;B[qr];W[rs]TGRE[failed])
+(;B[rs];W[sp]
+(;B[ps];W[qr];B[sq]TGRE[solved])
+(;B[qr];W[ss]TGRE[failed])
+(;B[ss];W[qr]TGRE[failed]))
+(;B[ss];W[rs]TGRE[failed])
+(;B[sq];W[sp]TGRE[failed])
+(;B[sp];W[rs]TGRE[failed]))
+(;B[rs];W[rr]TGRE[failed])
+(;B[sr];W[rr]TGRE[failed])
+(;B[ss];W[rr]TGRE[failed])
+(;B[sq];W[rr]TGRE[failed])
+(;B[sp];W[rr]TGRE[failed]))

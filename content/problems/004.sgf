@@ -1,0 +1,16 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]
+TGID[tengen-004]TGVE[1]TGLV[introductory]TGGO[live]TGAC[unconditional]
+TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]
+TGHE[en:Three empty points lie in a row on the edge. Divide them into two eyes.]
+[zh:边上有三个空点连成一线，把它们分成两只眼。]
+[ko:변에 빈 점 세 개가 나란히 있습니다. 두 눈으로 나누어 보세요.]
+[ja:辺に三つの空点が一列に並んでいます。二つの眼に分けましょう。]
+TGKE[rb][ra][rc]
+AB[ra][rb][rc][sd][rd]
+AW[pa][qb][pb][qc][qd][se][re][qe]
+TGTA[ra][rb][rc][sd][rd]
+
+(;B[sc];W[sb]TGRE[failed])
+(;B[sb]TGRE[solved])
+(;B[sa];W[sc]TGRE[failed])
+(;B[qa];W[sb]TGRE[failed]))

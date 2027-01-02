@@ -1,0 +1,111 @@
+namespace tengen
+
+priv fn an_app() -> App { App { state: tengen.app.State.new(), ui: tengen.gui.Ui.new(0) } }
+
+priv fn nothing_stored() -> tengen.app.Stored {
+    tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .Some(.Korean) }
+}
+
+test "given an app without KataGo, when it starts, then the first round says so and the app goes on" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, sql.sqlite.Memory, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        tengen.store.prepare()?
+        let engine = tengen.engine.Engine.new(folder.path())
+        defer engine.close()
+        let coach = tengen.coach.Coach.new()
+        defer coach.close()
+        let app = an_app()
+
+        // When
+        app.hear(.Started(nothing_stored()))
+        let changed = app.round(mut engine, mut coach, 0)
+
+        // Then
+        assert changed && app.requests.is_empty() && app.state.engine == .Stopped(.Missing)
+        assert app.state.settings.language == .Korean
+    }
+}
+
+test "given a key and settings that the user enters, when a round is over, then both are stored" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, sql.sqlite.Memory, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        tengen.store.prepare()?
+        let engine = tengen.engine.Engine.new("/nowhere")
+        defer engine.close()
+        let coach = tengen.coach.Coach.new()
+        defer coach.close()
+        let app = an_app()
+        app.hear(.Started(nothing_stored()))
+        app.act(.Begin { level: .Introductory })
+
+        // When
+        app.act(.SetService { address: "https://llm.example.org/v1", model: "a-model", key: "sk-test" })
+        app.act(.SetLanguage(.Japanese))
+        let _ = app.round(mut engine, mut coach, 0)
+
+        // Then
+        assert tengen.store.key("https://llm.example.org") == .Some("sk-test") && app.state.can_explain()
+        let settings = tengen.store.load()?.settings.get()?
+        assert settings.language == .Japanese && settings.service.model == "a-model"
+    }
+}
+
+/// Rounds until KataGo has made `moves` moves on the board possible, for at most two minutes of real time.
+priv fn rounds_until(mut a: App, mut engine: tengen.engine.Engine, mut coach: tengen.coach.Coach, moves: u64) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, ui.desktop.CredentialHost, ui.desktop.Host } {
+    for _ in 0..2400u64 {
+        let _ = a.round(mut engine, mut coach, 0)
+        if a.state.length() >= moves { return }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+}
+
+@tag("live_katago")
+test "given the whole program with the real KataGo, when the user plays a move, then KataGo answers and the game is saved" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, sql.sqlite.Memory, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        tengen.store.prepare()?
+        let engine = tengen.engine.Engine.new("build/katago")
+        defer engine.close()
+        let coach = tengen.coach.Coach.new()
+        defer coach.close()
+        let app = an_app()
+        app.hear(tick(0))
+        app.hear(.Started(nothing_stored()))
+
+        // When
+        app.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+        app.act(.Click(tengen.core.Point.from_name("Q16").get()?))
+        rounds_until(mut app, mut engine, mut coach, 2)
+
+        // Then
+        let games = tengen.store.load()?.games
+        assert app.state.length() == 2 && games.len() == 1 && games[0].moves == 2
+    }
+}
+
+test "given a replay, when its next move is due, then the round says that the window has to be drawn" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, sql.sqlite.Memory, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        tengen.store.prepare()?
+        let engine = tengen.engine.Engine.new("/nowhere")
+        defer engine.close()
+        let coach = tengen.coach.Coach.new()
+        defer coach.close()
+        let app = an_app()
+        app.hear(.Started(nothing_stored()))
+        app.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Rules.Chinese.usual_komi() })
+        app.act(.Click(tengen.core.Point.from_name("Q16").get()?))
+        app.act(.Show { ply: 0 })
+        let _ = app.round(mut engine, mut coach, 0)
+        let idle = app.round(mut engine, mut coach, 0)
+
+        // When
+        app.state.replaying = .Some(0)
+        let changed = app.round(mut engine, mut coach, 0)
+
+        // Then
+        assert !idle && changed && app.state.view() == 1
+    }
+}

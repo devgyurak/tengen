@@ -8,7 +8,7 @@ priv fn level_en(l: tengen.core.Level) -> str {
 priv fn rules_en(r: tengen.core.Rules) -> str { match r { .Chinese => "Chinese rules", .Korean => "Korean rules" } }
 priv fn move_name_en(m: tengen.core.Move) -> str { match m { .Play(p) => p.name(), .Pass => "a pass" } }
 priv fn origin_name_en(o: tengen.app.Origin) -> str {
-    match o { .Asked => "your move", .Best => "KataGo’s move", .Reviewed(.Solved) => "solution", .Reviewed(.Failed) => "refutation" }
+    match o { .Asked => "Your move", .Best => "KataGo’s move", .Reviewed(.Solved) => "Solution", .Reviewed(.Failed) => "Refutation" }
 }
 priv fn techniques_en(all: Vec<tengen.app.Technique>, between: str) -> str {
     let out = ""
@@ -21,13 +21,33 @@ priv fn techniques_en(all: Vec<tengen.app.Technique>, between: str) -> str {
 
 fn english(t: Text) -> str {
     match t {
+        // The start
+        .Home => "Home"
+        .DueToday { n } => if n == 0 { "To review today" } else { "To review today: $n" }
+        .NothingDue => "Nothing is due. A problem that you did not solve comes back here on another day."
+        .ProgressTitle => "Progress"
+        .Solve => "Solve"
+        .StartLevel => "Level to begin with"
+        .Introduction => "Show the introduction"
+        .WelcomeTitle => "Choose a language and a level"
+        .WelcomeBody => "You can change both in the settings at any time. Every level is open from the start."
+        .IntroProblems => "Solve problems of life and death"
+        .IntroProblemsBody => "Play your answer on the board, and the opponent answers. Hints come in three steps. When an attempt fails, the solution stays hidden until you ask to see it, and the problem comes back on another day."
+        .IntroGame => "Play KataGo on the full board"
+        .IntroGameBody => "KataGo runs on this computer, without network or API key. Choose Chinese or Korean rules. Every move is saved, so you can stop and go on later."
+        .IntroAsk => "Ask why a move does not work"
+        .IntroAskBody => "Point at a move and ask. KataGo calculates what happens, and you can play the moves through on the same board. For an explanation in words, connect an LLM service in the settings. Everything else works without one."
+        .Skip => "Skip"
+        .Back => "Back"
+        .Forward => "Next"
+        .Begin => "Begin"
         // Navigation
         .Continue => "Continue"
         .Problems => "Life and death"
+        .Games => "Games"
         .PlayKataGo => "Play KataGo"
         .Records => "Game records"
         .Settings => "Settings"
-        .Menu => "Menu"
         .Cancel => "Cancel"
         .Close => "Close"
         // Problems
@@ -40,7 +60,6 @@ fn english(t: Text) -> str {
         }
         .Solved { solved, all } => "$solved of $all solved"
         .DueCount { n } => "$n to review"
-        .LeftCount { n } => "$n left"
         .StandingOf(x) => match x {
             .New => "New"
             .Due => "Review now"
@@ -53,17 +72,24 @@ fn english(t: Text) -> str {
             .Live => "${color_en(turn)} to play. Save the ${small_en(turn)} stones."
             .Kill => "${color_en(turn)} to play. Kill the ${small_en(turn.other())} stones."
         }
+        .TaskShort { turn, goal } => match goal {
+            .Live => "${color_en(turn)} to live"
+            .Kill => "${color_en(turn)} to kill"
+        }
         .TargetMark => "The stones in question have a square."
         .Unreviewed => "Not reviewed"
         .UnreviewedNote => "Only a program has checked this problem. No person has reviewed it or its level yet, so its results count in no statistics."
         .NoProblems => "There are no problems at this level yet."
-        .Hints => "Hints"
         .ShowHint { step } => if step <= 1 { "Show the idea" } else if step == 2 { "Show the stones that matter" } else { "Show the first move" }
         .HintStones => "The stones that matter have a triangle."
         .HintMove { at } => "The first move is ${at.name()}. It has a ring."
         .SolvedClean => "Solved."
         .SolvedHelped => "Solved with help. The problem comes back on another day."
         .Failed => "Not solved. The problem comes back on another day."
+        .VerdictName(x) => if x == .Solved { "Solved" } else { "Not solved" }
+        .YourLine => "Your moves"
+        .SolutionLine => "Solution"
+        .ShowSolution => "Show the solution"
         .Mistake { number, played, solution } => match solution {
             .Some(m) => "Move $number was the first to differ. You played ${move_name_en(played)}; the solution plays ${move_name_en(m)}."
             .None => "Move $number was the first to differ. You played ${move_name_en(played)}."
@@ -74,6 +100,7 @@ fn english(t: Text) -> str {
         .NextProblem => "Next problem"
         // The game
         .NewGame => "New game"
+        .RandomColor => "Random"
         .YourColor => "Your colour"
         .ColorName(x) => "${color_en(x)}"
         .RulesLabel => "Rules"
@@ -83,13 +110,17 @@ fn english(t: Text) -> str {
             .Korean => "Surrounded points and prisoners count. A move in your own territory costs a point."
         }
         .KomiLabel => "Komi for White"
+        .MoreKomi => "More komi"
+        .LessKomi => "Less komi"
         .StartGame => "Start the game"
+        .AlsoBegun => "Also in progress"
+        .GameSoFar { moves, rules } => if moves == 1 { "1 move, ${rules_en(rules)}" } else { "$moves moves, ${rules_en(rules)}" }
         .GameConditions { rules, komi } => "${rules_en(rules)}, komi ${tengen.core.halves_text(komi.halves)}"
         .YourTurn => "Your turn"
         .ToPlay(x) => "${color_en(x)} to play"
         .EngineThinks => "KataGo is thinking"
         .GameWaits => "The game waits while you study."
-        .Prisoners { black, white } => "Prisoners: Black took $black, White took $white"
+        .Took { n } => "$n captured"
         .Pass => "Pass"
         .LastPassed(x) => "${color_en(x)} passed."
         .Resign => "Resign"
@@ -115,60 +146,79 @@ fn english(t: Text) -> str {
             .Draw => "Draw"
             .NoResult => "No result"
         }
+        .OutcomeShort(x) => match x {
+            .Points { winner, halves } => "${color_en(winner)[0..1]}+${tengen.core.halves_text(halves.to_i64())}"
+            .Resigned { winner } => "${color_en(winner)[0..1]}+R"
+            .Draw => "Draw"
+            .NoResult => "No result"
+        }
         .Disputed => "The marks differed from what KataGo thinks."
         // Below the board
         .PreviousMove => "Previous"
         .NextMove => "Next"
         .MoveOf { n, all } => "Move $n of $all"
         .Latest => "Latest move"
+        .Replay => "Replay from here"
+        .PauseReplay => "Pause"
+        .WatchEngine => "KataGo plays on"
+        .StopWatching => "Stop KataGo"
+        .Watching => "KataGo is playing both colours. The game waits."
+        .GameKindName(x) => match x {
+            .Going => "In progress"
+            .Won => "Won"
+            .Lost => "Lost"
+            .Even => "Draw or no result"
+            .Elsewhere => "Opened files"
+        }
         .PlayItOut => "Play it out"
         .Compare => "Compare with my move"
         .SetBookmark => "Bookmark"
         .DropBookmark => "Remove bookmark"
         .Bookmarks => "Bookmarks"
         .BookmarkAt { n } => "Move $n"
-        .ResearchFrom { n, table } => match table {
-            .Problem => "Research · branched from move $n of the problem"
-            .Game | .Empty => "Research · branched from move $n of the game"
-        }
+        .ResearchFrom { n } => "Research · from move ${n}"
         .EngineAnswers => "KataGo answers"
         .BackToFork => "Back to the fork"
         .BackToGame => "Back to the game"
         .BackToProblem => "Back to the problem"
-        .Undecided => "KataGo would play elsewhere. The local result is undecided."
+        .PassedHere(x) => match x {
+            .NothingLeft => "KataGo passes. It sees no move left here that would change anything. This is not a verdict."
+            .Ko => "KataGo passes. There is a ko here in which it may not take back at once, so the result may depend on it."
+        }
         // Questions
-        .AskTitle => "Ask about this position"
         .AskExample => "For example: Doesn’t blocking here live?"
         .AskButton => "Ask"
         .PointAt => "Point at a move"
         .PointNow => "Click the point you mean on the board."
         .About { at } => "About ${at.name()}"
         .RemovePoint => "Remove the point"
-        .Calculating => "KataGo is calculating"
+        .Calculating => "Calculating"
         .WhichPoint => "Which move do you mean? Click it on the board."
         .Explaining => "Writing the explanation"
         .StopAnswer => "Stop"
         .Stopped => "Stopped."
-        .NoEvidence => "KataGo gave no answer. The board has not changed; you can ask again."
+        .NoEvidence => "No answer. The board has not changed; you can ask again."
         .CoachFailed(x) => match x {
             .Offline => "No connection, so there is no explanation in words. The variations still hold."
-            .BadKey => "The API key was refused. Check it in the settings."
-            .Limit => "The limit of the API key is reached. Try again later."
+            .BadKey => "The service refused the API key. Check it in the settings."
+            .Limit => "The service says that a limit is reached. Try again later."
             .Broken => "The explanation could not be read. The variations still hold."
             .TooSlow => "The explanation took too long. The variations still hold."
+            .Refused => "The service did not accept the request. Check the key, the address and the model in the settings."
         }
-        .NoKeyNote => "The variations come from KataGo and the solution of the problem. For an explanation in words, add an API key in the settings."
-        .ConsentTitle => "Send this question to Anthropic?"
-        .ConsentBody => "Sent: your question, the position on the board and the variations, with your API key. Not sent: names, other games, earlier questions."
+        .NoKeyNote => "For an explanation in words, set up an LLM service."
+        .ConsentTitle { host } => "Send this question to ${host}?"
+        .ConsentBody => "Sent: your question, the position, the variations and KataGo’s estimates, with your API key if there is one. Not sent: names, other games, earlier questions."
         .Allow => "Send, also in future"
         .NotNow => "Do not send"
         .LeftOut { n } => "Left out because the analysis does not show it: $n"
-        .VariationTitle { name, origin } => "$name · ${origin_name_en(origin)}"
+        .OriginName(x) => "${origin_name_en(x)}"
         .MoveName(x) => "${move_name_en(x)}"
-        .LeadAfter { lead, visits } => "KataGo’s estimate: $lead ($visits playouts)"
         .Cost { points } => "Your move costs about $points points against KataGo’s."
         .NoCost => "KataGo rates your move about as good as its own."
-        .SeenTechniques { names } => "Seen in the variations: ${techniques_en(names, ", ")}"
+        .LeadOf { tenths } => if tenths == 0 { "an even game" } else { "${tengen.app.tenths_text(tenths)} points for ${color_en(if tenths > 0 { .Black } else { .White })}" }
+        .WinOf { black } => "${tengen.app.percent_text(if black >= 500 { black } else { 1000 - black })} for ${color_en(if black >= 500 { .Black } else { .White })}"
+        .SeenTechniques { names } => techniques_en(names, ", ")
         .PositionGone => "This position is no longer on the board."
         .CompareTitle => "Your move and KataGo’s"
         // Game records
@@ -187,13 +237,13 @@ fn english(t: Text) -> str {
         .OpenRecord => "Open the record"
         // Settings
         .LanguageLabel => "Language"
-        .KeyTitle => "Anthropic API key"
-        .KeyNote => "Only explanations in words need it. Games, problems and variations work without it. The key is kept in the macOS keychain."
+        .KeyTitle => "LLM service"
+        .KeyNote => "It puts what KataGo has found into words. Every service with an OpenAI-compatible API works, also one on this computer. Games, problems and variations work without it. Each service has its own key, kept in the macOS keychain."
         .KeyThere => "A key is saved."
         .KeyTyped { n } => "$n characters entered. They are not shown."
-        .SaveKey => "Save the key"
+        .SaveKey => "Save"
         .RemoveKey => "Remove the key"
-        .MaySend => "Send questions to Anthropic without asking each time"
+        .MaySend { host } => "Send questions to ${host} without asking each time"
         .EngineState(x) => match x {
             .Starting => "KataGo is starting. This can take up to a minute."
             .Ready => "KataGo is ready. It runs on this computer."
@@ -202,6 +252,38 @@ fn english(t: Text) -> str {
         }
         .AskEngineAgain => "Try KataGo again"
         .Credits => "Tengen contains KataGo by David J. Wu and contributors, and one of its networks. Their licences are inside the app."
+        // Agents and the LLM service
+        .Explainer => "Explanations"
+        .AddressLabel => "Address"
+        .ModelLabel => "Model"
+        .KeyLabel => "API key"
+        .ModelNote => "The name that the service uses for its model. It has to be filled in."
+        .NearNote => "A server on this computer or in your network usually needs no key."
+        .BadAddress => "This address cannot be used. It has to begin with https://. http:// is only for this computer and your own network."
+        .AppearanceLabel => "Appearance"
+        .LeadLabel => "Lead"
+        .WinLabel => "Chance to win"
+        .SightLabel => "Chosen without reading"
+        .EstimateNote => "KataGo’s estimates after the first move of each variation"
+        .FirstMove => "First move"
+        .LastMove => "Last move"
+        .Searched { lines, visits } => "Calculated variations: ${lines} · ${visits} playouts"
+        .FromSolution { lines } => "From the solution: ${lines}"
+        .WroteIt => "Explained. Moves and numbers are from the variations"
+        .AppearanceName(x) => match x {
+            .System => "Like the system"
+            .Light => "Light"
+            .Dark => "Dark"
+        }
+        .AgentState(x) => match x {
+            .Off => "not set up"
+            .Starting => "starting"
+            .Idle => "ready"
+            .Working => "working"
+            .NeedsYou => "needs you"
+            .Done => "done"
+            .Stopped => "stopped"
+        }
         // Notices
         .Refused(x) => match x {
             .Occupied => "There is a stone on that point."
@@ -228,6 +310,17 @@ fn english(t: Text) -> str {
         }
         .FileSaved => "The file is saved."
         .NoOtherProblem => "This level has no other problem. You can pick another level."
+        // The window
+        .Search => "Search"
+        .SearchExample => "Search problems, games and commands"
+        .NothingFound => "Nothing found"
+        .Sidebar => "Sidebar"
+        .CloseTab => "Close tab"
+        .Board => "Board"
+        .MovesTitle => "Moves"
+        .ChatTitle => "Chat"
+        .ChatHelp => "Ask about the position on the board. KataGo calculates, and the answer shows its variations."
+        .UnreviewedListNote => "Only a program has checked these problems. No person has reviewed them or their level yet, so their results count in no statistics."
         // For screen readers
         .BoardLabel { latest } => "Go board, 19 by 19. Last move: $latest"
         .NoMove => "none"

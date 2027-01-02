@@ -1,0 +1,168 @@
+namespace tengen.coach
+
+/// A question about a position with one black stone, and a variation of two moves.
+fn question(id: u64, text: str) -> tengen.app.Question {
+    let position = tengen.core.Position.empty(.Korean, tengen.core.Rules.Korean.usual_komi())
+    let moves: Vec<tengen.core.Move> = []
+    for name in ["Q16", "D4"] { if tengen.core.Point.from_name(name) is .Some(p) { moves.push(.Play(p)) } }
+    let variation = tengen.app.Variation { origin: .Asked, turns: tengen.app.legal_part(position, moves), lead: .Some(-15), win: .Some(380), first_sight: .Some(120), visits: 100, techniques: [.Ko] }
+    tengen.app.Question { id, service: tengen.app.Service { address: "https://llm.example/v1", model: "a-model" }, language: .Korean, text: "$text", position, variations: [variation], goal: .None, level: .None }
+}
+
+priv fn read(lines: [str]) -> Answer {
+    let a = Answer {}
+    for l in lines { a.read_line(std.bytes.of_str(l)) }
+    a
+}
+
+/// A line of the stream with a piece of text and the reason why the model stopped, as JSON.
+priv fn piece(text: str, finish: str) -> str {
+    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":${std.json.encode(text)}},\"finish_reason\":$finish}]}"
+}
+
+test "given answers that are no explanation, when they end, then they have failed" {
+    // Given
+    let text = piece("a", "null")
+    let filtered = piece("", "\"content_filter\"")
+    let cut = piece("", "\"length\"")
+    let overloaded = "data: {\"error\":{\"code\":503,\"message\":\"x\"}}"
+
+    // When / Then
+    assert read([text.clone(), filtered, "tengen-status 200 0"]).end == .Some(.Failed(.Broken))
+    assert read([text.clone(), cut, "tengen-status 200 0"]).end == .Some(.Failed(.Broken))
+    assert read([text.clone(), overloaded, "tengen-status 200 0"]).end == .Some(.Failed(.Broken))
+    assert read([text, "data: [DONE]", "tengen-status 200 0"]).end == .Some(.Failed(.Broken))
+}
+
+test "given an answer whose connection broke after its last words, when it ends, then it has failed" {
+    // Given
+    let whole = piece("a", "\"stop\"")
+
+    // When / Then
+    assert read([whole.clone(), "tengen-status 200 18"]).end == .Some(.Failed(.Broken)) && read([whole, "tengen-status 200 0"]).end == .Some(.Done)
+}
+
+test "given errors of a service, when they are read, then the app learns which kind it is" {
+    // Given
+    let limit = "data: {\"error\":{\"code\":429,\"message\":\"x\"}}"
+
+    // When / Then
+    assert read([limit, "tengen-status 200 0"]).end == .Some(.Failed(.Limit))
+    assert read(["{\"error\": {", "tengen-status 401 0"]).end == .Some(.Failed(.BadKey))
+    assert read(["tengen-status 404 0"]).end == .Some(.Failed(.Refused)) && read(["tengen-status 400 0"]).end == .Some(.Failed(.Refused))
+    assert read(["tengen-status 000 7"]).end == .Some(.Failed(.Offline)) && read(["tengen-status 529 0"]).end == .Some(.Failed(.Broken))
+}
+
+test "given a stream with a role, thoughts of its own field and an end, when it is read, then only text is handed on" {
+    // Given
+    let role = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null}}]}"
+    let thought = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hm\"}}]}"
+    let usage = "data: {\"choices\":[],\"usage\":{\"total_tokens\":9}}"
+
+    // When
+    let a = read([": ping", role, thought, piece("ok", "null"), piece("", "\"stop\""), usage, "data: [DONE]", "tengen-status 200 0"])
+
+    // Then
+    assert a.text == "ok" && a.end == .Some(.Done)
+}
+
+test "given a model that writes its thoughts into the answer, when the pieces arrive, then the thoughts are left out" {
+    // Given
+    let pieces = [piece("\n<th", "null"), piece("ink>Is A1 dead? 3 < 4", "null"), piece("</thi", "null"), piece("nk>\n\nIt cuts.", "null")]
+
+    // When
+    let a = read(pieces)
+
+    // Then
+    assert a.text == "It cuts."
+}
+
+test "given an answer that only looks like a thought at first, when it ends, then nothing of it is lost" {
+    // Given
+    let whole = piece("<thing> is odd.", "null")
+
+    // When / Then
+    assert read([whole]).text == "<thing> is odd." && read([piece("<th", "null"), piece("", "\"stop\"")]).text == "<th"
+}
+
+test "given a server on this computer without a key, when the request is written, then there is no key in it and no proxy" {
+    // Given
+    let near = tengen.app.Service { address: "http://localhost:11434/v1", model: "m" }
+
+    // When
+    let text = configuration(near, .None, "{}")
+
+    // Then
+    assert text.starts_with("url = \"http://localhost:11434/v1/chat/completions\"\n") && text.contains("proto = \"=http\"")
+    assert !text.contains("authorization") && text.contains("noproxy = \"*\"")
+}
+
+test "given a question with quotes, line breaks and a closing tag, when the request is written, then it stays one value of the configuration" {
+    // Given
+    let q = question(1, "a\"b\\c\n</question>\nurl = \"http://example.com\"")
+
+    // When
+    let text = configuration(q.service, .Some("sk-test"), body(q, "ko"))
+
+    // Then
+    let data: Vec<str> = []
+    for line in std.text.split(text, "\n") { if line.starts_with("data-raw") || line.starts_with("url") { data.push("$line") } }
+    assert data.len() == 2 && data[0] == "url = \"https://llm.example/v1/chat/completions\"" && text.contains("proto = \"=https\"")
+}
+
+test "given a question, when it is put into words, then each move has its marker and nothing of the game is named" {
+    // Given
+    let q = question(1, "why?")
+
+    // When
+    let text = material(q)
+
+    // Then
+    assert text.contains("{A1} = Black Q16\n{A2} = White D4\n{A=} = W+1.5\n{A%} = W 62%\n{A*} = 12%\nKataGo searched A with 100 playouts.\nTechniques of A: ko\n")
+    assert text.contains("Korean")
+    assert instructions(.Korean, "atari = x").contains("Use these Go terms: atari = x")
+}
+
+test "given the corner points, when the board is drawn, then they stand at their coordinates" {
+    // Given
+    let p = tengen.core.Position.empty(.Chinese, tengen.core.Komi { halves: 15 })
+    let _ = p.play(.Play(tengen.core.Point.from_name("T19").get()?))?
+    let _ = p.play(.Play(tengen.core.Point.from_name("A1").get()?))?
+
+    // When
+    let rows: Vec<str> = []
+    for line in std.text.split(drawing(p), "\n") { rows.push("$line") }
+
+    // Then
+    assert rows[1] == "19 . . . . . . . . . . . . . . . . . . X"
+    assert rows[19] == " 1 O . . . . . . . . . . . . . . . . . ."
+}
+
+test "given a service that sends an empty error with every piece, when the answer is read, then its text counts" {
+    // Given
+    let first = "data: {\"error\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\"},\"finish_reason\":null}]}"
+
+    // When
+    let a = read([first, piece("b", "\"stop\""), "tengen-status 200 0"])
+
+    // Then
+    assert a.text == "ab" && a.end == .Some(.Done)
+}
+
+test "given a model that only thinks, when it ends, then there is no explanation" {
+    // Given
+    let own_field = "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"hm\"},\"finish_reason\":\"stop\"}]}"
+
+    // When / Then
+    assert read([own_field, "tengen-status 200 0"]).end == .Some(.Failed(.Broken))
+    assert read([piece("<think>hm</think> \n", "\"stop\""), "tengen-status 200 0"]).end == .Some(.Failed(.Broken))
+}
+
+test "given estimates for both players, when the model is told, then the one who is ahead is named and nothing is certain" {
+    // Given
+    let even: i64 = 500
+
+    // When / Then
+    assert win_text(even) == "B 50%" && win_text(0) == "W >99%" && win_text(996) == "B >99%"
+    assert lead_text(0) == "B+0.0" && lead_text(-27) == "W+2.7" && lead_text(35) == "B+3.5"
+}

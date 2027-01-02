@@ -9,6 +9,7 @@ static        generated agents and skills, links, English, secrets, and the conv
 architecture  which package may use what (architecture.py)
 docs          documents changed together with the code they describe (doc_sync.py)
 blood         compiler check, lint and tests
+problems      every problem in content/ solved completely and compared with its file
 selftest      tests of the hooks and of these checks
 """
 
@@ -28,6 +29,7 @@ GROUPS = {
     "architecture": ["**/*.blood", "docs/architecture.md", "scripts/agentic/architecture.py", "scripts/agentic/common.py"],
     "docs": ["**"],
     "blood": ["**/*.blood", "package.lock", "packages/**", "scripts/blood", "scripts/agentic/checks.py", "scripts/agentic/common.py"],
+    "problems": ["content/**", "packages/core/**", "packages/solver/**", "workspace.blood", "scripts/problems", "scripts/agentic/checks.py"],
     "selftest": ["scripts/**", ".agents/**", ".claude/**", ".codex/**", ".opencode/**", ".grok/**", "opencode.jsonc", "workspace.blood",
                  "docs/architecture.md", "docs/doc-map.toml"],
 }
@@ -168,6 +170,60 @@ def blood(root=ROOT):
         return [p for r in pool.map(lambda f: f(root), (lint, blood_tests)) for p in r]
 
 
+LEVELS = ("introductory", "elementary", "intermediate", "advanced")
+# What a result of a user refers to. Hints, key points, source and review can change without another version.
+WORDS = re.compile(r"(?:TGVE|TGHE|TGKE|TGSO|TGPE|TGRV)(?:\s*\[(?:\\.|[^\]\\])*\])+", re.S)
+
+
+def value(key, text):
+    return (re.findall(rf"(?<![A-Z]){key}\s*\[([^\]]*)\]", text) or [""])[0]
+
+
+def committed(root=ROOT):
+    """The problems in the last commit, and where the work began that is checked: in CI all of it is committed already."""
+    commits, base = ["HEAD"], os.environ.get("TENGEN_BASE")
+    if base:
+        code, out = run(["git", "merge-base", base, "HEAD"], cwd=root)
+        if code:
+            raise SystemExit(f"TENGEN_BASE={base} is no commit of this history")
+        commits.append(out.strip())
+    found = []
+    for commit in dict.fromkeys(commits):
+        code, out = run(["git", "ls-tree", "-r", "--name-only", commit, "content/problems/"], cwd=root)
+        names = [] if code else [n for n in out.splitlines() if n.endswith(".sgf")]
+        with ThreadPoolExecutor(8) as pool:
+            found += [out for code, out in pool.map(lambda n, commit=commit: run(["git", "show", f"{commit}:{n}"], cwd=root), names) if not code]
+    return found
+
+
+def problems(root=ROOT, before=None):
+    """`before` holds the earlier texts. Results refer to a problem by its TGID, so the name of the file may change."""
+    earlier = {}
+    for old in committed(root) if before is None else before:
+        earlier.setdefault(value("TGID", old), []).append(old)
+    names = [n for n in files(root) if n.startswith("content/problems/") and n.endswith(".sgf")]
+    out, ids, seen = [], {}, set()
+    for name in names:
+        text = Path(root, name).read_text(encoding="utf-8")
+        if value("TGID", text) in ids:
+            out.append(f"{name}: {ids[value('TGID', text)]} has the same TGID")
+        ids[value("TGID", text)] = name
+        seen.add((value("TGLV", text), value("TGGO", text)))
+        bare = lambda text: re.sub(r"\s", "", WORDS.sub("", text))
+        version = int(value("TGVE", text) or 0)
+        for old in earlier.get(value("TGID", text), []):
+            was = int(value("TGVE", old) or 0)
+            if version < was:
+                out.append(f"{name}: TGVE was {was} already and cannot go down")
+            elif version == was and bare(old) != bare(text):
+                out.append(f"{name}: position, moves or level changed, so TGVE has to go up (.agents/rules/problems.md)")
+    out += [f"content/problems/: no problem to {goal} at the level {level}" for level in LEVELS for goal in ("live", "kill") if (level, goal) not in seen]
+    if not names:
+        return out
+    code, text = run([Path(root, "scripts/problems"), "check", *names], cwd=root, timeout=400)
+    return out + ([f"scripts/problems check:\n{tail(text)}"] if code else [])
+
+
 def selftest(root=ROOT):
     problems = []
     tests = "scripts/agentic/tests/test_agentic.py"
@@ -232,7 +288,7 @@ def main(names):
     for name in names:
         print(f"{name}: {'FAILED' if name in failed else 'skipped (TENGEN_SELFTEST is set)' if skipped(name) else 'ok'}")
         if name == "blood" and (live := left_out()):
-            print(f"  {live} tests need KataGo and did not run: scripts/blood test --tag {LIVE_TAG}")
+            print(f"  {live} tests need KataGo and did not run: scripts/blood test --tag {LIVE_TAG} --timeout=300")
         for problem in failed.get(name, []):
             print("  " + problem.replace("\n", "\n    "))
     return 1 if failed else 0

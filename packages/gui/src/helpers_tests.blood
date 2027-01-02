@@ -11,7 +11,7 @@ fn with_problem() -> tengen.app.State fails { tengen.core.BadProblem } {
     let problem = tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$head$stones$tree)"))?
     let s = tengen.app.State.new()
     let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
-    let _ = s.hear(.Started(tengen.app.Stored { problems: [problem], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = s.hear(.Started(tengen.app.Stored { problems: [problem], results: [], games: [], settings: .None, system_language: .None, system_is_dark: false }))
     let _ = s.hear(.EngineReady)
     s
 }
@@ -63,7 +63,7 @@ fn missed_in_window(w: f32, h: f32) -> Vec<str> fails { NotFound, tengen.core.Ba
         let scene = ui.Scene.open<Msg>(2048, w, h)
         let shell = ui.FakeShell {}
         let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
-        let board = scene.rect_of(ui.key("root").child("middle").child("board")).get()?
+        let board = scene.rect_of(ui.key("root").child("frame").child("body").child("area").child("middle").child("board")).get()?
         let (x, y) = Grid { side: board.w }.centre(spot(name)?)
         scene.input_with(mut b, .Down { x: board.x + x, y: board.y + y }, paint_both, on_both)
         if b.app.position().at(spot(name)?) != .Some(.Black) { out.push("$name") }
@@ -78,12 +78,16 @@ fn not_drawn(language: tengen.core.Language) -> Vec<tengen.app.Screen> fails { t
     let _ = b.app.act(.SetLanguage(language))
     let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
     let shell = ui.FakeShell {}
-    for screen in [tengen.app.Screen.Problems, tengen.app.Screen.NewGame, tengen.app.Screen.Records, tengen.app.Screen.Settings] {
+    for screen in [tengen.app.Screen.Home, tengen.app.Screen.Problems, tengen.app.Screen.NewGame, tengen.app.Screen.Records, tengen.app.Screen.Settings] {
         let _ = b.app.act(.Go(screen))
         scene.invalidate()
         let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
-        if scene.rect_of(ui.key("root").child("page")) is .None { out.push(screen) }
+        if scene.rect_of(ui.key("root").child("frame").child("body").child("area").child("page")) is .None { out.push(screen) }
     }
+    let _ = b.app.act(.Go(.Welcome))
+    scene.invalidate()
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    if scene.rect_of(ui.key("root").child("welcome")) is .None { out.push(.Welcome) }
     move out
 }
 
@@ -108,4 +112,83 @@ fn incomplete(l: tengen.core.Language) -> Vec<str> fails { NotFound } {
     ]
     for (text, value) in shown { if !text.contains(value) { out.push("$text: $value") } }
     move out
+}
+
+/// How bright a colour is for the eye, as WCAG counts it.
+priv fn brightness(rgb: u32) -> f64 {
+    let sum: f64 = 0.0
+    let parts: [(u32, f64); 3] = [(16, 0.2126), (8, 0.7152), (0, 0.0722)]
+    for (shift, weight) in parts {
+        let part = ((rgb >> shift) & 0xff).to_f64() / 255.0
+        sum += weight * (if part <= 0.03928 { part / 12.92 } else { ((part + 0.055) / 1.055).pow(2.4) })
+    }
+    sum
+}
+
+/// The pairs of text and ground that are hard to read: less than 4.5 to 1.
+fn too_faint(p: Palette) -> Vec<str> {
+    let out: Vec<str> = []
+    for (name, ink, ground) in [
+        ("text on hover", p.text, p.hover), ("text on selected", p.text, p.selected), ("text on waiting", p.text, p.waiting),
+        ("dim on hover", p.dim, p.hover), ("dim on selected", p.dim, p.selected),
+        ("faint on sunken", p.faint, p.sunken), ("faint on ground", p.faint, p.ground), ("faint on panel", p.faint, p.panel),
+        ("faint on hover", p.faint, p.hover), ("faint on selected", p.faint, p.selected),
+        ("signal on sunken", p.signal, p.sunken), ("signal on panel", p.signal, p.panel), ("signal on waiting", p.signal, p.waiting), ("signal on selected", p.signal, p.selected),
+        ("dim on panel", p.dim, p.panel), ("text on raised", p.text, p.raised), ("faint on raised", p.faint, p.raised),
+        ("mark on raised", p.mark, p.raised), ("mark on sunken", p.mark, p.sunken), ("mark on selected", p.mark, p.selected),
+        ("danger on ground", p.danger, p.ground), ("danger on panel", p.danger, p.panel), ("danger on hover", p.danger, p.hover),
+        ("text on pressed", p.text, p.pressed), ("dim on pressed", p.dim, p.pressed), ("faint on pressed", p.faint, p.pressed), ("danger on pressed", p.danger, p.pressed),
+        ("good on panel", p.good, p.panel), ("main button", p.ground, p.text), ("main button, pointed at", p.ground, p.dim),
+    ] {
+        let (a, b) = (brightness(ink) + 0.05, brightness(ground) + 0.05)
+        if (if a > b { a / b } else { b / a }) < 4.5 { out.push("$name") }
+    }
+    move out
+}
+
+/// The stones on which their number is hard to read.
+fn unreadable_stones() -> Vec<str> {
+    let out: Vec<str> = []
+    for c in [tengen.core.Color.Black, tengen.core.Color.White] {
+        let ground = if c == .Black { BLACK_STONE } else { WHITE_STONE }
+        let (a, b) = (brightness(on_stone(c)) + 0.05, brightness(ground) + 0.05)
+        if (if a > b { a / b } else { b / a }) < 4.5 { out.push("$c") }
+    }
+    move out
+}
+
+/// How far two colours are apart, as WCAG counts it.
+fn contrast(a: u32, b: u32) -> f64 {
+    let (x, y) = (brightness(a) + 0.05, brightness(b) + 0.05)
+    if x > y { x / y } else { y / x }
+}
+
+/// The languages in which an estimate inside a sentence still looks like the notation of a Go program, or has lost its number.
+fn not_in_words() -> Vec<str> {
+    let out: Vec<str> = []
+    for l in tengen.core.LANGUAGES {
+        for (text, number) in [(say(l, .LeadOf { tenths: -27 }), "2.7"), (say(l, .LeadOf { tenths: 35 }), "3.5"), (say(l, .WinOf { black: 430 }), "57%"), (say(l, .WinOf { black: 620 }), "62%")] {
+            if !text.contains(number) || text.contains("W+") || text.contains("B+") || text.contains("W ") || text.contains("B ") { out.push("${l.code()}: $text") }
+        }
+    }
+    move out
+}
+
+/// The languages in which a step of KataGo names it again.
+fn named_twice() -> Vec<str> {
+    let out: Vec<str> = []
+    for l in tengen.core.LANGUAGES {
+        for text in [say(l, .Calculating), say(l, .NoEvidence)] { if text.contains("KataGo") { out.push("${l.code()}: $text") } }
+    }
+    move out
+}
+
+/// The window after a key with ⌘ was pressed in it.
+fn after_key(s: tengen.app.State, ch: u32) -> Both {
+    let b = Both { app: s.clone(), window: Ui.new(0) }
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+    scene.input_with(mut b, .Key { key: .Char { ch }, mods: ui.Mods { cmd: true } }, paint_both, on_both)
+    b
 }

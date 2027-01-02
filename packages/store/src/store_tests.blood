@@ -22,7 +22,7 @@ test "given a saved game, result and settings, when the app starts again, then a
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         // Given
         prepare()?
-        let settings = tengen.app.Settings { language: .Japanese, rules: .Korean, komi: tengen.core.Komi { halves: -13 }, me: .White, may_send: true }
+        let settings = tengen.app.Settings { language: .Japanese, rules: .Korean, komi: tengen.core.Komi { halves: -13 }, me: .White, may_send: true, appearance: .Dark, level: .Advanced, by_lot: true, service: tengen.app.Service { address: "https://llm.example.org/v1", model: "a-model" } }
         save_game(a_game(7))?
         save_result(a_result())?
         save_settings(settings)?
@@ -52,6 +52,22 @@ test "given a game that is saved after every move, when it is saved again, then 
         // Then
         let games = load()?.games
         assert games.len() == 1 && games[0].moves == 3
+    }
+}
+
+test "given settings from before there was a choice of services, when they are read, then the old ones count and the new ones are the first" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        save_settings(tengen.app.Settings { language: .Korean, appearance: .Dark, may_send: true, service: tengen.app.Service { address: "https://llm.example.org/v1", model: "a-model" }, ..tengen.app.Settings.first(.None) })?
+        let _ = sql"DELETE FROM settings WHERE name IN ('service', 'model', 'appearance')".exec()?
+
+        // When
+        let found = load()?.settings.get()?
+
+        // Then
+        assert found.language == .Korean && found.appearance == .System && found.service == tengen.app.Service.first()
+        assert !found.may_send
     }
 }
 
@@ -108,16 +124,17 @@ test "given a database of a newer app, when it is prepared, then it is refused" 
 test "given the keychain, when a key is saved, used and removed, then the state only learns whether there is one" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, std.sys.MemFs, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
         // Given
-        let saved = carry_out(.SaveKey { key: "secret" })
+        let saved = carry_out(.SaveKey { origin: "https://llm.example.org", key: "secret" })
 
         // When
-        let used = key()
-        let removed = carry_out(.RemoveKey)
-        let again = carry_out(.RemoveKey)
+        let used = key("https://llm.example.org")
+        let elsewhere = key("https://other.example.org")
+        let removed = carry_out(.RemoveKey { origin: "https://llm.example.org" })
+        let again = carry_out(.RemoveKey { origin: "https://llm.example.org" })
 
         // Then
-        assert saved is .Some(.KeyStored(true)) && used == .Some("secret")
-        assert removed is .Some(.KeyStored(false)) && again is .Some(.KeyStored(false)) && key() is .None
+        assert saved is .Some(.KeyStored(true)) && used == .Some("secret") && elsewhere is .None
+        assert removed is .Some(.KeyStored(false)) && again is .Some(.KeyStored(false)) && key("https://llm.example.org") is .None
     }
 }
 
@@ -166,5 +183,56 @@ test "given a folder with a file that is no problem, when problems are read, the
 
         // Then
         assert found.problems.is_empty() && found.broken.len() == 1 && found.broken[0].starts_with("x.sgf: ")
+    }
+}
+
+test "given a game that is not finished, when the app starts again, then it knows where the board stands" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        let going = a_game(8)
+        going.entry.outcome = .None
+        save_game(a_game(7))?
+        save_game(going)?
+
+        // When
+        let games = load()?.games
+
+        // Then
+        assert games[0].last is .None
+        let board = games[1].last.clone().get()?
+        assert board.at(tengen.core.Point.from_name("Q16").get()?) == .Some(.Black)
+    }
+}
+
+test "given a game that is not finished and cannot be read, when the app starts again, then it is still in the list" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        let broken = a_game(8)
+        broken.entry.outcome = .None
+        broken.sgf = std.bytes.of_str("no record")
+        save_game(broken)?
+
+        // When
+        let games = load()?.games
+
+        // Then
+        assert games.len() == 1 && games[0].last is .None
+    }
+}
+
+test "given help with two problems, when the app starts again, then it is known, and no settings are" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        let help = tengen.app.Help { day: 20_000, problems: ["t1", "t2"] }
+        save_help(help)?
+
+        // When
+        let found = load()?
+
+        // Then
+        assert found.help == .Some(help) && found.settings is .None
     }
 }

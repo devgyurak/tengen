@@ -1,0 +1,219 @@
+/// A closed area of the board and how stones behave in it. It has its own rules of capture and ko on purpose: a mistake in
+/// `tengen.core` would otherwise confirm itself.
+///
+/// The area holds every point that play around the target can reach. The attackers around it cannot be captured. Up to 24
+/// points fit, each one bit of a mask.
+namespace tengen.solver
+
+pub const MOST_POINTS: u64 = 24
+/// The solver takes the attackers around the area for safe, and this many liberties outside make that true.
+priv const LEAST_OUTSIDE: u64 = 5
+
+@derive(Copy, Eq, Show)
+pub enum Side { Attacker, Defender }
+
+pub fn Side.other(s: Side) -> Side {
+    match s {
+        .Attacker => .Defender
+        .Defender => .Attacker
+    }
+}
+
+pub struct Area {
+    pub points: Vec<tengen.core.Point>
+    /// The points next to each point, inside the area.
+    near: Vec<u32>
+    /// Points next to the attackers around the area, and points next to the target.
+    wall: u32
+    target: u32
+    pub defender: tengen.core.Color
+}
+
+/// The stones inside the area. The target is not among them: it is on the board until the end.
+@derive(Copy, Eq)
+pub struct Stones { attack: u32, defend: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum NoArea {
+    /// The target is no single chain.
+    Target
+    /// Play can leave the area, or it has more than 24 points.
+    Open
+    /// The attackers around it have few liberties outside, so they could be captured themselves.
+    Wall
+}
+
+/// The area around the target of a position, and the stones in it. The largest chain of attackers is the one around it.
+pub fn Area.around(board: tengen.core.Board, target: tengen.core.Points) -> (Area, Stones) fails { NoArea } {
+    let stones = target.list()
+    if stones.is_empty() { fail NoArea.Target }
+    let .Some(group) = board.group(stones[0]) else { fail NoArea.Target }
+    if group.stones != target { fail NoArea.Target }
+    let .Some(defender) = board.at(stones[0]) else { fail NoArea.Target }
+    let wall = tengen.core.Points.none()
+    let air = tengen.core.Points.none()
+    for p in board.stones(defender.other()).list() {
+        if wall.has(p) { continue }
+        if board.group(p) is .Some(g) {
+            if g.stones.len() > wall.len() {
+                wall = g.stones
+                air = g.liberties
+            }
+        }
+    }
+    let inside = tengen.core.Points.none()
+    let points: Vec<tengen.core.Point> = []
+    let next = stones.clone()
+    while next.len() > 0 {
+        let p = next.pop() ?? stones[0]
+        for q in p.neighbours() {
+            if target.has(q) || wall.has(q) || inside.has(q) { continue }
+            inside.add(q)
+            points.push(q)
+            next.push(q)
+        }
+        if points.len() > MOST_POINTS { fail NoArea.Open }
+    }
+    let outside = 0u64
+    for p in air.list() { if !inside.has(p) { outside += 1 } }
+    if outside < LEAST_OUTSIDE { fail NoArea.Wall }
+    let area = Area { points, near: [], wall: 0, target: 0, defender }
+    let at = Stones { attack: 0, defend: 0 }
+    for i in 0..area.points.len() {
+        let p = area.points[i]
+        let mask = 0u32
+        for q in p.neighbours() {
+            if target.has(q) { area.target |= bit(i) }
+            if wall.has(q) { area.wall |= bit(i) }
+            if area.index(q) is .Some(k) { mask |= bit(k) }
+        }
+        area.near.push(mask)
+        if board.at(p) is .Some(c) { if c == defender { at.defend |= bit(i) } else { at.attack |= bit(i) } }
+    }
+    (area, at)
+}
+
+fn bit(i: u64) -> u32 { 1u32 << i.to_u32() }
+
+pub fn Area.index(a: Area, p: tengen.core.Point) -> Option<u64> {
+    for i in 0..a.points.len() { if a.points[i] == p { return .Some(i) } }
+    .None
+}
+
+fn Area.all(a: Area) -> u32 { if a.points.is_empty() { 0 } else { (bit(a.points.len() - 1) - 1) | bit(a.points.len() - 1) } }
+fn Area.empty(a: Area, s: Stones) -> u32 { a.all() & ~(s.attack | s.defend) }
+
+/// The points next to those of the mask.
+fn Area.beside(a: Area, mask: u32) -> u32 {
+    let out = 0u32
+    let left = mask
+    while left != 0 {
+        out |= a.near[left.trailing_zeros().to_u64()]
+        left &= left - 1
+    }
+    out
+}
+
+/// Everything that is joined to the start inside `within`.
+fn Area.joined(a: Area, start: u32, within: u32) -> u32 {
+    let out = start & within
+    while true {
+        let more = (out | a.beside(out)) & within
+        if more == out { return out }
+        out = more
+    }
+    out
+}
+
+/// Whether the target has a liberty.
+pub fn Area.breathes(a: Area, s: Stones) -> bool {
+    let empty = a.empty(s)
+    if a.target & empty != 0 { return true }
+    a.beside(a.joined(a.target & s.defend, s.defend)) & empty != 0
+}
+
+@derive(Copy)
+pub struct Played { stones: Stones, ko: Option<u64> }
+
+/// The stones after a move on an empty point, or none when the move would be suicide. Ko is for the caller to forbid.
+fn Area.play(a: Area, s: Stones, i: u64, side: Side) -> Option<Played> {
+    let here = bit(i)
+    let own = (if side == .Attacker { s.attack } else { s.defend }) | here
+    let others = if side == .Attacker { s.defend } else { s.attack }
+    let empty = a.all() & ~(own | others)
+    // Chains of the other side next to the move. One joined to the wall lives, one joined to the target falls with it.
+    let taken = 0u32
+    let left = a.near[i] & others
+    while left != 0 {
+        let chain = a.joined(left & (~left + 1), others)
+        left &= ~chain
+        let held = if side == .Attacker { a.target } else { a.wall }
+        if chain & held == 0 && a.beside(chain) & empty == 0 { taken |= chain }
+    }
+    others &= ~taken
+    empty |= taken
+    let after = if side == .Attacker { Stones { attack: own, defend: others } } else { Stones { attack: others, defend: own } }
+    let chain = a.joined(here, own)
+    let liberties = a.beside(chain) & empty
+    let held = chain & (if side == .Attacker { a.wall } else { a.target }) != 0
+    if liberties == 0 {
+        // Without a liberty it stays only in the chain of the wall or the target, or when it takes the target.
+        let stays = match side {
+            .Attacker => held || !a.breathes(after)
+            .Defender => held && a.breathes(after)
+        }
+        if !stays { return .None }
+    }
+    let ko = taken.popcount() == 1 && chain == here && liberties.popcount() == 1 && !held
+    .Some(Played { stones: after, ko: if ko { .Some(taken.trailing_zeros().to_u64()) } else { .None } })
+}
+
+/// Whether the target lives even when the defender never answers again (Benson's theorem).
+pub fn Area.lives(a: Area, s: Stones) -> bool {
+    // The first chain is the target with what is joined to it.
+    let chains: Vec<u32> = [a.joined(a.target & s.defend, s.defend)]
+    let rest = s.defend & ~chains[0]
+    while rest != 0 {
+        let chain = a.joined(rest & (~rest + 1), s.defend)
+        chains.push(chain)
+        rest &= ~chain
+    }
+    // Liberties of each chain, and the closed rooms between them.
+    let liberties: Vec<u32> = []
+    for k in 0..chains.len() { liberties.push((a.beside(chains[k]) | (if k == 0 { a.target } else { 0u32 })) & ~s.defend) }
+    let rooms: Vec<u32> = []
+    let space = a.all() & ~s.defend
+    while space != 0 {
+        let room = a.joined(space & (~space + 1), a.all() & ~s.defend)
+        space &= ~room
+        if room & a.wall == 0 { rooms.push(room) }
+    }
+    let alive: Vec<bool> = std.Vec.filled(chains.len(), true)
+    let used: Vec<bool> = std.Vec.filled(rooms.len(), true)
+    let empty = a.empty(s)
+    while true {
+        let changed = false
+        for k in 0..chains.len() {
+            if !alive[k] { continue }
+            let eyes = 0u64
+            for r in 0..rooms.len() {
+                if used[r] && rooms[r] & liberties[k] != 0 && rooms[r] & empty & ~liberties[k] == 0 { eyes += 1 }
+            }
+            if eyes < 2 {
+                alive[k] = false
+                changed = true
+            }
+        }
+        for r in 0..rooms.len() {
+            if !used[r] { continue }
+            for k in 0..chains.len() {
+                if !alive[k] && rooms[r] & liberties[k] != 0 && used[r] {
+                    used[r] = false
+                    changed = true
+                }
+            }
+        }
+        if !changed { return alive[0] }
+    }
+    false
+}

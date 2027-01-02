@@ -5,7 +5,6 @@ namespace tengen.store
 priv const LARGEST_FILE: u64 = 2_000_000
 
 priv const KEY_SERVICE: str = "app.tengen"
-priv const KEY_ACCOUNT: str = "anthropic"
 
 /// Carries out a request, and returns what came of it. Requests for other adapters are left alone.
 pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.Db, std.sys.Fs, ui.desktop.Host, ui.desktop.CredentialHost } {
@@ -13,21 +12,23 @@ pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.
         .SaveGame(g) => written(try save_game(g))
         .SaveResult(t) => written(try save_result(t))
         .SaveSettings(s) => written(try save_settings(s))
+        .SaveHelp(h) => written(try save_help(h))
         .DeleteSavedGame { id } => written(try delete_game(id))
         .OpenSavedGame { id } => {
             let .Ok(sgf) = try open_game(id) else { return .Some(.StoreFailed(.Read)) }
             .Some(.GameOpened { id, sgf })
         }
-        .SaveKey { key } => {
-            let done = try ui.desktop.CredentialHost.set(KEY_SERVICE, KEY_ACCOUNT, std.bytes.of_str(key).view_of())
+        .SaveKey { origin, key } => {
+            let done = try ui.desktop.CredentialHost.set(KEY_SERVICE, origin, std.bytes.of_str(key).view_of())
             .Some(if done is .Ok(_) { .KeyStored(true) } else { .StoreFailed(.Key) })
         }
-        .RemoveKey => {
-            ui.desktop.CredentialHost.delete(KEY_SERVICE, KEY_ACCOUNT) catch { why => {
+        .RemoveKey { origin } => {
+            ui.desktop.CredentialHost.delete(KEY_SERVICE, origin) catch { why => {
                 if why != .NotFound { return .Some(.StoreFailed(.Key)) }
             } }
             .Some(.KeyStored(false))
         }
+        .FindKey { origin } => .Some(.KeyStored(key(origin) is .Some(_)))
         .PickFile => .Some(pick())
         .ExportFile { name, sgf } => .Some(export(name, sgf))
         _ => .None
@@ -38,9 +39,9 @@ priv fn written(done: std.Result<(), sql.Error>) -> Option<tengen.app.Event> {
     if done is .Ok(_) { .None } else { .Some(.StoreFailed(.Write)) }
 }
 
-/// The key for a request to the LLM. Whoever gets it must not put it into an argument, a log or a message.
-pub fn key() -> Option<str> needs { ui.desktop.CredentialHost } {
-    let .Ok(bytes) = try ui.desktop.CredentialHost.get(KEY_SERVICE, KEY_ACCOUNT) else { return .None }
+/// The key for a request to the LLM service with this origin. Whoever gets it must not put it into an argument, a log or a message.
+pub fn key(origin: str) -> Option<str> needs { ui.desktop.CredentialHost } {
+    let .Ok(bytes) = try ui.desktop.CredentialHost.get(KEY_SERVICE, origin) else { return .None }
     let text = std.bytes.Bytes.from_vec(move bytes).into_str() catch { std.Malformed => return .None }
     .Some(text)
 }

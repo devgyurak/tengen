@@ -6,10 +6,27 @@ pub enum Msg {
     Hover(Option<tengen.core.Point>)
     Typed(str)
     SendQuestion
+    /// The LLM service as it is typed. Nothing counts before it is saved.
+    PickService(u64)
+    AddressTyped(str)
+    ModelTyped(str)
     KeyTyped(str)
-    SaveKey
+    SaveService
+    /// Shows an earlier question again.
+    OpenEntry(u64)
     PickLevel(tengen.core.Level)
-    PickColor(tengen.core.Color)
+    /// The level to begin with, on the first page of the introduction.
+    PickStart(tengen.core.Level)
+    /// Pages of the introduction forward or back.
+    Turn(i64)
+    /// Ends the introduction.
+    Begin
+    /// The row of a level in the explorer: opens it, or folds it when it is open.
+    TurnLevel(tengen.core.Level)
+    /// Folds a kind of games in the explorer, or opens it again.
+    TurnKind(tengen.app.GameKind)
+    /// Nothing when the colour is to be drawn.
+    PickColor(Option<tengen.core.Color>)
     PickRules(tengen.core.Rules)
     /// Half points more or less.
     MoveKomi(i64)
@@ -17,35 +34,103 @@ pub enum Msg {
     OpenRecord
     /// Asks before something that cannot be undone.
     Consider(Doubt)
-    Menu
+    /// Opens or closes the explorer.
+    Explorer
+    /// Shows one of its lists, and closes it when it shows that one already. Only what is drawn knows whether it is open.
+    Explore { side: Side, open: bool }
+    /// Closes what is on the board.
+    CloseFront
+    /// Brings a tab to the front, counted from 1. The page is the first.
+    Front(u64)
+    /// The pointer is on something that has a name, or has left it.
+    Over(Tip)
+    Left(ui.Id)
+    /// The pointer has rested there for a while: of several only the latest counts.
+    Name(u64)
+    OpenFinder
+    CloseFinder
+    Searched(str)
+    /// Up or down in what was found.
+    PickFound(i64)
+    /// Does the chosen one of the things that were found.
+    RunChosen
+    /// Does one of them by its place, when the query is still the one it was drawn for.
+    Run { query: str, at: u64 }
 }
+
+@derive(Copy, Eq)
+pub enum Side { Problems, Games }
+
+/// The search for something to open or to do.
+struct Finder {
+    query: str
+    at: u64
+    /// What was found when the query was typed. It stays while KataGo plays, so that what is run is what was chosen.
+    found: Vec<Command>
+}
+
+/// The name of a control and where it is, in points from the top left of the window.
+pub struct Tip {
+    id: ui.Id
+    at: ui.Rect
+    text: str
+    keys: str
+    /// Where the pointer was.
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+/// How long the pointer rests on a control before its name appears.
+pub const TIP_DELAY_MS: u64 = 400
 
 @derive(Copy, Eq)
 pub enum Doubt { Resign, Delete { id: u64 } }
 
 /// What is chosen for the next game or for a record without conditions.
 @derive(Copy)
-struct Form { me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi }
+struct Form { me: Option<tengen.core.Color>, rules: tengen.core.Rules, komi: tengen.core.Komi }
 
 /// What only the window knows. The app goes on without it.
 pub struct Ui {
     hover: Option<tengen.core.Point> = .None
     question: str = ""
+    /// Nothing until the user changes it; then the settings no longer fill it in.
+    address: Option<str> = .None
+    model: Option<str> = .None
     key: str = ""
+    /// The question whose answer is open. Without one it is the newest.
+    opened: Option<u64> = .None
     level: tengen.core.Level = .Introductory
+    /// The problems of this level are folded away in the explorer.
+    folded: bool = false
+    /// The kinds of games that are folded away there.
+    folded_games: Vec<tengen.app.GameKind> = []
     /// Nothing until the user changes something; then the settings no longer fill it in.
     form: Option<Form> = .None
     doubt: Option<Doubt> = .None
-    menu: bool = false
+    side: Side = .Problems
+    /// The explorer is open in a wide window and closed in a narrow one. This is the other way round.
+    turned: bool = false
+    /// The page that was open last. It keeps its tab behind the board.
+    page: tengen.app.Screen = .Home
+    /// The page of the introduction.
+    step: u64 = 0
+    finder: Option<Finder> = .None
+    tip: Option<Tip> = .None
+    /// How many controls the pointer came to.
+    tips: u64 = 0
+    tip_shows: bool = false
+    /// The user has done something since: the name does not come back until the pointer has left.
+    tip_over: bool = false
     /// Seconds that the clock on the wall is ahead of UTC.
     zone: i64 = 0
 }
 
-pub fn Ui.new(zone: i64) -> Ui { Ui { zone } }
+pub fn Ui.new(zone: i64, level: tengen.core.Level = .Introductory) -> Ui { Ui { zone, level } }
 
 fn Ui.conditions(u: Ui, s: tengen.app.State) -> Form {
     if u.form is .Some(f) { return f }
-    let first = Form { me: s.settings.me, rules: s.settings.rules, komi: s.settings.komi }
+    let first = Form { me: if s.settings.by_lot { .None } else { .Some(s.settings.me) }, rules: s.settings.rules, komi: s.settings.komi }
     // A record that names one of the two keeps it.
     if s.importing is .Some(i) {
         if i.said.rules is .Some(r) {
@@ -57,27 +142,119 @@ fn Ui.conditions(u: Ui, s: tengen.app.State) -> Form {
     first
 }
 
+fn Ui.typed_address(u: Ui, s: tengen.app.State) -> str {
+    match u.address { .Some(a) => a.clone(), .None => s.settings.service.address.clone() }
+}
+fn Ui.typed_model(u: Ui, s: tengen.app.State) -> str {
+    match u.model { .Some(m) => m.clone(), .None => s.settings.service.model.clone() }
+}
+
+priv fn Ui.forget_service(mut u: Ui) {
+    u.address = .None
+    u.model = .None
+    u.key = ""
+}
+
+/// The explorer shows the list in which the thing that is opened stands.
+priv fn Ui.follow(mut u: Ui, s: tengen.app.State, a: tengen.app.Action) {
+    match a {
+        .OpenProblem { id } => for p in s.problems {
+            if p.id == id {
+                u.side = .Problems
+                u.level = p.level
+                u.folded = false
+            }
+        }
+        .OpenGame { .. } | .Go(.NewGame) | .Go(.Records) => u.side = .Games
+        .Go(.Problems) => u.side = .Problems
+        .Switch { tab } => for x in s.parked {
+            if x.tab != tab { continue }
+            u.side = if x.table == .Game { .Games } else { .Problems }
+            if x.table == .Problem {
+                u.level = x.solving[0].attempt.problem().level
+                u.folded = false
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Takes what happened in the window. Returns what the app shall do, if anything.
 pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.Action> {
+    if s.screen != .Board { u.page = s.screen }
+    // What was typed for a service, the key above all, is forgotten on every other screen.
+    if s.screen != .Settings { u.forget_service() }
+    // Whoever does something does not need the name any more.
+    if !(m is .Hover(_) | .Over(_) | .Left(_) | .Name(_)) { u.tip_over = true }
     match move m {
         .Act(a) => {
             u.doubt = .None
-            if a is .Go(_) | .Continue { u.menu = false }
             if a is .Import | .CancelImport { u.form = .None }
+            // A new question is the one to look at.
+            if a is .Ask { .. } | .Compare { u.opened = .None }
+            if a is .Go(_) { u.forget_service() }
+            if a is .SetLevel(l) {
+                u.level = l
+                u.folded = false
+            }
+            if a is .Go(.Welcome) {
+                u.step = 0
+                u.level = s.settings.level
+            }
+            u.follow(s, a)
             return .Some(move a)
         }
         .Hover(p) => u.hover = p
-        .Typed(text) => u.question = move text
+        .Typed(text) => {
+            u.question = move text
+            // The question is about the position that the user sees while writing it.
+            if s.runs_alone() { return .Some(.Halt) }
+        }
         .SendQuestion => {
             let text = std.mem.take(mut u.question)
+            u.opened = .None
             if std.text.trim(text).len > 0 { return .Some(.Ask { text: move text }) }
         }
         .KeyTyped(text) => u.key = move text
-        .SaveKey => {
-            let key = std.mem.take(mut u.key)
-            if std.text.trim(key).len > 0 { return .Some(.SetKey { key: move key }) }
+        .PickService(i) => {
+            let (_, address) = tengen.app.SERVICES[i]
+            // The model of one service means nothing to another.
+            u.model = if address == s.settings.service.address { .None } else { .Some("") }
+            u.address = .Some("$address")
+            u.key = ""
         }
-        .PickLevel(l) => u.level = l
+        .AddressTyped(text) => u.address = .Some(move text)
+        .ModelTyped(text) => u.model = .Some(move text)
+        .SaveService => {
+            let (address, model) = (u.typed_address(s), u.typed_model(s))
+            let key = std.mem.take(mut u.key)
+            // A wrong address stays in its field, so that it can be corrected.
+            if tengen.app.clean_address(address) is .Some(_) { u.forget_service() }
+            return .Some(.SetService { address: move address, model: move model, key: move key })
+        }
+        .OpenEntry(id) => {
+            u.opened = .Some(id)
+            if s.screen != .Board { return .Some(.Continue) }
+        }
+        .PickLevel(l) => {
+            u.level = l
+            u.folded = false
+            if s.screen != .Problems { return .Some(.Go(.Problems)) }
+        }
+        .PickStart(l) => {
+            u.level = l
+            u.folded = false
+        }
+        .Turn(by) => u.step = std.num.clamp<i64>(u.step.to_i64() + by, 0, STEPS.to_i64() - 1).to_u64()
+        .Begin => {
+            u.step = 0
+            return .Some(.Begin { level: u.level })
+        }
+        .TurnLevel(l) => {
+            if u.level != l || u.folded { return u.on(s, .PickLevel(l)) }
+            u.folded = true
+        }
+        .TurnKind(k) => if u.folded_games.contains(k) { u.folded_games.retain { x => x != k } } else { u.folded_games.push(k) }
         .PickColor(c) => {
             let f = u.conditions(s)
             f.me = c
@@ -97,61 +274,168 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
         .StartGame => {
             let f = u.conditions(s)
             u.form = .None
-            return .Some(.NewGame { me: f.me, rules: f.rules, komi: f.komi })
+            u.side = .Games
+            return .Some(if f.me is .Some(me) { .NewGame { me, rules: f.rules, komi: f.komi } } else { .NewGameByLot { rules: f.rules, komi: f.komi } })
         }
         .OpenRecord => {
             let f = u.conditions(s)
             u.form = .None
+            u.side = .Games
             return .Some(.ChooseConditions { rules: f.rules, komi: f.komi })
         }
-        .Consider(d) => u.doubt = .Some(d)
-        .Menu => u.menu = !u.menu
+        .Consider(d) => {
+            u.doubt = .Some(d)
+            if s.runs_alone() { return .Some(.Halt) }
+        }
+        .Explorer => u.turned = !u.turned
+        .Explore { side, open } => {
+            if u.side == side || !open { u.turned = !u.turned }
+            u.side = side
+        }
+        .CloseFront => if s.screen == .Board && s.table != .Empty { return u.on(s, .Act(.Close { tab: s.tab })) }
+        .Front(n) => {
+            if n == 1 { return if s.screen == .Board { .Some(.Go(if u.page is .Board | .Welcome { .Home } else { u.page })) } else { .None } }
+            let all = tabs_of(s)
+            if n >= 2 && n - 2 < all.len() { return u.on(s, .Act(.Switch { tab: all[n - 2] })) }
+        }
+        .Over(tip) => {
+            if u.tip is .Some(t) { if is_inside(t.at, tip.at, tip.x, tip.y) { return .None } }
+            u.tip = .Some(move tip)
+            u.tips += 1
+            u.tip_shows = false
+            u.tip_over = false
+        }
+        .Left(id) => if u.tip is .Some(t) { if t.id == id { u.tip = .None } }
+        .Name(n) => if n == u.tips { u.tip_shows = true }
+        .OpenFinder => u.finder = .Some(Finder { query: "", at: 0, found: commands(s, u, "") })
+        .CloseFinder => u.finder = .None
+        .Searched(query) => {
+            let found = commands(s, u, query)
+            u.finder = .Some(Finder { query: move query, at: 0, found: move found })
+        }
+        .PickFound(by) => if u.finder is .Some(f) {
+            let all = f.found.len().to_i64()
+            if all > 0 { u.finder = .Some(Finder { query: f.query.clone(), at: ((f.at.to_i64() + by + all) % all).to_u64(), found: f.found.clone() }) }
+        }
+        .RunChosen => if u.finder is .Some(f) { return u.on(s, .Run { query: f.query.clone(), at: f.at }) }
+        .Run { query, at } => if u.finder is .Some(f) {
+            if f.query != query { return .None }
+            let chosen: Option<Msg> = if at < f.found.len() { .Some(f.found[at].msg.clone()) } else { .None }
+            u.finder = .None
+            if chosen is .Some(m) { return u.on(s, m.clone()) }
+        }
     }
     .None
 }
 
-priv const NAV: f32 = 196.0
-priv const NAV_SMALL: f32 = 92.0
-priv const PANEL: f32 = 356.0
-priv const GAP: f32 = 16.0
-/// Below this width the names of the screens give way to the board.
-priv const WIDE: f32 = 1180.0
-priv const SMALLEST_BOARD: f32 = 300.0
+/// Whether the field of the finder is open and has to get the keyboard.
+pub fn Ui.is_finding(u: Ui) -> bool { u.finder is .Some(_) }
+
+/// The name that will be shown when the pointer stays where it is, by its number.
+pub fn Ui.next_name(u: Ui) -> Option<u64> { if u.tip is .Some(_) && !u.tip_shows && !u.tip_over { .Some(u.tips) } else { .None } }
+
+/// The keys that do something at any time. What is shown next to a command comes from here.
+fn keys_of(m: Msg) -> str {
+    match m {
+        .OpenFinder => "⌘K"
+        .Explorer => "⌘B"
+        .CloseFront => "⌘W"
+        .Act(.Go(.NewGame)) => "⌘N"
+        .Act(.Go(.Settings)) => "⌘,"
+        _ => ""
+    }
+}
+
+/// The keys of a tab, counted from 1. Only nine have some.
+fn tab_keys(n: u64) -> str { if n >= 1 && n <= 9 { "⌘$n" } else { "" } }
+
+/// Between the panes, and around them.
+const GAP: f32 = 6.0
+const EXPLORER: f32 = 244.0
+priv const CHAT: f32 = 384.0
+priv const SMALL_CHAT: f32 = 336.0
+/// The buttons of the window lie on its upper left corner, and it is moved by this strip. So nothing in it is clicked.
+priv const TITLE_BAR: f32 = 34.0
+const STATUS_BAR: f32 = 26.0
+priv const MARGIN: f32 = 14.0
+/// Below this width the explorer gives way to the board.
+priv const WIDE: f32 = 1160.0
+/// What the three buttons of the window take on the left. Their middle is 16 points below the edge.
+priv const WINDOW_BUTTONS: f32 = 78.0
+priv const SMALLEST_BOARD: f32 = 290.0
+
+/// The side of the board in a window of this size. What is above and below it always has its place, so the board stays
+/// where it is.
+fn board_side(w: f32, h: f32, left: f32, chat: f32) -> f32 {
+    std.num.max<f32>(std.num.min<f32>(w - left - chat - 2.0 * GAP - 2.0 * MARGIN, h - TITLE_BAR - STATUS_BAR - TABS - 2.0 * BAR - 2.0 - 2.0 * MARGIN), SMALLEST_BOARD).floor()
+}
 
 pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
-    let look = Look { language: s.settings.language }
+    let look = Look.of(s)
+    if u.tip is .Some(t) {
+        look.named = t.id
+        look.named_at = t.at
+    }
+    let p = look.p
     let size = v.vp()
-    let open = size.w >= WIDE || u.menu
-    let nav = if open { NAV } else { NAV_SMALL }
-    let root = v.style(ui.Style { bg: .Some(color_of(PAPER)), color: .Some(color_of(INK)), font: look.font(14.0, false), pad: ui.Insets.all(GAP) })
-    v.row("root", ui.Box { h: .Fill, gap: GAP, style: root }) { mut v =>
-        v.col("nav", ui.Box { w: .Fixed(nav), h: .Fill, gap: 6.0 }) { mut v => draw_nav(s, look, open, size.w < WIDE, mut v) }
-        if s.screen == .Board && s.table != .Empty {
-            // Everything else has a fixed size; the board gets what is left.
-            let strips: f32 = (if s.notice is .Some(_) { 52.0 } else { 0.0 }) + (if s.research.is_empty() { 0.0 } else { 88.0 })
-            let side = std.num.min<f32>(size.w - nav - PANEL - 4.0 * GAP, size.h - 2.0 * GAP - 92.0 - strips)
-            let g = Grid { side: std.num.max<f32>(side, SMALLEST_BOARD) }
-            v.col("middle", ui.Box { w: .Fixed(g.side), h: .Fill, gap: 10.0 }) { mut v =>
-                draw_notice(s, look, mut v)
-                draw_research(s, look, mut v)
-                draw_board(s, u, look, g, mut v)
-                draw_controls(s, look, mut v)
-            }
-            v.scroll("panel", ui.Box { h: .Fill, gap: 12.0 }) { mut v => draw_panel(s, u, look, mut v) }
-        } else {
-            v.scroll("page", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-                v.col("width", ui.Box { max_w: 760.0, gap: 12.0 }) { mut v =>
-                    draw_notice(s, look, mut v)
-                    match s.screen {
-                        .NewGame => draw_new_game(s, u, look, mut v)
-                        .Records => draw_records(s, u, look, mut v)
-                        .Settings => draw_settings(s, u, look, mut v)
-                        .Problems | .Board => draw_problems(s, u, look, mut v)
+    let explorer = (size.w >= WIDE) != u.turned
+    let left = if explorer { GAP + EXPLORER + GAP } else { GAP }
+    let chat = if size.w >= WIDE { CHAT } else { SMALL_CHAT }
+    let on_board = s.screen == .Board && s.table != .Empty
+    let root = v.style(ui.Style { bg: .Some(color_of(p.sunken)), color: .Some(color_of(p.text)), font: look.font(BODY, false) })
+    if s.screen == .Welcome {
+        v.stack("root", ui.Box { h: .Fill, style: root }) { mut v => draw_welcome(s, u, look, TITLE_BAR, mut v) }
+        return
+    }
+    v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        v.col("frame", ui.Box { h: .Fill }) { mut v =>
+            draw_title(s, u, look, on_board, mut v)
+            v.row("body", ui.Box { h: .Fill, gap: GAP, pad: ui.Insets { left: GAP, right: GAP } }) { mut v =>
+                if explorer {
+                    v.col("explorer", ui.Box { w: .Fixed(EXPLORER), h: .Fill, style: pane(p.panel, mut v) }) { mut v => draw_explorer(s, u, look, on_board, size.h, mut v) }
+                }
+                v.row("area", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+                    if on_board || s.screen == .NewGame {
+                        let g = Grid { side: board_side(size.w, size.h, left, chat) }
+                        let middle = size.w - left - chat - 2.0 * GAP
+                        v.col("middle", ui.Box { h: .Fill, align: .Center, style: pane(p.ground, mut v) }) { mut v =>
+                            draw_tabs(s, u, look, on_board, middle, mut v)
+                            look.bar(mut v, "above") { mut v => if on_board { draw_above(s, u, look, mut v) } else { draw_players(u.conditions(s), look, mut v) } }
+                            v.spacer("over", .Fixed(1.0), .Fill)
+                            if on_board { draw_board(s, u, look, g, mut v) } else { draw_empty_board(look, g, mut v) }
+                            v.spacer("under", .Fixed(1.0), .Fill)
+                            draw_progress(s, look, on_board, g.side, mut v)
+                            look.bar(mut v, "below") { mut v => if on_board { draw_below(s, look, mut v) } }
+                        }
+                        v.col(if on_board { "chat" } else { "page" }, ui.Box { w: .Fixed(chat), h: .Fill, style: pane(p.panel, mut v) }) { mut v =>
+                            if on_board { draw_chat(s, u, look, chat, mut v) } else { draw_new_game(s, u, look, mut v) }
+                        }
+                    } else {
+                        v.col("page", ui.Box { h: .Fill, style: pane(p.ground, mut v) }) { mut v =>
+                            let width = size.w - left - GAP
+                            draw_tabs(s, u, look, on_board, width, mut v)
+                            match s.screen {
+                                .Records => draw_records(s, u, look, mut v)
+                                .Settings => draw_settings(s, u, look, mut v)
+                                .Home | .Welcome => draw_home(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS, mut v)
+                                .Problems | .Board | .NewGame => draw_problems(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS - BAR, mut v)
+                            }
+                        }
                     }
                 }
             }
+            draw_status(s, look, on_board, mut v)
         }
+        if u.finder is .Some(f) { draw_finder(f, look, size, mut v) }
+        if u.tip is .Some(t) { if u.tip_shows && !u.tip_over && v.is_hovered(t.id) { draw_tip(t, look, size, mut v) } }
     }
+    if u.finder is .Some(_) { return }
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenFinder)
+    v.key(.Char { ch: 'b' }, ui.Mods { cmd: true }, .Explorer)
+    v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .Act(.Go(.NewGame)))
+    v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Act(.Go(.Settings)))
+    v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseFront)
+    for n in 1..10u64 { v.key(.Char { ch: '0' + n.to_u32() }, ui.Mods { cmd: true }, .Front(n)) }
     if s.screen == .Board {
         v.key(.Left, ui.Mods {}, .Act(.Previous))
         v.key(.Right, ui.Mods {}, .Act(.Next))
@@ -159,19 +443,201 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_nav(s: tengen.app.State, look: Look, open: bool, can_close: bool, mut v: ui.View<Msg>) {
-    v.label_styled("Tengen", v.style(ui.Style { font: ui.Font.sized(if open { 22.0 } else { 17.0 }, 2), color: .Some(color_of(GREEN)), pad: ui.Insets { left: 12.0, top: 4.0, bottom: 10.0 } }))
-    if can_close { look.wide_button(mut v, "menu", look.say(.Menu), .Normal, .Menu) }
-    if !open { return }
-    let on_board = s.screen == .Board && s.table != .Empty
-    look.wide_button(mut v, "continue", look.say(.Continue), if on_board { .Chosen } else { .Quiet }, .Act(.Continue))
-    look.wide_button(mut v, "problems", look.say(.Problems), if s.screen == .Problems { .Chosen } else { .Quiet }, .Act(.Go(.Problems)))
-    look.wide_button(mut v, "game", look.say(.PlayKataGo), if s.screen == .NewGame { .Chosen } else { .Quiet }, .Act(.Go(.NewGame)))
-    look.wide_button(mut v, "records", look.say(.Records), if s.screen == .Records { .Chosen } else { .Quiet }, .Act(.Go(.Records)))
-    look.wide_button(mut v, "settings", look.say(.Settings), if s.screen == .Settings { .Chosen } else { .Quiet }, .Act(.Go(.Settings)))
-    if s.engine != .Ready {
-        v.col("engine", ui.Box { pad: ui.Insets { left: 12.0, top: 12.0 } }) { mut v => look.words(mut v, look.say(.EngineState(s.engine)), .Soft) }
+/// The name of a control below it, or above it at the bottom of the window, and never beyond an edge. It takes no clicks.
+priv fn draw_tip(t: Tip, look: Look, window: ui.Size, mut v: ui.View<Msg>) {
+    let keys = ui.Font.sized(SMALL, ui.FACE_MONO)
+    let w = std.num.min<f32>(v.measure_text(t.text, look.font(SMALL, false)).ceil() + 18.0 + (if t.keys.len > 0 { v.measure_text(t.keys, keys).ceil() + 8.0 } else { 0.0 }), window.w - 2.0 * GAP)
+    let (x, y) = tip_place(t.at, w, window)
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true })
+    v.row("tip", ui.Box { w: .Fixed(x + w), h: .Hug, style: layer, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        let chip = v.style(ui.Style { bg: .Some(color_of(look.p.selected)), radius: 5.0, shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.3, clip_children: true })
+        v.row("chip", ui.Box { w: .Fixed(w), h: .Fixed(TIP), gap: 8.0, align: .Center, style: chip, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+            look.small(mut v, t.text, look.p.text)
+            if t.keys.len > 0 { look.code(mut v, t.keys, SMALL, look.p.dim) }
+        }
     }
+    v.decorative()
+}
+
+const TIP: f32 = 24.0
+
+/// Where a name of this width is drawn: in the middle below its control, as far as the window allows.
+fn tip_place(at: ui.Rect, w: f32, window: ui.Size) -> (f32, f32) {
+    let x = std.num.max<f32>(std.num.min<f32>(at.x + at.w / 2.0 - w / 2.0, window.w - GAP - w), GAP)
+    let below = at.y + at.h + 5.0
+    (x.floor(), (if below + TIP > window.h - 2.0 { at.y - 5.0 - TIP } else { below }).floor())
+}
+
+/// An area of its own: it lies on the dark ground of the window, with round corners and no line around it.
+priv fn pane(ground: u32, mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(color_of(ground)), radius: ROUND_LARGE }) }
+
+/// Beside the three buttons of the window: the sign for the explorer, and where the user is, from the whole to the part. On
+/// the right what is there on every screen.
+priv fn draw_title(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+    let path: Vec<str> = []
+    let part: str = ""
+    if on_board && s.table == .Problem {
+        let p = s.solving[0].attempt.problem()
+        path.push(look.say(.Problems))
+        path.push(look.say(.LevelName(p.level)))
+        part = look.say(.ProblemNumber { n: number_of(s, p) })
+    } else if on_board {
+        let g = s.playing[0].clone()
+        path.push(look.say(.Games))
+        part = look.say(.Players { black: player_name(look, g.me, .Black, g.record.player(.Black) ?? ""), white: player_name(look, g.me, .White, g.record.player(.White) ?? "") })
+    } else {
+        match s.screen {
+            .NewGame => {
+                path.push(look.say(.Games))
+                part = look.say(.NewGame)
+            }
+            .Records => {
+                path.push(look.say(.Games))
+                part = look.say(.Records)
+            }
+            .Settings => part = look.say(.Settings)
+            .Home | .Welcome => part = look.say(.Home)
+            .Problems | .Board => {
+                path.push(look.say(.Problems))
+                part = look.say(.LevelName(u.level))
+            }
+        }
+    }
+    v.row("title", ui.Box { h: .Fixed(TITLE_BAR), gap: 6.0, align: .Center, pad: ui.Insets { left: WINDOW_BUTTONS, right: GAP + 2.0, bottom: 2.0 } }) { mut v =>
+        look.sign_button(mut v, "explorer", "sidebar.left", .Sidebar, .Explorer)
+        look.sign_button(mut v, "home", "house", .Home, .Act(.Go(.Home)))
+        v.row("where", ui.Box { gap: 7.0, align: .Center, pad: ui.Insets { left: 4.0 } }) { mut v =>
+            for i in 0..path.len() {
+                v.row_ix(i, ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                    look.line(mut v, path[i], .Soft)
+                    look.line(mut v, "/", .Soft)
+                }
+            }
+            look.one_line(mut v, "part", part, .Strong)
+        }
+        look.sign_button(mut v, "search", "magnifyingglass", .Search, .OpenFinder)
+        look.sign_button(mut v, "settings", "gearshape", .Settings, .Act(.Go(.Settings)))
+        let id = v.scope_id().child("new")
+        let style = v.style(ui.Style { bg: .Some(color_of(look.p.panel)), ..look.live(false, id) })
+        v.row("new", ui.Box { w: .Hug, h: .Fixed(CONTROL), gap: 4.0, align: .Center, style, pad: ui.Insets { left: 7.0, right: 11.0 } }) { mut v =>
+            look.sign(mut v, "plus", 11.0, look.p.dim)
+            look.line(mut v, look.say(.NewGame), .Plain)
+        }
+        v.on_click(.Act(.Go(.NewGame)))
+        look.name_it(mut v, id, look.say(.NewGame), keys_of(.Act(.Go(.NewGame))))
+        v.describe_label(look.say(.NewGame))
+    }
+}
+
+// ---------------------------------------------------------------- tabs
+
+const TABS: f32 = 36.0
+
+/// The problems and games that are open, in the order of their tabs.
+fn tabs_of(s: tengen.app.State) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for x in s.parked { all.push(x.tab) }
+    if s.table != .Empty { all.push(s.tab) }
+    all.sort()
+    move all
+}
+
+fn name_of_tab(look: Look, s: tengen.app.State, id: u64) -> Option<str> {
+    if s.table != .Empty && s.tab == id { return .Some(tab_name(look, s, s.table, s.solving, s.playing)) }
+    for x in s.parked { if x.tab == id { return .Some(tab_name(look, s, x.table, x.solving, x.playing)) } }
+    .None
+}
+
+priv fn tab_name(look: Look, s: tengen.app.State, table: tengen.app.Table, solving: Vec<tengen.app.Solving>, playing: Vec<tengen.app.Game>) -> str {
+    if table == .Problem { return problem_name(look, s, solving[0].attempt.problem()) }
+    let g = playing[0].clone()
+    if g.me is .Some(_) { "KataGo" } else { look.say(.Players { black: player_name(look, g.me, .Black, g.record.player(.Black) ?? ""), white: player_name(look, g.me, .White, g.record.player(.White) ?? "") }) }
+}
+
+/// What is open: the page, and every problem and game with what was left of it.
+priv fn draw_tabs(s: tengen.app.State, u: Ui, look: Look, on_board: bool, width: f32, mut v: ui.View<Msg>) {
+    let all = tabs_of(s)
+    let page = if on_board { u.page } else { s.screen }
+    // With more tabs only the one in front has the sign that closes it.
+    let roomy: u64 = if v.vp().w >= WIDE { 4 } else { 1 }
+    // A tab is as wide as its name, up to its share of the room.
+    let each = std.num.min<f32>((width - 2.0 * GAP) / (all.len() + 1).to_f32() - 4.0, 176.0)
+    v.row("tabs", ui.Box { h: .Fixed(TABS), gap: 4.0, align: .Center, pad: ui.Insets { left: GAP, right: GAP } }) { mut v =>
+        let (sign, name): (str, Text) = match page {
+            .NewGame => ("plus", .NewGame)
+            .Records => ("clock", .Records)
+            .Settings => ("gearshape", .Settings)
+            .Home | .Welcome => ("house", .Home)
+            .Problems | .Board => ("square.grid.3x3", .LevelName(u.level))
+        }
+        tab(look, mut v, each, 0, 1, !on_board, look.say(name), look.say(name), .None, .Act(.Go(if page is .Board | .Welcome { .Home } else { page }))) { mut v => look.sign(mut v, sign, 11.0, look.p.dim) }
+        for i in 0..all.len() {
+            let id = all[i]
+            let here = s.table != .Empty && s.tab == id
+            let close: Option<Msg> = if here && on_board { .Some(.CloseFront) } else if all.len() <= roomy { .Some(.Act(.Close { tab: id })) } else { .None }
+            if here {
+                draw_tab(s, look, each, id, i + 2, on_board, s.table, s.solving, s.playing, move close, mut v)
+                continue
+            }
+            for x in s.parked { if x.tab == id { draw_tab(s, look, each, id, i + 2, false, x.table, x.solving, x.playing, close.clone(), mut v) } }
+        }
+        v.spacer("rest", .Fill, .Fixed(1.0))
+    }
+}
+
+priv fn draw_tab(s: tengen.app.State, look: Look, w: f32, id: u64, n: u64, front: bool, table: tengen.app.Table, solving: Vec<tengen.app.Solving>, playing: Vec<tengen.app.Game>, move close: Option<Msg>, mut v: ui.View<Msg>) {
+    if table == .Problem {
+        let p = solving[0].attempt.problem()
+        let verdict = solving[0].attempt.verdict()
+        // The number comes first, because the end is cut off when there is little room.
+        let number = number_of(s, p)
+        tab(look, mut v, w, id, n, front, look.say(.LevelName(p.level)), problem_name(look, s, p), move close, .Act(.Switch { tab: id })) { mut v =>
+            match verdict {
+                .Some(.Solved) => look.sign(mut v, "checkmark", 10.0, look.p.good)
+                .Some(.Failed) => look.sign(mut v, "xmark", 10.0, look.p.danger)
+                .None => look.sign(mut v, "scope", 11.0, look.p.dim)
+            }
+            look.code(mut v, if number < 10 { "0$number" } else { "$number" }, CODE, if front { look.p.text } else { look.p.dim })
+        }
+        return
+    }
+    let g = playing[0].clone()
+    let mine = g.phase == .Turns && g.me == .Some(g.record.last().turn())
+    let name = tab_name(look, s, table, solving, playing)
+    tab(look, mut v, w, id, n, front, name, name, move close, .Act(.Switch { tab: id })) { mut v =>
+        if mine && !front { look.mark(mut v, .NeedsYou) } else if g.me is .Some(c) { look.stone_sign(mut v, c, 11.0) } else { look.sign(mut v, "doc.text", 11.0, look.p.dim) }
+    }
+}
+
+/// A tab. The one in front lies higher than the others.
+priv fn tab(look: Look, mut v: ui.View<Msg>, w: f32, id: u64, n: u64, front: bool, name: str, label: str, move close: Option<Msg>, move msg: Msg, sign: |mut ui.View<Msg>| -> ()) {
+    let here = v.id_at("tab", id)
+    let style = v.style(look.live(front, here))
+    // The cross of the tab in front lies on a brighter ground than other signs.
+    let on_tab = if front { Look { p: Palette { hover: look.p.pressed, pressed: look.p.line, ..look.p }, ..look } } else { look }
+    v.row_at("tab", id, ui.Box { w: .Hug, max_w: w, h: .Fixed(CONTROL), style }) { mut v =>
+        v.row("in", ui.Box { w: .Hug, max_w: w, h: .Fill, gap: 7.0, align: .Center, pad: ui.Insets { left: 9.0, right: if close is .Some(_) { 0.0 } else { 9.0 } } }) { mut v =>
+            sign(mut v)
+            v.row("name", ui.Box { w: .Hug, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => look.line(mut v, name, if front { .Plain } else { .Soft }) }
+            if move close is .Some(m) { on_tab.sign_button(mut v, "close", "xmark", .CloseTab, move m) }
+        }
+    }
+    v.on_click(move msg)
+    look.name_it(mut v, here, label, tab_keys(n))
+    v.describe_label(label)
+}
+
+fn problem_name(look: Look, s: tengen.app.State, p: tengen.core.Problem) -> str { "${look.say(.LevelName(p.level))} ${number_of(s, p)}" }
+
+// ---------------------------------------------------------------- around the board
+
+/// How far the board is in the moves, as a line under the board.
+priv fn draw_progress(s: tengen.app.State, look: Look, on_board: bool, width: f32, mut v: ui.View<Msg>) {
+    let part = if on_board && s.length() > 0 { s.view().to_f32() / s.length().to_f32() } else { 0.0 }
+    v.row("progress", ui.Box { w: .Fixed(width), h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(color_of(look.p.line)) }) }) { mut v =>
+        v.rect("done", ui.Box { w: .Fixed(width * part), h: .Fill, style: v.style(ui.Style { bg: .Some(color_of(look.p.faint)) }) })
+    }
+    v.decorative()
 }
 
 fn notice_text(n: tengen.app.Notice) -> Text {
@@ -182,60 +648,101 @@ fn notice_text(n: tengen.app.Notice) -> Text {
         .EngineSlow => .EngineSlow
         .EngineConfused => .EngineConfused
         .BadRecord(why) => .RecordRefused(why)
+        .BadAddress => .BadAddress
         .Store(why) => .StoreFailed(why)
         .FileSaved => .FileSaved
         .NoOtherProblem => .NoOtherProblem
     }
 }
 
-priv fn draw_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+/// Something the user should know: a strip over the page or the study panel, where it does not move the board.
+fn draw_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
     let .Some(n) = s.notice else { return }
-    strip(mut v, "notice", !(n is .FileSaved | .NoOtherProblem)) { mut v =>
-        v.col("text", ui.Box {}) { mut v => look.words(mut v, look.say(notice_text(n)), .Plain) }
+    let p = look.p
+    let bad = !(n is .FileSaved | .NoOtherProblem)
+    v.row("notice", ui.Box { gap: 8.0, pad: ui.Insets { left: 12.0, right: 8.0, top: 7.0, bottom: 7.0 }, style: v.style(ui.Style { bg: .Some(color_of(p.panel)) }) }) { mut v =>
+        v.col("sign", ui.Box { w: .Hug, pad: ui.Insets { top: 4.0 } }) { mut v => look.sign(mut v, if bad { "exclamationmark.triangle" } else { "checkmark" }, 12.0, if bad { p.danger } else { p.text }) }
+        v.col("text", ui.Box { gap: 6.0, pad: ui.Insets { top: 3.0, bottom: 3.0 } }) { mut v =>
+            look.words(mut v, look.say(notice_text(n)), .Plain)
+            if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+        }
         v.describe_live_polite()
-        if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
-        look.button(mut v, "close", .Close, .Normal, .Act(.CloseNotice))
+        look.sign_button(mut v, "close", "xmark", .Close, .Act(.CloseNotice))
     }
+    look.hairline(mut v, "notice line")
 }
 
-/// Says where the user is while a branch is open, and leads back.
-priv fn draw_research(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
-    if s.research.is_empty() { return }
-    let r = s.research[0].clone()
-    strip(mut v, "research", false) { mut v =>
-        v.col("lines", ui.Box { gap: 6.0 }) { mut v =>
-            v.row("where", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                look.words(mut v, look.say(.ResearchFrom { n: r.branch.fork(), table: s.table }), .Good)
-                if s.engine_thinks() { look.words(mut v, look.say(.EngineThinks), .Soft) }
-            }
-            v.row("ways", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                look.choice(mut v, "engine", look.say(.EngineAnswers), r.engine is .Some(_), .Act(.EngineAnswers(r.engine is .None)))
-                look.button(mut v, "fork", .BackToFork, .Normal, .Act(.BackToFork))
-                look.button(mut v, "main", if s.table == .Problem { .BackToProblem } else { .BackToGame }, .Main, .Act(.BackToMainLine))
-            }
+/// Whose turn it is, and what can be done with the position. In a branch: where it began, and the way back.
+priv fn draw_above(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    if !s.research.is_empty() {
+        let r = s.research[0].clone()
+        look.sign(mut v, "arrow.triangle.branch", 12.0, look.p.text)
+        look.one_line(mut v, "where", look.say(.ResearchFrom { n: r.branch.fork() }), .Strong)
+        // While it plays both colours, answering is no choice.
+        if !r.watch { look.check(mut v, "engine", look.say(.EngineAnswers), r.engine is .Some(_), .Act(.EngineAnswers(r.engine is .None))) }
+        look.button(mut v, "fork", .BackToFork, .Quiet, .Act(.BackToFork))
+        v.spacer("gap", .Fixed(4.0), .Fixed(1.0))
+        look.button(mut v, "main", if s.table == .Problem { .BackToProblem } else { .BackToGame }, .Normal, .Act(.BackToMainLine))
+        return
+    }
+    let in_turns = s.table == .Game && s.playing[0].phase == .Turns
+    if in_turns && u.doubt == .Some(.Resign) {
+        look.one_line(mut v, "sure", look.say(.ResignSure), .Strong)
+        look.button(mut v, "yes", .Resign, .Danger, .Act(.Resign))
+        look.button(mut v, "no", .KeepPlaying, .Normal, .Act(.CloseNotice))
+        return
+    }
+    // What is over has nobody's turn. Further back in a game it is still of interest who was to play.
+    let outcome: Option<tengen.core.Outcome> = if s.table == .Game && s.playing[0].phase == .Over && s.view() == s.length() { s.playing[0].outcome } else { .None }
+    let counting = s.table == .Game && s.playing[0].phase == .Counting
+    let verdict: Option<tengen.core.Verdict> = if s.table == .Problem { s.solving[0].attempt.verdict() } else { .None }
+    v.row("turn", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+        if in_turns && s.my_turn() {
+            look.mark(mut v, .NeedsYou)
+            look.one_line(mut v, "text", look.say(.YourTurn), .Signal)
+        } else if s.table == .Game && s.engine_thinks() {
+            look.mark(mut v, .Working)
+            look.one_line(mut v, "text", look.say(.EngineThinks), .Soft)
+        } else if outcome is .Some(o) {
+            look.sign(mut v, "flag.checkered", 12.0, look.p.text)
+            look.one_line(mut v, "text", look.say(.OutcomeOf(o)), .Plain)
+        } else if counting {
+            look.sign(mut v, "checklist", 12.0, look.p.text)
+            look.one_line(mut v, "text", look.say(.CountTitle), .Plain)
+        } else if verdict is .Some(x) {
+            look.sign(mut v, if x == .Solved { "checkmark" } else { "xmark" }, 12.0, if x == .Solved { look.p.good } else { look.p.danger })
+            look.one_line(mut v, "text", look.say(.VerdictName(x)), if x == .Solved { .Good } else { .Bad })
+        } else {
+            let turn = s.position().turn()
+            v.rect("stone", ui.Box.fixed(12.0, 12.0).with_style(v.style(look.stone(turn, 12.0, 1.0))))
+            look.one_line(mut v, "text", look.say(.ToPlay(turn)), .Plain)
         }
     }
+    v.describe_live_polite()
+    if in_turns && s.my_turn() { look.button(mut v, "pass", .Pass, .Quiet, .Act(.Pass)) }
+    if s.length() > 0 && ((s.table == .Problem && !s.is_solved()) || in_turns) { look.button(mut v, "back", .TakeBack, .Quiet, .Act(.TakeBack)) }
+    if s.table == .Problem { look.button(mut v, "again", .TryAgain, .Quiet, .Act(.TryAgain)) } else if s.view() > 0 { look.button(mut v, "compare", .Compare, .Quiet, .Act(.Compare)) }
+    look.button(mut v, "out", .PlayItOut, .Quiet, .Act(.PlayItOut))
+    if in_turns { look.button(mut v, "resign", .Resign, .Quiet, .Consider(.Resign)) }
 }
 
-priv fn draw_controls(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
-    v.row("moves", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        look.button(mut v, "previous", .PreviousMove, .Normal, .Act(.Previous))
-        look.words(mut v, look.say(.MoveOf { n: s.view(), all: s.length() }), .Soft)
-        look.button(mut v, "next", .NextMove, .Normal, .Act(.Next))
-        if s.view() < s.length() { look.button(mut v, "latest", .Latest, .Normal, .Act(.Show { ply: s.length() })) }
+/// The way through the moves.
+priv fn draw_below(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+    v.row("left", ui.Box { align: .Center }) { mut v =>
+        if s.can_watch() { look.button(mut v, "watch", if s.is_watching() { .StopWatching } else { .WatchEngine }, .Quiet, .Act(if s.is_watching() { .Halt } else { .WatchEngine })) }
     }
-    if !s.research.is_empty() { return }
-    v.row("study", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        if s.table == .Problem {
-            look.button(mut v, "again", .TryAgain, .Normal, .Act(.TryAgain))
-            if s.length() > 0 { look.button(mut v, "back", .TakeBack, .Normal, .Act(.TakeBack)) }
-        } else if s.view() > 0 {
-            look.button(mut v, "compare", .Compare, .Normal, .Act(.Compare))
-        }
-        look.button(mut v, "out", .PlayItOut, .Normal, .Act(.PlayItOut))
-        if s.table == .Game {
-            let marked = s.playing[0].record.is_bookmarked(s.playing[0].view)
-            look.button(mut v, "bookmark", if marked { .DropBookmark } else { .SetBookmark }, .Normal, .Act(.Bookmark))
-        }
+    look.sign_button(mut v, "first", "chevron.left.to.line", .FirstMove, .Act(.Show { ply: 0 }))
+    look.sign_button(mut v, "previous", "chevron.left", .PreviousMove, .Act(.Previous))
+    let style = v.style(ui.Style { font: ui.Font { align: .Center, line_height: CODE * 1.5, ..ui.Font.sized(CODE, ui.FACE_MONO) }, color: .Some(color_of(look.p.dim)) })
+    v.text_box("count", "${s.view()} / ${s.length()}", .Fixed(84.0), .Hug, style)
+    v.describe_label(look.say(.MoveOf { n: s.view(), all: s.length() }))
+    look.sign_button(mut v, "next", "chevron.right", .NextMove, .Act(.Next))
+    look.sign_button(mut v, "last", "chevron.right.to.line", .LastMove, .Act(.Show { ply: s.length() }))
+    let playing = s.replaying is .Some(_)
+    look.sign_button(mut v, "replay", if playing { "pause.fill" } else { "play.fill" }, if playing { .PauseReplay } else { .Replay }, .Act(if playing { .Halt } else { .Replay }))
+    v.row("right", ui.Box { justify: .End }) { mut v =>
+        if s.table != .Game || !s.research.is_empty() { return }
+        let marked = s.playing[0].record.is_bookmarked(s.playing[0].view)
+        look.sign_button(mut v, "bookmark", if marked { "bookmark.fill" } else { "bookmark" }, if marked { .DropBookmark } else { .SetBookmark }, .Act(.Bookmark))
     }
 }

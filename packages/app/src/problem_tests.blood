@@ -29,10 +29,10 @@ test "given a problem, when a move outside the tree is played, then KataGo answe
     // Then
     assert s.results.is_empty() && s.solving[0].attempt.len() == 0
     assert s.research[0].branch.len() == 2
-    assert asked[0].only.get()?.has(at(1, 0)?) && !asked[0].only.get()?.has(at(15, 15)?)
+    assert asked[0].only == .Some(Local { points: s.solving[0].attempt.problem().area(), moves: 1 })
 }
 
-test "given free research in a problem, when KataGo would rather pass, then it is undecided, not failed" {
+test "given free research in a problem, when KataGo passes, then the user is to move and nothing has failed" {
     // Given
     let s = solving()?
     let asked = queries(s.act(.Click(at(6, 3)?)))
@@ -41,7 +41,7 @@ test "given free research in a problem, when KataGo would rather pass, then it i
     let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([.Pass]) })
 
     // Then
-    assert s.research[0].undecided && s.results.is_empty()
+    assert s.passed() == .Some(.NothingLeft) && s.position().turn() == .Black && s.results.is_empty()
 }
 
 test "given an engine that does not answer in free research, when the time is over, then no failure is recorded" {
@@ -83,7 +83,7 @@ test "given a hint, when the problem is solved, then it is due again on the next
     assert standing(s.results, corner()?, 100) == .Later && standing(s.results, corner()?, 101) == .Due
 }
 
-test "given a try with hints, when the user starts over, then there are no hints and no moves" {
+test "given a try with hints, when the user starts over, then there are no hints and no moves, and the help is remembered" {
     // Given
     let s = solving()?
     let _ = s.act(.Hint)
@@ -93,7 +93,7 @@ test "given a try with hints, when the user starts over, then there are no hints
     let _ = s.act(.TryAgain)
 
     // Then
-    assert s.solving[0].hints == 0 && s.length() == 0 && !s.solving[0].helped
+    assert s.solving[0].hints == 0 && s.length() == 0 && s.solving[0].helped
 }
 
 test "given results of several days, when a level is summed up, then failures solved later and those never tried again are apart" {
@@ -189,4 +189,237 @@ test "given a reviewed failure, when only a try without review came later, then 
 
     // When / Then
     assert retention(results, .Elementary) == Retention { never_again: 1 }
+}
+
+test "given a solved problem, when a point is clicked, then no stone is played and no branch opens" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(1, 0)?))
+    let moves = s.length()
+
+    // When
+    let after = s.act(.Click(at(6, 3)?))
+
+    // Then
+    assert s.is_solved() && s.length() == moves && s.research.is_empty()
+    assert after.is_empty()
+}
+
+test "given a solved problem that shows an earlier position, when a point is clicked, then no branch opens" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(1, 0)?))
+    let _ = s.act(.Show { ply: 0 })
+
+    // When
+    let _ = s.act(.Click(at(6, 3)?))
+
+    // Then
+    assert s.research.is_empty() && s.view() == 0
+}
+
+test "given a solved problem, when a move is taken back, then it stays solved" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // When
+    let _ = s.act(.TakeBack)
+
+    // Then
+    assert s.is_solved() && s.results.len() == 1
+}
+
+test "given a solved problem, when the user tries again, then moves are played again" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(1, 0)?))
+    let _ = s.act(.TryAgain)
+
+    // When
+    let _ = s.act(.Click(at(0, 0)?))
+
+    // Then
+    assert s.solving[0].attempt.verdict() == .Some(.Failed)
+}
+
+test "given a solved problem, when the user wants to play it out, then the board takes moves in a branch" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(1, 0)?))
+    let _ = s.act(.PlayItOut)
+
+    // When
+    let _ = s.act(.Click(at(6, 3)?))
+
+    // Then
+    assert s.research.len() == 1 && s.research[0].branch.len() == 1
+}
+
+test "given a hint and a new start, when the problem is solved on the same day, then it was solved with help" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Hint)
+    let _ = s.act(.TryAgain)
+
+    // When
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // Then
+    assert s.results[0].solved && s.results[0].helped
+}
+
+test "given a hint, when the user starts over on the next day, then the help is forgotten" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Hint)
+
+    // When
+    let _ = s.hear(.Tick { at_ms: 2000, unix: 0, day: 101 })
+    let _ = s.act(.TryAgain)
+
+    // Then
+    assert !s.solving[0].helped
+}
+
+test "given a problem solved without help, when the user asks about it and solves it again, then that is without help as well" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(1, 0)?))
+    let _ = s.act(.Compare)
+
+    // When
+    let _ = s.act(.TryAgain)
+
+    // Then
+    assert s.results[0].clean() && !s.solving[0].helped
+}
+
+test "given a pass of KataGo in a problem, when the user plays again, then the stone is the user's and KataGo is asked" {
+    // Given
+    let s = solving()?
+    let asked = queries(s.act(.Click(at(6, 3)?)))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([.Pass]) })
+
+    // When
+    let next = queries(s.act(.Click(at(7, 3)?)))
+
+    // Then
+    assert s.position().at(at(7, 3)?) == .Some(.Black) && next.len() == 1 && s.passed() is .None
+}
+
+/// A problem in the bottom left corner, played out to where Black can take the stone at B1 in a ko with A1.
+priv fn before_a_ko() -> State fails { tengen.core.BadProblem, NotFound } {
+    let head = "TGID[k1]TGVE[1]TGSO[made for a test]TGPE[own work]TGLV[elementary]TGAC[unconditional]TGKE[ar]TGHE[en:a][zh:b][ko:c][ja:d]TGRV[machine]TGGO[kill]TGTA[ar][aq][ap][bp]"
+    let stones = "AB[ds][dr][dq][dp][ao][bo][co][do]AW[ar][cr][aq][cq][ap][bp]"
+    let p = tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$head$stones(;B[cp]TGRE[solved])(;B[br];W[bs]TGRE[failed]))"))?
+    let s = State.new()
+    let _ = s.hear(.Started(Stored { problems: [p], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = s.hear(.EngineReady)
+    let _ = s.act(.OpenProblem { id: "k1" })
+    let _ = s.act(.PlayItOut)
+    let _ = s.act(.EngineAnswers(false))
+    for (col, row) in [(1u64, 17u64), (1u64, 18u64), (2u64, 18u64), (2u64, 15u64)] { let _ = s.act(.Click(at(col, row)?)) }
+    let _ = s.act(.EngineAnswers(true))
+    s
+}
+
+test "given a ko that KataGo may not take back, when it passes, then the reason is the ko" {
+    // Given
+    let s = before_a_ko()?
+    let asked = queries(s.act(.Click(at(0, 18)?)))
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([.Pass]) })
+
+    // Then
+    assert s.position().at(at(1, 18)?) is .None && s.passed() == .Some(.Ko)
+}
+
+test "given a failure from yesterday, when its solution is shown and copied in another try, then the problem is not solved without help" {
+    // Given
+    let s = solving()?
+    let _ = s.act(.Click(at(0, 0)?))
+    let _ = s.hear(.Tick { at_ms: 2000, unix: 0, day: 101 })
+    let _ = s.act(.ShowSolution)
+    let _ = s.act(.TryAgain)
+
+    // When
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // Then
+    assert s.is_solved() && standing(s.results, corner()?, 101) != .Solved
+}
+
+/// A failure from day 100 that is still open on the next day.
+priv fn failed_yesterday() -> State fails { tengen.core.BadProblem, NotFound } {
+    let s = solving()?
+    let _ = s.act(.Click(at(0, 0)?))
+    let _ = s.hear(.Tick { at_ms: 2000, unix: 0, day: 101 })
+    s
+}
+
+test "given a failure from yesterday, when the move is taken back and hints show the first move, then the next try had help" {
+    // Given
+    let s = failed_yesterday()?
+    let _ = s.act(.TakeBack)
+    let _ = s.act(.Hint)
+    let _ = s.act(.Hint)
+    let _ = s.act(.Hint)
+
+    // When
+    let _ = s.act(.TryAgain)
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // Then
+    assert s.is_solved() && standing(s.results, corner()?, 101) != .Solved
+}
+
+test "given a failed problem, when the user asks about the right move, then only that move is shown, and it is help" {
+    // Given
+    let s = failed_yesterday()?
+    let _ = s.act(.Show { ply: 0 })
+    let _ = s.act(.PointAt)
+    let _ = s.act(.Click(at(1, 0)?))
+
+    // When
+    let _ = s.act(.Ask { text: "and this?" })
+    let shown = s.entries[0].variations.clone()
+    let _ = s.act(.TryAgain)
+
+    // Then
+    assert shown.len() == 1 && shown[0].origin == .Reviewed(.Solved) && shown[0].turns.len() == 1
+    assert s.solving[0].helped
+}
+
+test "given a hint, when the app starts again on the same day, then it is still help" {
+    // Given
+    let s = solving()?
+    let asked = s.act(.Hint)
+    let .SaveHelp(help) = asked[0] else { return assert false }
+
+    // When
+    let again = State.new()
+    let _ = again.hear(.Tick { at_ms: 1000, unix: 0, day: 100 })
+    let _ = again.hear(.Started(Stored { help: .Some(help.clone()), problems: [corner()?], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = again.act(.OpenProblem { id: "t1" })
+
+    // Then
+    assert again.solving[0].helped
+}
+
+test "given a hint, when the app starts again on the next day, then it is forgotten" {
+    // Given
+    let s = solving()?
+    let asked = s.act(.Hint)
+    let .SaveHelp(help) = asked[0] else { return assert false }
+
+    // When
+    let again = State.new()
+    let _ = again.hear(.Tick { at_ms: 1000, unix: 0, day: 101 })
+    let _ = again.hear(.Started(Stored { help: .Some(help.clone()), problems: [corner()?], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = again.act(.OpenProblem { id: "t1" })
+
+    // Then
+    assert !again.solving[0].helped
 }

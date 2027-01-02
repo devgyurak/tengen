@@ -55,3 +55,46 @@ test "given the texts of every language, when they have values, then they show t
     assert incomplete(.Korean)? == none
     assert incomplete(.Japanese)? == none
 }
+
+test "given estimates inside a sentence, when they are read, then they are words of every language" {
+    // Given
+    let none: Vec<str> = []
+
+    // When / Then
+    assert not_in_words() == none
+}
+
+test "given the steps of an answer, when KataGo has the line, then its name is there once" {
+    // Given
+    let none: Vec<str> = []
+
+    // When / Then
+    assert named_twice() == none
+}
+
+test "given a sentence with a move and an estimate, when it is shown, then both are written for the language" {
+    // Given
+    let look = Look { language: .English, p: LIGHT }
+    let turn = tengen.core.Turn { color: .White, play: .Play(spot("Q4")?) }
+    let variation = tengen.app.Variation { origin: .Best, turns: [turn], lead: .Some(-27), visits: 1 }
+
+    // When
+    let checked = tengen.app.checked_text("After {A1} it is {A=}.", [variation.clone()], true, claims_in)
+
+    // Then
+    assert sentence_text(look, checked.sentences[0], [variation]) == "After Q4 it is 2.7 points for White."
+}
+
+test "given sentences about a pass or a move elsewhere, when they are read, then the claim is found" {
+    // Given
+    let none: Vec<str> = []
+    let sentences = [
+        "Black should pass.", "흑은 패스해야 합니다.", "这里应该停一手。", "黒はパスです。", "Black skips the turn.", "흑은 한 번 쉬어도 됩니다.", "흑은 차례를 넘깁니다.", "黒は着手を放棄します。",
+        "White can tenuki.", "백은 손을 빼도 됩니다.", "白可以脱先。", "白は手抜きできます。", "White can play somewhere else.", "White can play on another part of the board.",
+        "백은 다른 곳에 두어도 됩니다.", "白可以在别处落子。", "白可以走其他地方。", "白は手抜くことができます。", "白は他の場所に打てます。",
+    ]
+
+    // When / Then
+    assert except(sentences, { s => claims_in(s).unmarked }) == none
+    assert except(["This connects the stones.", "두 돌을 잇습니다.", "连接两块棋。", "石をつなぎます。"], { s => !claims_in(s).unmarked }) == none
+}
