@@ -42,8 +42,24 @@ fn japanese(t: Text) -> str {
         .Begin => "始める"
         // Navigation
         .Continue => "続きから"
+        .Curriculum => "カリキュラム"
+        .SubjectName(x) => match x {
+            .Rules => "ルール"
+            .Connecting => "つなぎと切り"
+            .Tesuji => "手筋"
+            .Life => "死活"
+            .Shape => "石の形"
+            .Joseki => "定石"
+            .Opening => "布石"
+            .Fighting => "攻めと打ち込み"
+            .Endgame => "ヨセ"
+            .Classics => "古典詰碁"
+        }
+        .ProblemsStep => "死活の問題"
         .Lessons => "レッスン"
+        .LaterLessons => "発展レッスン"
         .LessonUnreviewed => "このレッスンの手順はプログラムで確認しました。人による確認はまだです。"
+        .LessonUnproven => "このレッスンの内容は計算で証明されたものではなく、人による確認もまだです。"
         .PageSolved => "正解です。"
         .PageFailed => "この手ではうまくいきません。盤上の応手を見てください。"
         .PageFailedAlone => "この手では目的を果たせません。別の手を試してください。"
@@ -55,7 +71,7 @@ fn japanese(t: Text) -> str {
         .ProblemsOf(x) => "${level_ja(x)}の死活を解く"
         .CourseTitle(x) => "おすすめの順番：${level_ja(x)}"
         .GoOnWith(x) => "${level_ja(x)}へ進む"
-        .StartAdvice { level, lessons, problems } => "おすすめ（${level_ja(level)}）：まずレッスンを$lessons個、次に死活を$problems問、そして19路で対局します。どれもいつでも開けます。"
+        .StartAdvice { level, lessons, problems, later } => "おすすめ（${level_ja(level)}）：まずレッスンを$lessons個、次に死活を$problems問、${if later == 0 { "" } else { "続いて発展レッスンを$later個、" }}そして19路で対局します。どれもいつでも開けます。"
         .LessonBoard { latest } => "盤の一部。最後の手：$latest"
         .Problems => "詰碁"
         .Games => "対局"
@@ -72,6 +88,7 @@ fn japanese(t: Text) -> str {
             .Intermediate => "5〜9手の読み。ウッテガエシ、ダメヅマリ。9〜1級。"
             .Advanced => "9手以上の読み。手筋の組み合わせ、多くの変化。有段者。"
         }
+        .LevelRange(x) => match x { .Introductory => "30〜18級", .Elementary => "17〜10級", .Intermediate => "9〜1級", .Advanced => "有段" }
         .Solved { solved, all } => "$all問中 $solved問 正解"
         .DueCount { n } => "復習 $n問"
         .StandingOf(x) => match x {

@@ -1,4 +1,5 @@
-/// Lessons about one idea each, and the order in which to learn: the ideas of a level, then its problems, then a game.
+/// Lessons about one idea each, and the order in which to learn: what the problems of a level build on, then those problems,
+/// then the other lessons of the level, then a game.
 /// A lesson has a board of its own and nothing to do with KataGo. What is open on the large board goes on behind it:
 /// KataGo still answers the last move of a game there, as it does behind every other page.
 namespace tengen.app
@@ -118,10 +119,15 @@ priv fn State.learn(mut s: State) {
     s.out.push(.SaveLearned(s.learned.clone()))
 }
 
-/// The lesson after the one that is open.
+/// The lesson after the one that is open, in the same part of its level. After the last one something else comes next.
 pub fn State.next_lesson(s: State) -> Option<u64> {
     if s.studying.is_empty() { return .None }
-    for i in 0..s.lessons.len() { if s.lessons[i].id == s.studying[0].lesson.id && i + 1 < s.lessons.len() { return .Some(i + 1) } }
+    let now = s.studying[0].lesson.clone()
+    for i in 0..s.lessons.len() {
+        if s.lessons[i].id != now.id || i + 1 >= s.lessons.len() { continue }
+        let next = s.lessons[i + 1].clone()
+        return if next.level == now.level && next.subject.comes_first() == now.subject.comes_first() { .Some(i + 1) } else { .None }
+    }
     .None
 }
 
@@ -136,11 +142,16 @@ pub enum Advice {
     Game
 }
 
-/// The way through one level, in the order of most textbooks: its ideas, then its problems, and then a whole game.
+/// The way through one level, in the order of most textbooks: the lessons about reading, the problems, the lessons about the
+/// whole board, and then a game.
 @derive(Copy, Eq, Show)
 pub struct Course {
+    /// What comes before the problems (`Subject.comes_first`).
     pub lessons: u64 = 0
     pub learned: u64 = 0
+    /// The other lessons, which a level may lack.
+    pub later: u64 = 0
+    pub later_learned: u64 = 0
     pub problems: u64 = 0
     /// Solved without help, also those that no person has reviewed yet: this only says what comes next.
     pub solved: u64 = 0
@@ -152,10 +163,17 @@ pub struct Course {
 pub fn State.course(s: State, level: tengen.core.Level) -> Course {
     let out = Course {}
     let lesson: Option<u64> = .None
+    let later: Option<u64> = .None
     for i in 0..s.lessons.len() {
         if s.lessons[i].level != level { continue }
-        out.lessons += 1
-        if s.learned.contains(s.lessons[i].id) { out.learned += 1 } else if lesson is .None { lesson = .Some(i) }
+        let learned = s.learned.contains(s.lessons[i].id)
+        if s.lessons[i].subject.comes_first() {
+            out.lessons += 1
+            if learned { out.learned += 1 } else if lesson is .None { lesson = .Some(i) }
+        } else {
+            out.later += 1
+            if learned { out.later_learned += 1 } else if later is .None { later = .Some(i) }
+        }
     }
     for p in s.problems {
         if p.level != level { continue }
@@ -166,18 +184,20 @@ pub fn State.course(s: State, level: tengen.core.Level) -> Course {
         out.next = .Lesson(i)
         return out
     }
-    if out.solved < out.problems {
-        // What was failed today comes back another day, so it holds nobody up.
-        for wanted in [Standing.Due, Standing.New] {
-            for i in 0..s.problems.len() {
-                if s.problems[i].level == level && standing(s.results, s.problems[i], s.day) == wanted {
-                    out.next = .Problem(i)
-                    return out
-                }
+    // What was failed today comes back another day, so it holds nobody up.
+    for wanted in [Standing.Due, Standing.New] {
+        for i in 0..s.problems.len() {
+            if s.problems[i].level == level && standing(s.results, s.problems[i], s.day) == wanted {
+                out.next = .Problem(i)
+                return out
             }
         }
+    }
+    if later is .Some(i) {
+        out.next = .Lesson(i)
         return out
     }
+    if out.solved < out.problems { return out }
     for i in 0..tengen.core.LEVELS.len() { if tengen.core.LEVELS[i] == level && i + 1 < tengen.core.LEVELS.len() { out.then = .Some(tengen.core.LEVELS[i + 1]) } }
     out
 }

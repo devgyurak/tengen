@@ -1,0 +1,15 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[base]TGVE[1]TGLV[elementary]TGSU[opening]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:A base on the side][zh:根据与拆二][ko:근거와 벌림][ja:根拠とヒラキ]
+(;PL[W]AB[jq][mq]
+TGTX[en:Stones on the side need room for two eyes. From one stone on the third line you can extend two spaces. If White pushes in between, Black connects below, and White loses the stones by insisting.][zh:边上的棋子需要做出两只眼的空间。三线上的一颗子可以拆二。白棋从中间冲进来，黑棋在下面连接；白棋硬要切断，反而会被吃掉。][ko:변에 있는 돌에는 두 눈을 낼 자리가 필요합니다. 3선의 돌 하나에서는 두 칸을 벌릴 수 있습니다. 백이 사이로 들어와도 흑은 아래로 이어지고, 백이 고집하면 돌을 잃습니다.][ja:辺の石には二眼を作る場所が必要です。三線の石一つからは二間にヒラけます。白が間に入ってきても黒は下でつながり、白が無理をすると石を失います。]
+;W[lq]
+;B[lp]
+;W[mp]
+;B[lr]
+;W[kq]
+;B[kp]
+;W[kr]
+;B[jr])
+(;PL[B]AB[jq][jp][nq]
+TGTX[en:Two stones standing on each other are stronger, so from them three spaces are possible. Count the height of the wall and add one. Closer is safe but narrow; wider can be cut.][zh:两颗子立在一起更有力，可以拆三，所谓“立二拆三”。墙的高度加一，就是合适的距离。拆得近虽然安全，却太窄；拆得太远就会被切断。][ko:돌 두 개가 서 있으면 힘이 세서 세 칸을 벌릴 수 있습니다. 벽의 높이에 하나를 더하면 알맞은 간격입니다. 더 좁으면 안전하지만 옹색하고, 더 넓으면 끊길 수 있습니다.][ja:二つ立った石は強いので、三間にヒラけます。「二立三析」といい、壁の高さに一を足すのが目安です。狭いと安全でも窮屈で、広すぎると切られます。]))

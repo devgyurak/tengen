@@ -43,8 +43,24 @@ fn english(t: Text) -> str {
         .Begin => "Begin"
         // Navigation
         .Continue => "Continue"
+        .Curriculum => "Course"
+        .SubjectName(x) => match x {
+            .Rules => "Rules"
+            .Connecting => "Connecting and cutting"
+            .Tesuji => "Tesuji"
+            .Life => "Life and death"
+            .Shape => "Shape"
+            .Joseki => "Joseki"
+            .Opening => "Opening"
+            .Fighting => "Attack and invasion"
+            .Endgame => "Endgame"
+            .Classics => "Classics"
+        }
+        .ProblemsStep => "Problems"
         .Lessons => "Lessons"
+        .LaterLessons => "More lessons"
         .LessonUnreviewed => "A program has checked the moves of this lesson. No person has reviewed it yet."
+        .LessonUnproven => "What this lesson says is not proved by calculation, and no person has reviewed it yet."
         .PageSolved => "That is right."
         .PageFailed => "This does not work: look at the answer on the board."
         .PageFailedAlone => "This move does not do it. Try another one."
@@ -56,7 +72,7 @@ fn english(t: Text) -> str {
         .ProblemsOf(x) => "Problems: ${level_en(x)}"
         .CourseTitle(x) => "Recommended order: ${level_en(x)}"
         .GoOnWith(x) => "Go on to ${level_en(x)}"
-        .StartAdvice { level, lessons, problems } => "Recommended for ${level_en(level)}: ${if lessons == 1 { "1 lesson" } else { "$lessons lessons" }} first, then ${if problems == 1 { "1 problem" } else { "$problems problems" }}, then a 19×19 game. You can open anything at any time."
+        .StartAdvice { level, lessons, problems, later } => "Recommended for ${level_en(level)}: ${if lessons == 1 { "1 lesson" } else { "$lessons lessons" }} first, then ${if problems == 1 { "1 problem" } else { "$problems problems" }}, ${if later == 0 { "" } else if later == 1 { "1 more lesson, " } else { "$later more lessons, " }}then a 19×19 game. You can open anything at any time."
         .LessonBoard { latest } => "Part of a board. Last move: $latest"
         .Problems => "Life and death"
         .Games => "Games"
@@ -73,6 +89,7 @@ fn english(t: Text) -> str {
             .Intermediate => "Read 5–9 moves. Snapbacks, shortage of liberties. About 9–1 kyu."
             .Advanced => "Read 9 moves and more. Combined techniques, many branches. Dan level."
         }
+        .LevelRange(x) => match x { .Introductory => "30–18 kyu", .Elementary => "17–10 kyu", .Intermediate => "9–1 kyu", .Advanced => "dan" }
         .Solved { solved, all } => "$solved of $all solved"
         .DueCount { n } => "$n to review"
         .StandingOf(x) => match x {

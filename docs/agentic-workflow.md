@@ -56,7 +56,7 @@ State is in `.git/agentic/`. Deleting that folder is safe; recorded acks are los
 | `architecture` | A package uses what its layer may not use. See [architecture](architecture.md#the-guard) |
 | `docs` | A document was left behind. See [doc sync](#doc-sync) |
 | `blood` | `blood check`, `lint` or `test` fails, a test is skipped, or fewer tests ran than the files hold |
-| `problems` | The solver disagrees with a file in `content/problems/` or `content/lessons/`, a level lacks problems to live or to kill or a lesson, or a problem or lesson changed without a new version. See [problems](problems.md) |
+| `problems` | The solver disagrees with a file in `content/problems/` or `content/lessons/`, a level lacks problems to live or to kill or a lesson, or a problem or lesson has another position, other moves or another level without a new version. See [problems](problems.md) |
 | `selftest` | The tests of hooks, guard, checks or the opencode plugin fail, or were skipped because the compiler is missing |
 
 Without Blood code the group `blood` has only an empty workspace to check.

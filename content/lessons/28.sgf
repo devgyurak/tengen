@@ -1,0 +1,12 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[star-approach]TGVE[1]TGLV[elementary]TGSU[joseki]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:The approach to the star point][zh:小飞挂角][ko:화점 날일자걸침][ja:星への小ゲイマガカリ]
+(;PL[W]AB[dd]
+TGTX[en:A joseki is a sequence in a corner that is fair to both. Here White approaches, Black answers on the other side, White slides, Black keeps the corner, and White makes a base. Nobody is ahead, and both are safe.][zh:定式是双方在角上都能满意的下法。这里白棋挂角，黑棋在另一边应，白棋飞进角，黑棋守角，白棋拆边安定。双方都不吃亏，也都安全。][ko:정석은 귀에서 두 쪽이 다 만족하는 수순입니다. 여기서는 백이 걸치고, 흑이 반대쪽을 받고, 백이 미끄러지고, 흑이 귀를 지키고, 백이 벌려 근거를 만듭니다. 누구도 손해가 없고 둘 다 안정됩니다.][ja:定石とは、隅で双方が納得できる手順です。ここでは白がカカり、黒が反対側を受け、白がすべり、黒が隅を守り、白がヒラいて根拠を作ります。どちらも損がなく、どちらも安定します。]
+;W[fc]
+;B[cf]
+;W[db]
+;B[cc]
+;W[ic])
+(;PL[B]AB[dd][cf][cc]AW[fc][db][ic]
+TGTX[en:Remember the reasons, not only the order. The black stone on the 3-3 point keeps the corner and takes eyes from White. The white stone farther along the top gives White room for two eyes. If one side leaves such a move out, the other one plays near it.][zh:不要只背次序，要记住理由。三三的黑子守住了角，也夺走白棋的眼位。上边拆开的白子让白棋有了做两只眼的空间。一方不下这样的棋，另一方就会走到那里。][ko:순서만 외우지 말고 까닭을 기억하세요. 삼삼의 흑돌은 귀를 지키면서 백의 눈 자리를 빼앗습니다. 위쪽으로 벌린 백돌은 백에게 두 눈을 낼 자리를 줍니다. 한쪽이 이런 수를 빠뜨리면 상대가 그 근처에 둡니다.][ja:手順だけでなく理由を覚えましょう。三々の黒石は隅を守り、白の眼形を奪います。上辺にヒラいた白石は、白に二眼を作る場所を与えます。一方がこうした手を省くと、相手がその近くに打ちます。]))

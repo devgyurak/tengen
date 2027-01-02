@@ -63,7 +63,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `record` | A game: an SGF with rules, komi, moves, result and bookmarks. Rules that it does not name are for the user to choose |
 | `problem` | A problem, its reviewed tree, and attempts at it. A move outside the tree gets no verdict |
 | `draft` | A problem in a file of the user: which lines its marks call right or wrong, its target and goal, and the file that the app keeps |
-| `lesson` | A lesson and its pages: words, a board, moves to look at, or an exercise (`Drill`) |
+| `lesson` | A lesson with its subject and its pages: words, a board, moves to look at, or an exercise (`Drill`) |
 
 ## The use cases
 
@@ -152,13 +152,13 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | --- | --- |
 | `window` | Messages, what only the window knows (typed text, forms, a question like "really resign?", the finder), the areas of the window with their edges, the tabs |
 | `bars` | What is above and below the board: whose turn it is, what can be done, the graph of the lead, and the menus (`menu_rows`) |
-| `sidebar` | The explorer with the lessons, the problems or the games, the list of moves, and the line at the bottom with the state of KataGo and the coach |
+| `sidebar` | The explorer with the curriculum, the problems or the games, the list of moves, and the line at the bottom with the state of KataGo and the coach |
 | `finder` | ⌘K: everything that can be opened or done, found by a few letters (`commands`) |
 | `board` | The board: points to places and back (`Grid`), everything marked on it (`marks`), and the small boards of problems and variations (`draw_diagram`) |
 | `compose`, `flow` | Places to write, and how a text is parted into lines, with the moves in it that can be clicked |
 | `chat` | The chat beside the board: task, hints, result, count, questions with the steps of their answers, and the field for the next one |
 | `own` | The page that asks about an imported problem |
-| `lessons` | The page of a lesson, the lessons in the explorer, and the three recommended steps on the home page |
+| `lessons` | The page of a lesson, the curriculum in the explorer, and the recommended steps on the home page |
 | `start` | The home page (the next problem and the last game as two boards, `going_on`, what is due, a bar for each level) and the introduction of the first start |
 | `pages` | Problems, new game, and the settings in four parts (`Part`) |
 | `records` | The table of game records: what is listed and in which order (`listed`), and which columns have room (`columns_for`) |

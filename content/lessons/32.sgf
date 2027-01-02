@@ -1,0 +1,23 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[sente-gote]TGVE[1]TGLV[intermediate]TGSU[endgame]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:Sente and gote][zh:先手与后手][ko:선수와 후수][ja:先手と後手]
+(;PL[B]AB[eb][fb][gb][hb][ib]AW[jb][kb][lb][mb][nb]
+TGTX[en:The last open border on this edge. Black bends in, White blocks, Black connects. White may now play elsewhere. Black began and White has the next move: that is gote.][zh:这条边上最后没定的边界。黑棋扳，白棋挡，黑棋粘。现在白棋可以下别处。黑棋先动手，下一手却归白棋：这叫后手。][ko:이 변에 마지막으로 남은 경계입니다. 흑이 젖히고, 백이 막고, 흑이 잇습니다. 이제 백은 다른 곳에 둘 수 있습니다. 흑이 시작했는데 다음 수는 백의 것입니다. 이것이 후수입니다.][ja:この辺に最後に残った境界です。黒がハネ、白が押さえ、黒がツギます。これで白はほかへ打てます。黒から始めて、次の手は白のもの。これが後手です。]
+;B[ja]
+;W[ka]
+;B[ia])
+(;PL[W]AB[eb][fb][gb][hb][ib]AW[jb][kb][lb][mb][nb]
+TGTX[en:Here White plays first. Compare the two results: Black has one point less and White one point more. So the place is worth two points, and nobody hurries to take it.][zh:这次白棋先下。比较两个结果：黑棋少一目，白棋多一目。所以这里值两目，谁也不急着下。][ko:이번에는 백이 먼저 둡니다. 두 결과를 견주어 보세요. 흑집은 한 집 줄고 백집은 한 집 늘었습니다. 그래서 이곳은 두 집짜리이고, 누구도 서두르지 않습니다.][ja:今度は白が先に打ちます。二つの結果を比べてください。黒地は一目減り、白地は一目増えました。だからここは二目の価値で、どちらも急ぎません。]
+;W[ia]
+;B[ha]
+;W[ja])
+(;PL[B]AB[eb][fb][gb][hb][ib]AW[jc][kc][lc][mc][nc][oc][pc][qc]
+TGTX[en:Here the white side is open along the edge. Black jumps in far, and White has to answer each move to stop it. In the end it is Black's turn again: that is sente. Such moves come first. This one is called the monkey jump.][zh:这里白棋的边上是敞开的。黑棋远远地伸进去，白棋每一手都要应才能挡住。最后又轮到黑棋：这叫先手。这样的棋要先下。这手棋叫作“仙鹤大伸腿”。][ko:여기서는 백의 1선 쪽이 열려 있습니다. 흑이 멀리 뛰어들면 백은 수마다 받아야 막을 수 있습니다. 끝나면 다시 흑 차례입니다. 이것이 선수입니다. 이런 수를 먼저 두어야 합니다. 이 수를 비마끝내기라고 합니다.][ja:ここでは白の側が端で開いています。黒が遠くへ飛び込むと、白は一手ごとに受けなければ止められません。終わるとまた黒の番です。これが先手です。こうした手から先に打ちます。この手はサルスベリと呼ばれます。]
+;B[la]
+;W[ma]
+;B[ka]
+;W[jb]
+;B[ja]
+;W[lb]
+;B[ia]
+;W[kb]))

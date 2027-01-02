@@ -42,8 +42,24 @@ fn korean(t: Text) -> str {
         .Begin => "시작하기"
         // Navigation
         .Continue => "이어서 하기"
+        .Curriculum => "커리큘럼"
+        .SubjectName(x) => match x {
+            .Rules => "규칙"
+            .Connecting => "연결과 끊음"
+            .Tesuji => "맥"
+            .Life => "사활"
+            .Shape => "행마"
+            .Joseki => "정석"
+            .Opening => "포석"
+            .Fighting => "공격과 침입"
+            .Endgame => "끝내기"
+            .Classics => "고전 사활"
+        }
+        .ProblemsStep => "사활 문제"
         .Lessons => "개념"
+        .LaterLessons => "심화 개념"
         .LessonUnreviewed => "이 개념의 수순은 프로그램으로 확인했습니다. 사람은 아직 검수하지 않았습니다."
+        .LessonUnproven => "이 내용은 계산으로 증명한 것이 아니며, 사람도 아직 검수하지 않았습니다."
         .PageSolved => "맞습니다."
         .PageFailed => "이 수로는 안 됩니다. 판 위의 응수를 보세요."
         .PageFailedAlone => "이 수로는 되지 않습니다. 다른 수를 찾아보세요."
@@ -55,7 +71,7 @@ fn korean(t: Text) -> str {
         .ProblemsOf(x) => "${level_ko(x)} 사활 풀기"
         .CourseTitle(x) => "추천 순서: ${level_ko(x)}"
         .GoOnWith(x) => "${level_ko(x)}으로 넘어가기"
-        .StartAdvice { level, lessons, problems } => "${level_ko(level)} 추천: 개념 $lessons개를 먼저 보고, 사활 $problems문제를 푼 다음 19×19로 대국합니다. 무엇이든 언제나 열 수 있습니다."
+        .StartAdvice { level, lessons, problems, later } => "${level_ko(level)} 추천: 개념 $lessons개를 먼저 보고, 사활 $problems문제를 푼 다음${if later == 0 { "" } else { ", 심화 개념 $later개를 보고" }} 19×19로 대국합니다. 무엇이든 언제나 열 수 있습니다."
         .LessonBoard { latest } => "바둑판의 일부. 마지막 수: $latest"
         .Problems => "사활"
         .Games => "대국"
@@ -72,6 +88,7 @@ fn korean(t: Text) -> str {
             .Intermediate => "5–9수 읽기. 환격, 자충. 9–1급."
             .Advanced => "9수 이상 읽기. 복합 수단, 많은 변화. 유단자."
         }
+        .LevelRange(x) => match x { .Introductory => "30–18급", .Elementary => "17–10급", .Intermediate => "9–1급", .Advanced => "단" }
         .Solved { solved, all } => "$all문제 중 $solved문제 해결"
         .DueCount { n } => "복습 $n문제"
         .StandingOf(x) => match x {

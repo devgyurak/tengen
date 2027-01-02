@@ -1,0 +1,7 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[good-shape]TGVE[1]TGLV[elementary]TGSU[shape]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:Good shape and bad shape][zh:好形与愚形][ko:좋은 모양, 나쁜 모양][ja:好形と愚形]
+(;PL[B]AB[dd][ed][fd][md][me][ne]
+TGTX[en:Three stones each. The row on the left has eight liberties. The bent one on the right has seven, because two of its stones look at the same point. This is the empty triangle: the stones work less.][zh:同样是三颗子。左边排成一行，有八口气。右边弯曲的只有七口，因为两颗子紧挨着同一个空点。这叫空三角，棋子的效率低。][ko:똑같이 돌 세 개입니다. 왼쪽 일자는 활로가 여덟 개입니다. 오른쪽 꺾인 모양은 두 돌이 같은 점을 함께 쓰기 때문에 일곱 개뿐입니다. 이것이 빈삼각이고, 돌이 제 몫을 다하지 못합니다.][ja:どちらも石は三つです。左の一列は呼吸点が八つあります。右の曲がった形は、二つの石が同じ点に接しているので七つしかありません。これが空き三角で、石の働きが悪い形です。])
+(;PL[B]AB[jj]LB[jh:a][ii:b][kh:c]
+TGTX[en:Three ways to move on from a stone. The one-space jump to a is fast and hard to cut. The diagonal b cannot be cut, but it is slow. The knight's move c is light and can be cut when White is strong nearby.][zh:从一颗子往外走的三种方法。a跳，速度快，也不容易被切断。b尖，切不断，但是慢。c小飞，轻灵，不过对方在附近强的时候会被切断。][ko:돌 하나에서 나아가는 세 가지 방법입니다. a 한칸뜀은 빠르고 잘 끊기지 않습니다. b 마늘모는 끊기지 않지만 느립니다. c 날일자는 가볍지만 가까이에 센 백돌이 있으면 끊길 수 있습니다.][ja:一つの石から進む三つの方法です。aの一間トビは速くて切られにくい手です。bのコスミは切れませんが遅い手です。cのケイマは軽い手ですが、近くの白が強いと切られます。]))

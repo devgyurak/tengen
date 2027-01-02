@@ -186,6 +186,25 @@ test "given a folder with a file that is no problem, when problems are read, the
     }
 }
 
+test "given lessons whose names have another order, when they are read, then level and subject decide" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let words = "[en:a][zh:b][ko:c][ja:d]"
+        for (name, level, subject) in [("1", "elementary", "joseki"), ("2", "elementary", "life"), ("3", "introductory", "life"), ("4", "introductory", "rules")] {
+            let head = "TGLE[$name]TGVE[1]TGLV[$level]TGSU[$subject]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
+            std.sys.Fs.write(folder.join("$name.sgf")?, std.bytes.of_str("(;SZ[19]$head(;PL[B]AB[ab]TGTX$words))"))?
+        }
+
+        // When
+        let found = read_lessons(folder.path())
+
+        // Then
+        assert found.broken.is_empty() && found.lessons.map({ l => l.id.clone() }) == ["4", "3", "2", "1"]
+    }
+}
+
 test "given a game that is not finished, when the app starts again, then it knows where the board stands" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         // Given

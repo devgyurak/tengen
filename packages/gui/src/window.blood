@@ -39,6 +39,8 @@ pub enum Msg {
     /// Shows an earlier question again.
     OpenEntry(u64)
     PickLevel(tengen.core.Level)
+    /// The same, and the explorer shows the problems too.
+    ShowProblems(tengen.core.Level)
     /// The level to begin with, on the first page of the introduction.
     PickStart(tengen.core.Level)
     /// Pages of the introduction forward or back.
@@ -518,6 +520,10 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
             u.draft_aside = true
             u.folded = false
             if s.screen != .Problems { return .Some(.Go(.Problems)) }
+        }
+        .ShowProblems(l) => {
+            u.side = .Problems
+            return u.on(s, .PickLevel(l))
         }
         .PickStart(l) => {
             u.level = l

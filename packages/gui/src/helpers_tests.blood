@@ -109,6 +109,9 @@ fn incomplete(l: tengen.core.Language) -> Vec<str> fails { NotFound } {
         (say(l, .OutcomeOf(.Points { winner: .White, halves: 7 })), "3.5"),
         (say(l, .GameConditions { rules: .Korean, komi: tengen.core.Komi { halves: 13 } }), "6.5"),
         (say(l, .Mistake { number: 3, played: .Play(at), solution: .Some(.Pass) }), "Q4"),
+        (say(l, .StartAdvice { level: .Elementary, lessons: 61, problems: 72, later: 83 }), "61"),
+        (say(l, .StartAdvice { level: .Elementary, lessons: 61, problems: 72, later: 83 }), "72"),
+        (say(l, .StartAdvice { level: .Elementary, lessons: 61, problems: 72, later: 83 }), "83"),
     ]
     for (text, value) in shown { if !text.contains(value) { out.push("$text: $value") } }
     move out

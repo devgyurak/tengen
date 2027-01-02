@@ -640,8 +640,21 @@ class Problems(unittest.TestCase):
         self.assertIn("TGVE has to go up", self.found(lambda t: t.replace("AB[", "AB[aa][", 1), self.LESSON))
         self.assertEqual("", self.found(lambda t: t.replace("[en:", "[en:Look. "), self.LESSON))
 
+    def test_another_subject_of_a_lesson_needs_no_version(self):
+        self.assertEqual("", self.found(lambda t: t.replace("TGSU[rules]", "TGSU[life]"), self.LESSON))
+
     def test_a_level_without_a_lesson(self):
-        self.assertIn("no lesson at the level advanced", self.found(lambda t: t.replace("TGLV[advanced]", "TGLV[intermediate]").replace("TGVE[1]", "TGVE[2]"), "content/lessons/22.sgf"))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copytree(ROOT / "content", root / "content")
+            (root / "scripts").mkdir()
+            (root / "scripts/problems").write_text("#!/bin/sh\nexit 0\n")
+            (root / "scripts/problems").chmod(0o755)
+            git("init", "-q", cwd=root)
+            for lesson in (root / "content/lessons").glob("*.sgf"):
+                if "TGLV[advanced]" in lesson.read_text(encoding="utf-8"):
+                    lesson.unlink()
+            self.assertEqual("content/lessons/: no lesson at the level advanced", "\n".join(checks.problems(root, [])))
 
     def test_the_solver_checks_lessons_and_problems_in_their_own_way(self):
         with tempfile.TemporaryDirectory() as folder:

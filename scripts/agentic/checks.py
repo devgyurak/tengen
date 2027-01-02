@@ -171,9 +171,9 @@ def blood(root=ROOT):
 
 
 LEVELS = ("introductory", "elementary", "intermediate", "advanced")
-# What a result of a user refers to. Hints, key points, source, review and the words of a lesson can change without another
-# version.
-WORDS = re.compile(r"(?:TGVE|TGHE|TGKE|TGSO|TGPE|TGRV|TGNA|TGTX|TGAF)(?:\s*\[(?:\\.|[^\]\\])*\])+", re.S)
+# What a result of a user refers to. Hints, key points, source, review, and the subject and words of a lesson can change
+# without another version.
+WORDS = re.compile(r"(?:TGVE|TGHE|TGKE|TGSO|TGPE|TGRV|TGSU|TGNA|TGTX|TGAF)(?:\s*\[(?:\\.|[^\]\\])*\])+", re.S)
 
 
 def value(key, text):

@@ -11,7 +11,7 @@ priv fn needed(rows: Vec<str>, target: str, first: bool) -> u32 fails { tengen.c
     r.moves_to_take(p, tengen.core.Points.of([at]), owner.other(), 23)
 }
 
-priv const EXERCISE: str = "TGLE[l1]TGVE[1]TGLV[introductory]TGNA[en:a][zh:b][ko:c][ja:d]TGSO[made for a test]TGPE[own work]TGRV[machine]"
+priv const EXERCISE: str = "TGLE[l1]TGVE[1]TGLV[introductory]TGSU[rules]TGNA[en:a][zh:b][ko:c][ja:d]TGSO[made for a test]TGPE[own work]TGRV[machine]"
 priv fn taught(page: str) -> tengen.core.Lesson fails { tengen.core.BadProblem } {
     tengen.core.Lesson.read(std.bytes.of_str("(;SZ[19]$EXERCISE(;PL[B]TGTX[en:a][zh:b][ko:c][ja:d]$page))"))?
 }

@@ -3,7 +3,7 @@ namespace tengen.gui
 
 fn with_lesson() -> Both fails { tengen.core.BadProblem } {
     let words = "[en:a][zh:b][ko:c][ja:d]"
-    let head = "TGLE[l1]TGVE[1]TGLV[elementary]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
+    let head = "TGLE[l1]TGVE[1]TGLV[elementary]TGSU[rules]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
     let read = "(;PL[B]AB[ab]AW[aa]TGTX${words}LB[ba:a];B[ba])"
     let solve = "(;PL[B]AB[ab]AW[aa]TGTX${words}TGTA[aa]TGAI[capture](;B[ba]TGRE[solved])(;B[bb];W[ba]TGRE[failed]))"
     let s = with_problem()?
@@ -133,4 +133,67 @@ test "given a point whose middle lies outside of a diagram, when its edge is cli
 
     // When / Then
     assert d10.x < 0.0 && crop.point_at(0.0, d10.y) is .None
+}
+
+test "given the curriculum in the explorer, when its row of problems is clicked, then the explorer and the page show those" {
+    // Given
+    let b = with_lesson()?
+    let _ = b.app.act(.Go(.Home))
+    let _ = b.window.on(b.app, .TurnLessons(.Elementary))
+    b.window.side = .Lessons
+    let scene = shown(b, 1280.0, 820.0)
+    let row = scene.rect_of(in_body("explorer").child("tree").child("rows").child("to problems").index(1)).get()?
+
+    // When
+    scene.input_with(mut b, .Down { x: row.x + 20.0, y: row.y + 10.0 }, paint_both, on_both)
+    scene.input_with(mut b, .Up { x: row.x + 20.0, y: row.y + 10.0 }, paint_both, on_both)
+
+    // Then
+    assert b.window.side == .Problems && b.window.level == .Elementary && b.app.screen == .Problems
+}
+
+test "given the last lesson after the problems, when it is drawn, then a game comes next and not the problems" {
+    // Given
+    let b = with_lesson()?
+    b.app.lessons[0].subject = .Joseki
+    let _ = b.app.act(.OpenLesson { id: "l1" })
+    let _ = b.app.act(.TurnPage { page: 1 })
+
+    // When
+    let scene = shown(b, 1280.0, 820.0)
+
+    // Then
+    let after = in_lesson().index(1).child("words").child("after")
+    assert scene.rect_of(after.child("game")) is .Some(_) && scene.rect_of(after.child("problems")) is .None
+}
+
+test "given a level with lessons of both kinds, when the curriculum is drawn, then its problems stand between them" {
+    // Given
+    let b = with_lesson()?
+    let later = b.app.lessons[0].clone()
+    later.id = "l2"
+    later.subject = .Joseki
+    b.app.lessons.push(later)
+    let _ = b.app.act(.Go(.Home))
+    let _ = b.window.on(b.app, .TurnLessons(.Elementary))
+    b.window.side = .Lessons
+
+    // When
+    let scene = shown(b, 1280.0, 820.0)
+
+    // Then
+    let rows = in_body("explorer").child("tree").child("rows")
+    let problems = scene.rect_of(rows.child("to problems").index(1)).get()?
+    assert scene.rect_of(rows.child("lesson 1").index(1)).get()?.y < problems.y && problems.y < scene.rect_of(rows.child("lesson 1").index(2)).get()?.y
+}
+
+test "given a lesson, when the word for lessons is typed in the finder, then it is found" {
+    // Given
+    let b = with_lesson()?
+
+    // When
+    let found = commands(b.app, b.window, "lesson")
+
+    // Then
+    assert found.any({ c => c.msg is .Act(.OpenLesson { .. }) })
 }

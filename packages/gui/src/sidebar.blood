@@ -1,4 +1,4 @@
-/// The explorer on the left, with the lessons, the problems or the games, and the moves of what is open, and the line at the bottom.
+/// The explorer on the left, with the curriculum, the problems or the games, and the moves of what is open, and the line at the bottom.
 namespace tengen.gui
 
 priv const TREE_ROW: f32 = 27.0
@@ -21,7 +21,7 @@ fn tree_row(look: Look, mut v: ui.View<Msg>, key: str, id: u64, left: f32, here:
 
 fn draw_explorer(s: tengen.app.State, u: Ui, look: Look, on_board: bool, height: f32, mut v: ui.View<Msg>) {
     v.row("title", ui.Box { h: .Fixed(TABS), align: .Center, pad: ui.Insets { left: 6.0, right: 6.0 } }) { mut v =>
-        draw_side(u, look, .Lessons, .Lessons, mut v)
+        draw_side(u, look, .Lessons, .Curriculum, mut v)
         draw_side(u, look, .Problems, .Problems, mut v)
         draw_side(u, look, .Games, .Games, mut v)
         v.spacer("gap", .Fill, .Fixed(1.0))
@@ -30,7 +30,7 @@ fn draw_explorer(s: tengen.app.State, u: Ui, look: Look, on_board: bool, height:
     }
     v.scroll("tree", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { gap: 1.0, pad: ui.Insets { left: 6.0, right: 6.0, bottom: 10.0 } }) { mut v =>
         match u.side {
-            .Lessons => for i in 0..tengen.core.LEVELS.len() { draw_lessons_of(s, u, tengen.core.LEVELS[i], i, look, mut v) }
+            .Lessons => for i in 0..tengen.core.LEVELS.len() { draw_curriculum(s, u, tengen.core.LEVELS[i], i, look, mut v) }
             .Problems => {
                 for i in 0..tengen.core.LEVELS.len() { draw_level(s, u, tengen.core.LEVELS[i], i, look, on_board, mut v) }
                 draw_own(s, u, look, on_board, mut v)

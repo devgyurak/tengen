@@ -1,0 +1,14 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[corner-first]TGVE[1]TGLV[elementary]TGSU[opening]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:Corner, side, centre][zh:角、边、中央][ko:귀, 변, 중앙][ja:隅、辺、中央]
+(;PL[B]AB[da][db][dc][ad][bd][cd][ha][hb][hc][id][jd][kd][la][lb][lc][hi][hj][hk][ih][jh][kh][il][jl][kl][li][lj][lk]
+TGTX[en:Each of these shapes surrounds nine points. In the corner that takes 6 stones, at the side 9, in the centre 12. So both players begin in the corners, then take the sides, and the centre comes last.][zh:这三个形状都围了九目。角上用6颗子，边上用9颗，中央要用12颗。所以双方先占角，再占边，最后才到中央。][ko:세 모양 모두 아홉 집을 둘러쌉니다. 귀에서는 돌 6개, 변에서는 9개, 중앙에서는 12개가 듭니다. 그래서 귀를 먼저 차지하고, 다음이 변, 중앙은 마지막입니다.][ja:どの形も九目を囲んでいます。隅なら石は6個、辺なら9個、中央なら12個かかります。だから隅を先に打ち、次が辺、中央は最後です。])
+(;PL[B]LB[pd:a][qp:b][cc:c]
+TGTX[en:Three usual first points in a corner. a, the star point, looks to the sides and the centre. b, the 3-4 point, is closer to the corner. c, the 3-3 point, takes the corner with one move and little else.][zh:占角常用的三个点。a是星，面向边和中央。b是小目，更靠近角。c是三三，一手占住角，但发展不大。][ko:귀에서 흔히 두는 첫 점 세 곳입니다. a 화점은 변과 중앙을 바라봅니다. b 소목은 귀에 더 가깝습니다. c 삼삼은 한 수로 귀를 차지하지만 발전성은 작습니다.][ja:隅の第一着によく選ばれる三つの点です。aの星は辺と中央を見ています。bの小目はより隅に近い点です。cの三々は一手で隅を取りますが、発展性は小さめです。])
+(;PL[B]
+TGTX[en:An ordinary beginning. Each side takes two corners. With the fifth move Black adds a second stone to the lower right corner and makes it secure. This is called an enclosure.][zh:常见的开局。双方各占两个角。第五手黑棋在右下角再补一手，把角守住，这叫守角。][ko:흔한 시작입니다. 서로 귀를 두 곳씩 차지합니다. 다섯째 수로 흑은 오른쪽 아래 귀에 돌을 하나 더 두어 귀를 굳힙니다. 이것을 굳힘이라고 합니다.][ja:よくある打ち始めです。互いに隅を二つずつ占めます。五手目で黒は右下の隅にもう一つ石を加えて固めます。これをシマリといいます。]
+;B[pd]
+;W[dp]
+;B[pq]
+;W[dd]
+;B[qo]))

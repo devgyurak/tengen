@@ -18,7 +18,7 @@ A problem is yours to draw and the solver's to prove. Its level and its release 
 Look for what a technique is, in which order books teach it, and which shapes show it. Take ideas, never positions.
 
 - **Do not copy** a problem from a book, site, app or collection, also not turned, mirrored or with a stone moved. Problem sites do not pass on the rights of their authors.
-- **Old classics** (Xuanxuan Qijing, Guanzi Pu, Gokyo Shumyo, Igo Hatsuyoron): the positions are free, but a modern edition's corrections, selection and comments can be protected. Use one only from a source you can name, with the scan or edition in `TGSO` and the reason in `TGPE`, and ask the user first.
+- **Old classics** (Xuanxuan Qijing, Guanzi Pu, Gokyo Shumyo, Igo Hatsuyoron): the positions are free, but a modern edition's corrections, selection and comments can be protected. Use one only from a source you can name, with the scan or edition in `TGSO` and the reason in `TGPE`, and ask the user first. `docs/problems.md#classics` says which one is in use and how its stones and moves were checked.
 - Write down the pages you used, and give them to the user as links.
 
 ## 3. Design
@@ -45,7 +45,7 @@ Black moves first. Spread problems over corners and sides, and keep problems to 
 3. Write the idea (`TGHE`) in four languages. It says where to look, not where to play. `TGKE` marks stones that matter, and not the solving move alone.
 4. `scripts/problems check FILE`, then `scripts/problems show FILE`, and look at the drawing once more as the person who has to solve it.
 
-For a lesson, follow `docs/problems.md#lessons`. Give each page a claim (`TGCL`, `TGNO`) where its words say something about stones, and read the words in all four languages against the board: nothing else compares them.
+For a lesson, follow `docs/problems.md#lessons` and choose its subject (`TGSU`). Ask KataGo about every move that is shown and cannot be proved. Give each page a claim (`TGCL`, `TGNO`) where its words say something about stones, and read the words in all four languages against the board: nothing else compares them.
 
 ## 5. Hand over
 

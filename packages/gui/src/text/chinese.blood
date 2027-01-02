@@ -42,8 +42,24 @@ fn chinese(t: Text) -> str {
         .Begin => "开始"
         // Navigation
         .Continue => "继续"
+        .Curriculum => "课程"
+        .SubjectName(x) => match x {
+            .Rules => "规则"
+            .Connecting => "连接与切断"
+            .Tesuji => "手筋"
+            .Life => "死活"
+            .Shape => "棋形"
+            .Joseki => "定式"
+            .Opening => "布局"
+            .Fighting => "攻击与打入"
+            .Endgame => "官子"
+            .Classics => "古典死活"
+        }
+        .ProblemsStep => "死活题"
         .Lessons => "概念"
+        .LaterLessons => "进阶课程"
         .LessonUnreviewed => "这一课的着法由程序验证过，还没有人审阅。"
+        .LessonUnproven => "这一课的内容无法用计算证明，也还没有人审阅。"
         .PageSolved => "正确。"
         .PageFailed => "这样不行。请看棋盘上的应手。"
         .PageFailedAlone => "这一手达不到目的。请换一手试试。"
@@ -55,7 +71,7 @@ fn chinese(t: Text) -> str {
         .ProblemsOf(x) => "${level_zh(x)}死活题"
         .CourseTitle(x) => "推荐顺序：${level_zh(x)}"
         .GoOnWith(x) => "进入${level_zh(x)}"
-        .StartAdvice { level, lessons, problems } => "推荐（${level_zh(level)}）：先学$lessons个概念，再做$problems道死活题，然后下19路对局。随时可以打开任何内容。"
+        .StartAdvice { level, lessons, problems, later } => "推荐（${level_zh(level)}）：先学$lessons个概念，再做$problems道死活题，${if later == 0 { "" } else { "接着学$later个进阶课程，" }}然后下19路对局。随时可以打开任何内容。"
         .LessonBoard { latest } => "棋盘局部。最后一手：$latest"
         .Problems => "死活题"
         .Games => "对局"
@@ -72,6 +88,7 @@ fn chinese(t: Text) -> str {
             .Intermediate => "计算 5–9 手。倒扑、气紧。约 9–1 级。"
             .Advanced => "计算 9 手以上。组合手筋，变化繁多。段位水平。"
         }
+        .LevelRange(x) => match x { .Introductory => "30–18级", .Elementary => "17–10级", .Intermediate => "9–1级", .Advanced => "段位" }
         .Solved { solved, all } => "已解 $solved / $all"
         .DueCount { n } => "待复习 $n"
         .StandingOf(x) => match x {

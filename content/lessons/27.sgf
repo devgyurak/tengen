@@ -1,0 +1,17 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[three-three]TGVE[1]TGLV[elementary]TGSU[joseki]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:The 3-3 invasion][zh:点三三][ko:삼삼 침입][ja:三々入り]
+(;PL[W]AB[dd]
+TGTX[en:A stone on the star point leaves the corner open. White enters at the 3-3 point and lives there. Black gets a wall towards the outside. Since players learn from computers, this is played very early.][zh:星位的棋子守不住角。白棋点进三三，在角里活出；黑棋得到外面的厚势。自从大家向AI学习以来，这手棋在很早的时候就会下。][ko:화점에 둔 돌만으로는 귀가 비어 있습니다. 백은 삼삼에 들어가 귀에서 살고, 흑은 바깥에 벽을 얻습니다. AI에게 배우게 된 뒤로는 아주 일찍부터 두는 수입니다.][ja:星の石だけでは隅が空いています。白は三々に入って隅で生き、黒は外側に壁を得ます。AIから学ぶようになってからは、とても早い時期に打たれます。]
+;W[cc]
+;B[dc]
+;W[cd]
+;B[cf]
+;W[ce]
+;B[de]
+;W[bf]
+;B[cg]
+;W[bg]
+;B[ch])
+(;PL[B]AB[dd][jc]AW[cc]LB[dc:a][cd:b]
+TGTX[en:On which side does Black block? On the side of the other black stone: a. Then the wall and the stone at the top work together. After b White would crawl out at a, and the top would be worth less.][zh:黑棋从哪一边挡？从有自己棋子的一边挡，也就是a。这样厚势和上边的棋子互相配合。如果挡在b，白棋从a爬出来，上边的价值就小了。][ko:흑은 어느 쪽을 막아야 할까요? 내 돌이 있는 쪽, a입니다. 그러면 벽과 위쪽 돌이 함께 힘을 씁니다. b로 막으면 백이 a로 기어 나와 위쪽의 가치가 줄어듭니다.][ja:黒はどちらから押さえるべきでしょう。自分の石がある側、aです。そうすれば壁と上辺の石が協力します。bから押さえると白がaへ出てきて、上辺の価値が下がります。]))

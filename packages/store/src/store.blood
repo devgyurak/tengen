@@ -88,7 +88,7 @@ priv fn export(name: str, sgf: Vec<u8>) -> tengen.app.Event needs { std.sys.Fs, 
     .FileSaved
 }
 
-/// The problems and the lessons that the app brings along, easy ones first, and the names of the files that are neither.
+/// The problems and the lessons that the app brings along, easy ones first and lessons in the order of their subjects, and the names of the files that are neither.
 pub struct Found {
     pub problems: Vec<tengen.core.Problem> = []
     pub lessons: Vec<tengen.core.Lesson> = []
@@ -117,7 +117,7 @@ pub fn read_lessons(folder: str) -> Found needs { std.sys.Fs } {
             .Err(why) => out.broken.push("$name: $why")
         }
     }
-    for level in tengen.core.LEVELS { for l in all { if l.level == level { out.lessons.push(l.clone()) } } }
+    for level in tengen.core.LEVELS { for subject in tengen.core.SUBJECTS { for l in all { if l.level == level && l.subject == subject { out.lessons.push(l.clone()) } } } }
     move out
 }
 

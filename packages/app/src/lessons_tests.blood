@@ -5,7 +5,7 @@ fn with_lessons() -> State fails { tengen.core.BadProblem } {
     let words = "[en:a][zh:b][ko:c][ja:d]"
     let taught: Vec<tengen.core.Lesson> = []
     for id in ["first", "second"] {
-        let head = "TGLE[$id]TGVE[1]TGLV[introductory]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
+        let head = "TGLE[$id]TGVE[1]TGLV[introductory]TGSU[rules]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
         let read = "(;PL[B]AB[ab]AW[aa]TGTX$words;B[ba])"
         let solve = "(;PL[B]AB[ab]AW[aa]TGTX${words}TGTA[aa]TGAI[capture](;B[ba]TGRE[solved])(;B[bb];W[ba]TGRE[failed]))"
         taught.push(tengen.core.Lesson.read(std.bytes.of_str("(;SZ[19]$head$read$solve)"))?)
@@ -13,6 +13,17 @@ fn with_lessons() -> State fails { tengen.core.BadProblem } {
     let s = State.new()
     let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
     let _ = s.hear(.Started(Stored { problems: [corner()?], lessons: taught, results: [], games: [], settings: .None, system_language: .None }))
+    s
+}
+
+/// The same with a lesson about the whole board at the level of the problem, and one before the problem.
+fn with_later_lesson() -> State fails { tengen.core.BadProblem } {
+    let words = "[en:a][zh:b][ko:c][ja:d]"
+    let s = with_lessons()?
+    for (id, subject) in [("reading", "life"), ("later", "joseki")] {
+        let head = "TGLE[$id]TGVE[1]TGLV[elementary]TGSU[$subject]TGNA${words}TGSO[made for a test]TGPE[own work]TGRV[machine]"
+        s.lessons.push(tengen.core.Lesson.read(std.bytes.of_str("(;SZ[19]$head(;PL[B]AB[ab]TGTX$words))"))?)
+    }
     s
 }
 
@@ -203,4 +214,51 @@ test "given a page that shows moves, when it is left before they were seen, then
 
     // Then
     assert !s.studying[0].is_done(0)
+}
+
+test "given a level with a lesson about the whole board, when a problem is left, then the problem comes first" {
+    // Given
+    let s = with_later_lesson()?
+    s.learned = ["reading"]
+
+    // When
+    let c = s.course(.Elementary)
+
+    // Then
+    assert c.next == .Problem(0) && c.lessons == 1 && c.later == 1 && c.later_learned == 0
+}
+
+test "given a problem that failed today, when a later lesson is left, then that comes next" {
+    // Given
+    let s = with_later_lesson()?
+    s.learned = ["reading"]
+    s.results = [Tried { problem: "t1", version: 1, level: .Elementary, day: 100, solved: false, helped: false, reviewed: false }]
+
+    // When
+    let c = s.course(.Elementary)
+
+    // Then
+    assert c.next == .Lesson(3) && c.then is .None
+}
+
+test "given the last lesson before the problems, when the next one is asked for, then there is none" {
+    // Given
+    let s = with_later_lesson()?
+
+    // When
+    let _ = s.act(.OpenLesson { id: "reading" })
+
+    // Then
+    assert s.next_lesson() is .None
+}
+
+test "given two lessons of one part of a level, when the first is open, then the second comes next" {
+    // Given
+    let s = with_later_lesson()?
+
+    // When
+    let _ = s.act(.OpenLesson { id: "first" })
+
+    // Then
+    assert s.next_lesson() == .Some(1)
 }

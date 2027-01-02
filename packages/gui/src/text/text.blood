@@ -35,8 +35,17 @@ pub enum Text {
     Close
 
     // Lessons and what to do next
+    /// The side of the explorer with everything there is to learn, in its order.
+    Curriculum
+    SubjectName(tengen.core.Subject)
+    /// The problems as one step among the lessons.
+    ProblemsStep
     Lessons
+    /// The lessons after the problems.
+    LaterLessons
     LessonUnreviewed
+    /// The same for a lesson in which nothing can be proved, such as one about joseki.
+    LessonUnproven
     PageSolved
     PageFailed
     PageFailedAlone
@@ -48,12 +57,14 @@ pub enum Text {
     ProblemsOf(tengen.core.Level)
     CourseTitle(tengen.core.Level)
     GoOnWith(tengen.core.Level)
-    StartAdvice { level: tengen.core.Level, lessons: u64, problems: u64 }
+    StartAdvice { level: tengen.core.Level, lessons: u64, problems: u64, later: u64 }
     LessonBoard { latest: str }
 
     // Problems
     LevelName(tengen.core.Level)
     LevelGuide(tengen.core.Level)
+    /// Only the ranks of a level.
+    LevelRange(tengen.core.Level)
     Solved { solved: u64, all: u64 }
     DueCount { n: u64 }
     StandingOf(tengen.app.Standing)

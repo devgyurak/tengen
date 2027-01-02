@@ -3,7 +3,7 @@
 A desktop app for learning Go. Play a move, see what happens, ask why, and try again from the same position.
 
 - **Your own problems**: import SGF files, also whole collections. They are graded by the variations in the file.
-- **Lessons on the ideas of the game**: liberties, the tiger's mouth, ladders, nets, ko, seki and more, each with an exercise on the board. The app recommends where to begin.
+- **A curriculum of short lessons**: from liberties, ladders, ko and seki to shape, the opening, joseki, the endgame and a few classic problems. The app recommends where to begin.
 - **Life-and-death problems in four levels**, from two eyes to long reading. When a move fails, the board plays the refutation. 30 problems so far.
 - **19×19 games against KataGo** on your own computer, by Chinese or Korean rules. No account, no network.
 - **"Why?"** compares your move with KataGo's: the expected moves, the lead, the chance to win, and how natural the move looks without reading. Play any of it out on the board and come back.

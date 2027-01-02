@@ -1,0 +1,10 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[attack]TGVE[1]TGLV[intermediate]TGSU[fighting]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:Attack from a distance][zh:攻击要保持距离][ko:떨어져서 공격하기][ja:離れて攻める]
+(;PL[B]AB[pd][pp][qm][dd][dp]AW[qi][dj][jq][cf]
+TGTX[en:The white stone on the right has no base yet. Black does not touch it. Its first move takes away the room to extend and builds the corner at the same time. White has to run, and Black gets another move at the top.][zh:右边的白子还没有根据。黑棋不去碰它。第一手既夺走它拆边的空间，又加强了角。白棋只好往外跑，黑棋在上边又得到一手。][ko:오른쪽 백돌은 아직 근거가 없습니다. 흑은 붙이지 않습니다. 첫 수로 벌릴 자리를 빼앗으면서 귀도 키웁니다. 백은 달아나야 하고, 흑은 위쪽에 한 수를 더 둡니다.][ja:右の白石にはまだ根拠がありません。黒は触りません。最初の一手はヒラく場所を奪い、同時に隅を固めます。白は逃げるしかなく、黒は上辺にもう一手打てます。]
+;B[qf]
+;W[oi]
+;B[mc])
+(;PL[B]AB[pd][pp][qm][dd][dp][qf][mc]AW[qi][oi][dj][jq][cf]
+TGTX[en:Nothing was captured, and that was not the aim. An attack pays when you get something while the other side runs: territory, a wall, or the next move somewhere else. Contact makes weak stones stronger, so stay away.][zh:黑棋什么也没有吃掉，这本来也不是目的。对方逃跑时自己有所得，攻击就成功了：实地、厚势，或者别处的先手。碰上去会让弱棋变强，所以要保持距离。][ko:아무것도 잡지 못했지만 그것이 목적은 아닙니다. 상대가 달아나는 동안 내가 무엇인가를 얻으면 성공한 공격입니다. 집일 수도, 벽일 수도, 다른 곳의 다음 한 수일 수도 있습니다. 붙이면 약한 돌이 강해지니 떨어져서 두세요.][ja:何も取れませんでしたが、それが目的ではありません。相手が逃げる間に自分が得をすれば、攻めは成功です。地でも、壁でも、別の場所への一手でもかまいません。触ると弱い石が強くなるので、離れて打ちましょう。]))

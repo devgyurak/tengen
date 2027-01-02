@@ -1,6 +1,6 @@
 namespace tengen.core
 
-priv const TOP: str = "TGLE[l1]TGVE[1]TGLV[introductory]TGNA[en:Atari][zh:b][ko:c][ja:d]TGSO[made for a test]TGPE[own work]TGRV[machine]"
+priv const TOP: str = "TGLE[l1]TGVE[1]TGLV[introductory]TGSU[rules]TGNA[en:Atari][zh:b][ko:c][ja:d]TGSO[made for a test]TGPE[own work]TGRV[machine]"
 priv const SAY: str = "TGTX[en:Look][zh:b][ko:c][ja:d]"
 /// A white stone in atari in the corner. C19 is free as well.
 priv const SHAPE: str = "PL[B]AB[ab]AW[aa]"
@@ -131,4 +131,59 @@ test "given an exercise whose number of moves is no number, when the lesson is r
 
     // When / Then
     assert lesson_error(pages) == .Some(.Unreadable { name: "TGMV" })
+}
+
+test "given a lesson of a subject that nobody knows, when it is read, then it is refused" {
+    // Given
+    let file = "(;SZ[19]${TOP.replace("TGSU[rules]", "TGSU[cooking]")}(;$SHAPE$SAY))"
+
+    // When
+    let read = try Lesson.read(std.bytes.of_str(file))
+
+    // Then
+    assert read is .Err(.Unreadable { name: "TGSU" })
+}
+
+test "given the subjects in their order, when those that come first are counted, then they are the first four" {
+    // Given
+    let order = SUBJECTS.to_vec()
+
+    // When
+    let first = order.filter({ s => s.comes_first() })
+
+    // Then
+    assert first == [.Rules, .Connecting, .Tesuji, .Life]
+}
+
+test "given a letter on a stone that is taken, when the lesson is read, then the letter is kept" {
+    // Given
+    let page = "(;$SHAPE${SAY}LB[aa:a];B[ba])"
+
+    // When
+    let l = lesson_of(page)?
+
+    // Then
+    assert l.pages[0].letters.len() == 1
+}
+
+test "given a lesson that only shows moves, when it is asked what can be proved, then nothing can" {
+    // Given
+    let shown = lesson_of("(;$SHAPE$SAY;B[ba])")?
+
+    // When
+    let claimed = lesson_of("(;$SHAPE${SAY}TGTA[aa]TGCL[dead])")?
+
+    // Then
+    assert !shown.is_provable() && claimed.is_provable()
+}
+
+test "given a letter on a stone, when the lesson is read, then it is refused, because nobody would see the letter" {
+    // Given
+    let page = "(;$SHAPE${SAY}LB[aa:a])"
+
+    // When
+    let why = lesson_error(page)
+
+    // Then
+    assert why is .Some(.Unreadable { name: "LB" })
 }

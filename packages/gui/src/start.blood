@@ -262,7 +262,7 @@ fn draw_welcome(s: tengen.app.State, u: Ui, look: Look, above: f32, mut v: ui.Vi
                 look.words(mut v, look.say(body), .Soft)
                 if u.step == 0 {
                     let c = s.course(u.level)
-                    v.row("advice", ui.Box { pad: ui.Insets { top: 14.0 } }) { mut v => look.words(mut v, look.say(.StartAdvice { level: u.level, lessons: c.lessons, problems: c.problems }), .Plain) }
+                    v.row("advice", ui.Box { pad: ui.Insets { top: 14.0 } }) { mut v => look.words(mut v, look.say(.StartAdvice { level: u.level, lessons: c.lessons, problems: c.problems, later: c.later }), .Plain) }
                 }
                 if u.step == 2 { draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine))) }
             }

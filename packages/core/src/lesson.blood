@@ -3,13 +3,38 @@
 ///
 /// A lesson is one SGF. The root holds what belongs to all of it, and each variation from the root is a page. Properties of
 /// our own start with TG. In the root:
-///   TGLE identifier, TGVE version, TGSO source, TGPE grounds for use, TGLV level, TGNA the name as `en:...`, `zh:...`,
-///   `ko:...`, `ja:...`, TGRV who reviewed it.
+///   TGLE identifier, TGVE version, TGSO source, TGPE grounds for use, TGLV level, TGSU subject, TGNA the name as `en:...`,
+///   `zh:...`, `ko:...`, `ja:...`, TGRV who reviewed it.
 /// In the first node of a page, beside the stones, the player in turn and letters on points (LB):
 ///   TGTX the words, TGAF the words once the exercise is solved, TGNO points where the player in turn may not play after the
 ///   moves that are shown, TGCL what is claimed about the stones in TGTA (alive, dead, seki or joined), TGAI what the exercise asks
 ///   for, and TGMV within how many moves of both sides. In a node where an exercise ends: TGRE solved or failed.
 namespace tengen.core
+
+/// What a lesson is about, in the order in which most textbooks come to it.
+@derive(Copy, Eq, Show)
+pub enum Subject { Rules, Connecting, Tesuji, Life, Shape, Opening, Joseki, Fighting, Endgame, Classics }
+
+pub const SUBJECTS: [Subject; 10] = [.Rules, .Connecting, .Tesuji, .Life, .Shape, .Opening, .Joseki, .Fighting, .Endgame, .Classics]
+
+/// Whether the problems of a level build on it. The other subjects can wait until those are solved.
+pub fn Subject.comes_first(s: Subject) -> bool { s is .Rules | .Connecting | .Tesuji | .Life }
+
+priv fn subject_of(name: str) -> Subject fails { BadProblem } {
+    match name {
+        "rules" => .Rules
+        "connecting" => .Connecting
+        "tesuji" => .Tesuji
+        "life" => .Life
+        "shape" => .Shape
+        "joseki" => .Joseki
+        "opening" => .Opening
+        "fighting" => .Fighting
+        "endgame" => .Endgame
+        "classics" => .Classics
+        _ => fail BadProblem.Unreadable { name: "TGSU" }
+    }
+}
 
 /// What an exercise asks for, always about its target stones.
 @derive(Copy, Eq, Show)
@@ -51,12 +76,16 @@ pub struct Lesson {
     pub id: str
     pub version: u64
     pub level: Level
+    pub subject: Subject
     pub name: Words
     pub source: str
     pub permission: str
     pub review: Review
     pub pages: Vec<LessonPage>
 }
+
+/// Whether a program can prove something of it: an exercise, or a claim about stones or points.
+pub fn Lesson.is_provable(l: Lesson) -> bool { l.pages.any({ p => p.aim is .Some(_) || p.claim is .Some(_) || !p.forbidden.is_empty() }) }
 
 pub fn Lesson.read(bytes: Vec<u8>) -> Lesson fails { BadProblem } { read_lesson(bytes, false)? }
 
@@ -73,6 +102,7 @@ priv fn read_lesson(bytes: Vec<u8>, draft: bool) -> Lesson fails { BadProblem } 
         id: required(sgf, "TGLE")?
         version
         level: level_of(required(sgf, "TGLV")?)?
+        subject: subject_of(required(sgf, "TGSU")?)?
         name: words_of(sgf, 0, "TGNA")?
         source: required(sgf, "TGSO")?
         permission: required(sgf, "TGPE")?
@@ -187,6 +217,12 @@ priv fn LessonPage.check(p: LessonPage) fails { BadProblem } {
     for i in 0..p.turns.len() {
         if p.turns[i].color != end.turn() { fail BadProblem.IllegalMove { node: i, why: .Occupied } }
         let _ = end.play(p.turns[i].play) catch { why => fail BadProblem.IllegalMove { node: i, why } }
+    }
+    // A letter under a stone is not seen. It may come to light when the stone is taken.
+    for x in p.letters {
+        let seen = false
+        for ply in 0..p.turns.len() + 1 { if p.at(ply).at(x.0) is .None { seen = true } }
+        if !seen { fail BadProblem.Unreadable { name: "LB" } }
     }
     // What the words call forbidden has to be so by the rules.
     for at in p.forbidden.list() { if end.check(.Play(at)) is .None { fail BadProblem.Unreadable { name: "TGNO" } } }

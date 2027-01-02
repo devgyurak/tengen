@@ -1,6 +1,6 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.13 · 2027-01-02 · draft
+Product spec v0.14 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
@@ -16,6 +16,7 @@ The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what t
 - v0.11: short [lessons](#lessons) explain the ideas of the game, and the app [recommends where to begin](#where-to-begin).
 - v0.12: KataGo is [measured and can be replaced](#which-katago-and-how-fast) by one that is on the computer already.
 - v0.13: users can [import problems](#problems-of-the-user) of their own.
+- v0.14: the lessons follow a [curriculum](#curriculum) that goes on to shape, opening, joseki, fighting, the endgame and a few classic problems.
 
 Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
@@ -83,16 +84,30 @@ Users can import problems as SGF, also a file with many of them. They are for th
 
 A lesson explains one idea, such as the tiger's mouth, the ladder, the net, ko or seki. It has one to four pages, and each page has a board. Some pages show moves one after another. Others are an exercise: the user plays on the board, and a wrong move gets its refutation.
 
-- Lessons have the four levels of the problems and come first in the explorer. None is locked.
+- Lessons have the four levels of the problems. None is locked.
 - A lesson is done when the user has seen its pages and solved its exercises.
-- What a page claims about the life or the connection of stones, and every exercise, are checked by calculation. A person reviews the words and the level before a release: no program reads whether the words say the same.
+- What a page claims about the life or the connection of stones, and every exercise, are checked by calculation. Openings, joseki, the endgame and classic problems have no result that the app's solver could prove. Their moves are compared with KataGo when they are written, and until a person has reviewed the lesson, the app says that nothing in it is proved. A person reviews the words and the level before a release: no program reads whether the words say the same.
 - Lessons say nothing about how well somebody plays and do not count in the numbers for [learning](#7-checking-that-users-learn).
+
+### Curriculum
+
+Most textbooks teach in one order: rules, reading, shape and the first joseki, opening and attack, endgame. Reading goes on all the way, and joseki come late. The first side of the explorer shows this order for each level: the lessons by subject, and the problems of the level as one step among them.
+
+| Level | Before the problems | After the problems |
+| --- | --- | --- |
+| Introductory | Rules, connecting and cutting, capturing, two eyes | |
+| Elementary | Ladder breakers, snapback, races, seki, eye space | Good shape, corner before side before centre, a base, the 3-3 invasion, one joseki |
+| Intermediate | Shapes inside an eye, an eye against none | Hane, a second joseki, attack, invasion and reduction, sente and gote |
+| Advanced | Under the stones | Judging who is ahead, classic problems |
+
+- A joseki is explained by its reasons. The app is no dictionary of variations.
+- **Classic problems** come only from books whose protection has ended, and from a scan that anyone may use. They show the answer of the book move by move and grade nothing: only reviewed variations grade a problem.
 
 ### Where to begin
 
-The user picks a level at the first start. The app then recommends the order that most textbooks have: the lessons of the level, its problems, and a 19×19 game. The home page shows these three steps and the next thing to do. It is advice: everything stays open at any time.
+The user picks a level at the first start. The app then recommends the order that most textbooks have: the lessons about reading, the problems of the level, its other lessons if it has any, and a 19×19 game. The home page shows these steps and the next thing to do. It is advice: everything stays open at any time.
 
-- What was failed today does not hold the user up. It comes back on another day, and the game is recommended meanwhile.
+- What was failed today does not hold the user up. It comes back on another day, and the next step is recommended meanwhile.
 - When a level has nothing left, the app names the next one.
 
 ### The 19×19 game against KataGo (required)

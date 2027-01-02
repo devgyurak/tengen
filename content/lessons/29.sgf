@@ -1,0 +1,14 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[three-four]TGVE[1]TGLV[intermediate]TGSU[joseki]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:The high approach to the 3-4 point][zh:小目一间高挂][ko:소목 한칸 높은 걸침][ja:小目への一間高ガカリ]
+(;PL[W]AB[qd]
+TGTX[en:White approaches one line higher. Black attaches from below and pulls back: that gives the corner. White connects and extends along the top. Black has territory, White has a position that looks to the centre.][zh:白棋高挂。黑棋从下面托，再退回，得到角地。白棋接上，沿上边拆开。黑棋得实地，白棋得到面向中央的势力。][ko:백이 한 줄 높게 걸칩니다. 흑은 아래에서 붙이고 물러나 귀를 얻습니다. 백은 잇고 위쪽으로 벌립니다. 흑은 실리를, 백은 중앙을 바라보는 세력을 얻습니다.][ja:白が一路高くカカります。黒は下からツケて引き、隅を得ます。白はツイで上辺にヒラきます。黒は実利、白は中央に向いた勢力を得ます。]
+;W[od]
+;B[oc]
+;W[nc]
+;B[pc]
+;W[nd]
+;B[qf]
+;W[jc])
+(;PL[B]AB[qd][oc][pc][qf]AW[od][nc][nd][jc]
+TGTX[en:Is it good for you? That depends on the other corners. White likes this result when there are white stones at the top, Black when the right side is worth more. Choose a joseki by the whole board.][zh:这个结果对你好不好，要看其他的角。上边有白子时，白棋满意；右边更有价值时，黑棋满意。要根据全局选择定式。][ko:이 결과가 내게 좋은지는 다른 귀에 달려 있습니다. 위쪽에 백돌이 있으면 백이 좋고, 오른쪽 변이 더 크면 흑이 좋습니다. 정석은 판 전체를 보고 고르세요.][ja:この結果が自分によいかどうかは、ほかの隅しだいです。上辺に白石があれば白が、右辺のほうが大きければ黒が満足します。定石は盤全体を見て選びましょう。]))
