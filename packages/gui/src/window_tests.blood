@@ -1,0 +1,74 @@
+namespace tengen.gui
+
+test "given every language, when the screens are drawn, then all of them appear" {
+    // Given
+    let none: Vec<tengen.app.Screen> = []
+
+    // When / Then
+    assert not_drawn(.English)? == none
+    assert not_drawn(.Chinese)? == none
+    assert not_drawn(.Korean)? == none
+    assert not_drawn(.Japanese)? == none
+}
+
+test "given the form of a new game, when other rules are chosen, then komi follows and the game starts with both" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+
+    // When
+    let _ = u.on(s, .PickRules(.Korean))
+    let _ = u.on(s, .MoveKomi(-2))
+    let _ = u.on(s, .PickColor(.White))
+    let start = u.on(s, .StartGame)
+
+    // Then
+    let .Some(.NewGame { me, rules, komi }) = start else { return assert false }
+    assert me == .White && rules == .Korean && komi.halves == 11
+    assert u.conditions(s).rules == .Chinese
+}
+
+test "given a question of spaces, when it is sent, then nothing is asked" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .Typed("   "))
+
+    // When / Then
+    assert u.on(s, .SendQuestion) is .None
+}
+
+test "given a typed key, when it is saved, then the window forgets it" {
+    // Given
+    let s = with_problem()?
+    let u = Ui.new(0)
+    let _ = u.on(s, .KeyTyped("secret"))
+
+    // When
+    let action = u.on(s, .SaveKey)
+
+    // Then
+    assert action is .Some(.SetKey { .. }) && u.key == ""
+}
+
+test "given resigning, when it is only considered, then the game goes on until it is confirmed" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+
+    // When
+    let first = u.on(s, .Consider(.Resign))
+    let second = u.on(s, .Act(.Resign))
+
+    // Then
+    assert first is .None && second is .Some(.Resign) && u.doubt is .None
+}
+
+test "given a time shortly before midnight in UTC, when a day is shown, then it is the day on the clock of the user" {
+    // Given
+    let unix: i64 = 1_798_847_940
+
+    // When / Then
+    assert day_text(unix, 0) == "2027-01-01"
+    assert day_text(unix, 9 * 3600) == "2027-01-02"
+}

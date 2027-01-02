@@ -1,0 +1,173 @@
+/// The screens without a board: problems by level, a new game, records, settings.
+namespace tengen.gui
+
+priv fn heading(look: Look, mut v: ui.View<Msg>, text: Text) {
+    look.words(mut v, look.say(text), .Title)
+    v.describe_heading()
+}
+
+fn draw_problems(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    heading(look, mut v, .Problems)
+    for level in tengen.core.LEVELS {
+        let p = tengen.app.progress(s.problems, s.results, level, s.day)
+        v.col(level.name(), ui.Box {}) { mut v =>
+            card(mut v, "level") { mut v =>
+                v.row("title", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                    look.choice(mut v, "pick", look.say(.LevelName(level)), u.level == level, .PickLevel(level))
+                    look.words(mut v, look.say(.Solved { solved: p.solved, all: p.all }), .Plain)
+                    if p.due > 0 { look.words(mut v, look.say(.DueCount { n: p.due }), .Good) }
+                    look.words(mut v, look.say(.LeftCount { n: p.left }), .Soft)
+                }
+                look.words(mut v, look.say(.LevelGuide(level)), .Soft)
+                if u.level == level { draw_level(s, level, look, mut v) }
+            }
+        }
+    }
+}
+
+priv fn draw_level(s: tengen.app.State, level: tengen.core.Level, look: Look, mut v: ui.View<Msg>) {
+    let found: Vec<tengen.core.Problem> = []
+    for p in s.problems { if p.level == level { found.push(p.clone()) } }
+    if found.is_empty() {
+        look.words(mut v, look.say(.NoProblems), .Plain)
+        return
+    }
+    for i in 0..found.len() {
+        let p = found[i].clone()
+        v.row_ix(i, ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            v.button_box("open", look.say(.ProblemNumber { n: i + 1 }), .Fixed(112.0), .Hug, v.style(look.button_style(.Normal)), .Act(.OpenProblem { id: p.id.clone() }))
+            v.col("task", ui.Box {}) { mut v => look.words(mut v, look.say(.Task { turn: p.start().turn(), goal: p.goal }), .Plain) }
+            if p.review is .Machine { look.words(mut v, look.say(.Unreviewed), .Soft) }
+            look.words(mut v, look.say(.StandingOf(tengen.app.standing(s.results, p, s.day))), .Strong)
+        }
+    }
+    let r = tengen.app.retention(s.results, level)
+    if r.tried_again + r.never_again > 0 {
+        look.words(mut v, look.say(.Retention { again: r.tried_again, solved: r.solved_later, never: r.never_again }), .Soft)
+    }
+}
+
+/// Rules and komi, for a new game and for a record that does not name them.
+priv fn draw_conditions(f: Form, look: Look, mut v: ui.View<Msg>) {
+    look.words(mut v, look.say(.RulesLabel), .Strong)
+    v.row("rules", ui.Box { gap: 8.0 }) { mut v =>
+        for r in [tengen.core.Rules.Chinese, tengen.core.Rules.Korean] {
+            look.choice(mut v, if r == .Chinese { "chinese" } else { "korean" }, look.say(.RulesName(r)), f.rules == r, .PickRules(r))
+        }
+    }
+    look.words(mut v, look.say(.RulesNote(f.rules)), .Soft)
+    look.words(mut v, look.say(.KomiLabel), .Strong)
+    v.row("komi", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        look.button_named(mut v, "less", "−", .MoveKomi(-1))
+        look.words(mut v, tengen.core.halves_text(f.komi.halves), .Strong)
+        look.button_named(mut v, "more", "+", .MoveKomi(1))
+    }
+}
+
+fn draw_new_game(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    let f = u.conditions(s)
+    heading(look, mut v, .PlayKataGo)
+    card(mut v, "form") { mut v =>
+        look.words(mut v, look.say(.YourColor), .Strong)
+        v.row("color", ui.Box { gap: 8.0 }) { mut v =>
+            for c in [tengen.core.Color.Black, tengen.core.Color.White] {
+                look.choice(mut v, if c == .Black { "black" } else { "white" }, look.say(.ColorName(c)), f.me == c, .PickColor(c))
+            }
+        }
+        draw_conditions(f, look, mut v)
+        look.button(mut v, "start", .StartGame, .Main, .StartGame)
+        if s.engine != .Ready { look.words(mut v, look.say(.EngineState(s.engine)), .Soft) }
+    }
+}
+
+/// A day as `2027-01-02`, which all four languages read.
+fn day_text(unix: i64, zone: i64) -> str {
+    let days = std.i64.div_floor(unix + zone, 86_400)
+    if days < 0 || days > 200_000 { return "" }
+    let d = std.time.civil_from_days(days)
+    "$d"
+}
+
+fn draw_records(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    heading(look, mut v, .Records)
+    if s.importing is .Some(_) {
+        card(mut v, "import") { mut v =>
+            look.words(mut v, look.say(.ChooseConditions), .Plain)
+            draw_conditions(u.conditions(s), look, mut v)
+            v.row("do", ui.Box { gap: 8.0 }) { mut v =>
+                look.button(mut v, "open", .OpenRecord, .Main, .OpenRecord)
+                look.button(mut v, "cancel", .Cancel, .Normal, .Act(.CancelImport))
+            }
+        }
+        return
+    }
+    v.row("file", ui.Box {}) { mut v => look.button(mut v, "import", .OpenFile, .Normal, .Act(.Import)) }
+    if s.games.is_empty() { look.words(mut v, look.say(.NoRecords), .Soft) }
+    for i in 0..s.games.len() {
+        let g = s.games[s.games.len() - 1 - i].clone()
+        v.col_ix(g.id, ui.Box {}) { mut v => draw_record(u, g, look, mut v) }
+    }
+}
+
+priv fn draw_record(u: Ui, g: tengen.app.GameEntry, look: Look, mut v: ui.View<Msg>) {
+    card(mut v, "record") { mut v =>
+        v.row("line", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            v.col("what", ui.Box { gap: 3.0 }) { mut v =>
+                look.words(mut v, look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) }), .Strong)
+                v.row("facts", ui.Box { gap: 10.0 }) { mut v =>
+                    look.words(mut v, day_text(g.unix, u.zone), .Soft)
+                    look.words(mut v, look.say(.Moves { n: g.moves }), .Soft)
+                    look.words(mut v, look.say(.RulesName(g.rules)), .Soft)
+                    look.words(mut v, match g.outcome {
+                        .Some(o) => look.say(.OutcomeOf(o))
+                        .None => if g.me is .Some(_) { look.say(.NotFinished) } else { "" }
+                    }, .Soft)
+                }
+            }
+            look.button(mut v, "open", .Open, .Main, .Act(.OpenGame { id: g.id }))
+            look.button(mut v, "delete", .Delete, .Danger, .Consider(.Delete { id: g.id }))
+        }
+        if u.doubt == .Some(.Delete { id: g.id }) {
+            look.words(mut v, look.say(.DeleteSure), .Bad)
+            v.row("sure", ui.Box { gap: 8.0 }) { mut v =>
+                look.button(mut v, "yes", .Delete, .Danger, .Act(.DeleteGame { id: g.id }))
+                look.button(mut v, "no", .Cancel, .Main, .Act(.CloseNotice))
+            }
+        }
+    }
+}
+
+fn draw_settings(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    heading(look, mut v, .Settings)
+    card(mut v, "language") { mut v =>
+        look.words(mut v, look.say(.LanguageLabel), .Strong)
+        v.row("languages", ui.Box { gap: 8.0 }) { mut v =>
+            for l in tengen.core.LANGUAGES {
+                // Each name in the font of its own language.
+                Look { language: l }.choice(mut v, l.code(), language_name(l), s.settings.language == l, .Act(.SetLanguage(l)))
+            }
+        }
+    }
+    card(mut v, "engine") { mut v =>
+        look.words(mut v, "KataGo", .Strong)
+        look.words(mut v, look.say(.EngineState(s.engine)), .Plain)
+        if s.engine is .Stopped(_) { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+        look.words(mut v, look.say(.Credits), .Soft)
+    }
+    card(mut v, "key") { mut v =>
+        look.words(mut v, look.say(.KeyTitle), .Strong)
+        look.words(mut v, look.say(.KeyNote), .Soft)
+        if s.has_key {
+            look.words(mut v, look.say(.KeyThere), .Good)
+            look.button(mut v, "remove", .RemoveKey, .Danger, .Act(.RemoveKey))
+        }
+        // The window library has no field for secrets, so the letters have the colour of the paper they are on.
+        let white = color_of(0xffffff)
+        let field = v.style(ui.Style { bg: .Some(white), color: .Some(white), border: .Some(color_of(SOFT)), border_w: 1.0, radius: 6.0, pad: ui.Insets { left: 9.0, right: 9.0, top: 6.0, bottom: 6.0 }, font: look.font(14.0, false) })
+        v.field("secret", look.say(.KeyTitle), u.key, ui.FieldSpec { style: field, font: .Some(look.font(14.0, false)) }) { move t => .KeyTyped(move t) }
+        if u.key.len > 0 { look.words(mut v, look.say(.KeyTyped { n: u.key.len }), .Soft) }
+        look.button(mut v, "save", .SaveKey, .Normal, .SaveKey)
+        look.choice(mut v, "send", look.say(.MaySend), s.settings.may_send, .Act(.AllowSending(!s.settings.may_send)))
+        look.words(mut v, look.say(.ConsentBody), .Soft)
+    }
+}

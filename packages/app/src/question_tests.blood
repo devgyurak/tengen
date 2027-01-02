@@ -381,12 +381,83 @@ test "given a question at the LLM, when its position is taken back and the answe
 
 priv fn claims_life(sentence: str) -> Claims { Claims { life: sentence.contains("kills") } }
 
-test "given numbers in unusual shapes, or life and death without the reviewed tree, when an explanation is checked, then both are left out" {
+test "given numbers in unusual shapes, or life and death with or without a reviewed tree, when an explanation is checked, then both are left out" {
     // Given
     let raw = "Play S¹⁹. Or Ⅳ. This kills. Good shape."
     let reviewed: Vec<Variation> = [Variation { origin: .Reviewed(.Solved), turns: [], lead: .None, visits: 0 }]
 
     // When / Then
     assert checked_text(raw, [], [], true, claims_life).sentences.len() == 1
-    assert checked_text(raw, reviewed, [], true, claims_life).sentences.len() == 2
+    assert checked_text(raw, reviewed, [], true, claims_life).sentences.len() == 1
+}
+
+test "given a move that is worse than the best one, when both were searched, then it costs its player the difference" {
+    // Given
+    let s = answered()?
+    let e = s.entries[0].clone()
+    e.variations[0].lead = .Some(-15)
+    e.variations[1].lead = .Some(8)
+
+    // When / Then
+    assert e.cost() == .Some(23)
+}
+
+test "given a question at the LLM, when the user looks at an earlier move and the LLM asks for the point, then the next click is a move" {
+    // Given
+    let s = two_moves()?
+    s.settings.may_send = true
+    let _ = s.hear(.KeyStored(true))
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+    let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
+    let _ = s.act(.Show { ply: 1 })
+
+    // When
+    let _ = s.hear(.Explained { id: sent[0].id, text: "{?}" })
+    let _ = s.hear(.ExplanationDone { id: sent[0].id })
+
+    // Then
+    assert s.entries[0].answer == .Stopped && !s.pointing
+}
+
+test "given a question that waits for its point, when another position is shown, then it waits no longer" {
+    // Given
+    let s = two_moves()?
+    s.settings.may_send = true
+    let _ = s.hear(.KeyStored(true))
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+    let sent = questions(s.hear(.Analysed { id: asked[0].id, analysis: says([stone(4, 2)?]) }))
+    let _ = s.hear(.Explained { id: sent[0].id, text: "{?}" })
+    let _ = s.hear(.ExplanationDone { id: sent[0].id })
+    let waiting = s.entries[0].answer
+
+    // When
+    let _ = s.act(.Show { ply: 1 })
+
+    // Then
+    assert waiting == .NeedsPoint && s.entries[0].answer == .Stopped && !s.pointing
+}
+
+test "given a question without a point, when KataGo answers, then the line has the estimate of its own move" {
+    // Given
+    let s = two_moves()?
+    let asked = queries(s.act(.Ask { text: "what now?" }))
+    let line: Vec<tengen.core.Move> = [stone(4, 2)?]
+    let best = Candidate { play: line[0], lead: 12, visits: 100, line }
+
+    // When
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: Analysis { candidates: [best], lead: 49, visits: 300, ownership: [] } })
+
+    // Then
+    assert s.entries[0].variations[0].lead == .Some(12) && s.entries[0].variations[0].visits == 100
+}
+
+test "given a search that names no best move, when the cost is asked, then it is unknown" {
+    // Given
+    let s = answered()?
+    let e = s.entries[0].clone()
+    e.variations = [e.variations[0].clone()]
+    e.base = .Some(Analysis { candidates: [], lead: 0, visits: 1, ownership: [] })
+
+    // When / Then
+    assert e.cost() is .None
 }

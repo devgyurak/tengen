@@ -56,14 +56,13 @@ pub struct Progress {
 
 pub fn progress(problems: Vec<tengen.core.Problem>, results: Vec<Tried>, level: tengen.core.Level, today: i64) -> Progress {
     let out = Progress {}
+    let counted: Vec<Tried> = []
+    for r in results { if r.reviewed { counted.push(r.clone()) } }
     for p in problems {
         if p.level != level { continue }
         out.all += 1
-        match standing(results, p, today) {
-            .Solved => out.solved += 1
-            .Due => out.due += 1
-            .New | .Later => out.left += 1
-        }
+        // Every result serves for practice, only those of reviewed problems count as solved.
+        if standing(results, p, today) == .Due { out.due += 1 } else if standing(counted, p, today) == .Solved { out.solved += 1 } else { out.left += 1 }
     }
     out
 }
@@ -89,7 +88,7 @@ pub fn retention(results: Vec<Tried>, level: tengen.core.Level) -> Retention {
         let later = false
         let clean = false
         for r in results {
-            if r.problem != first.problem || r.version != first.version || r.day <= first.day { continue }
+            if r.problem != first.problem || r.version != first.version || r.day <= first.day || !r.reviewed { continue }
             later = true
             if r.clean() { clean = true }
         }

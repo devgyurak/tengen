@@ -1,0 +1,234 @@
+namespace tengen.gui
+
+priv fn color_zh(c: tengen.core.Color) -> str { match c { .Black => "黑", .White => "白" } }
+priv fn level_zh(l: tengen.core.Level) -> str {
+    match l { .Introductory => "入门", .Elementary => "初级", .Intermediate => "中级", .Advanced => "高级" }
+}
+priv fn rules_zh(r: tengen.core.Rules) -> str { match r { .Chinese => "中国规则", .Korean => "韩国规则" } }
+priv fn move_name_zh(m: tengen.core.Move) -> str { match m { .Play(p) => p.name(), .Pass => "停一手" } }
+priv fn origin_name_zh(o: tengen.app.Origin) -> str {
+    match o { .Asked => "你的棋", .Best => "KataGo 的棋", .Reviewed(.Solved) => "正解", .Reviewed(.Failed) => "反驳" }
+}
+priv fn techniques_zh(all: Vec<tengen.app.Technique>, between: str) -> str {
+    let out = ""
+    for t in all {
+        if out.len > 0 { out.push(between) }
+        out.push(match t { .Ko => "打劫", .Ladder => "征子", .Snapback => "倒扑", .Net => "枷吃", .FalseEye => "假眼", .Seki => "双活" })
+    }
+    out
+}
+
+fn chinese(t: Text) -> str {
+    match t {
+        // Navigation
+        .Continue => "继续"
+        .Problems => "死活题"
+        .PlayKataGo => "与 KataGo 对局"
+        .Records => "棋谱"
+        .Settings => "设置"
+        .Menu => "菜单"
+        .Cancel => "取消"
+        .Close => "关闭"
+        // Problems
+        .LevelName(x) => "${level_zh(x)}"
+        .LevelGuide(x) => match x {
+            .Introductory => "计算 1–3 手。两眼、假眼、吃子。约 18 级及以下。"
+            .Elementary => "计算 3–5 手。要点、扩大与缩小眼位。约 17–10 级。"
+            .Intermediate => "计算 5–9 手。倒扑、气紧。约 9–1 级。"
+            .Advanced => "计算 9 手以上。组合手筋，变化繁多。段位水平。"
+        }
+        .Solved { solved, all } => "已解 $solved / $all"
+        .DueCount { n } => "待复习 $n"
+        .LeftCount { n } => "剩余 $n"
+        .StandingOf(x) => match x {
+            .New => "未做"
+            .Due => "现在复习"
+            .Later => "改日复习"
+            .Solved => "已解"
+        }
+        .Retention { again, solved, never } => "最初做错、日后重做：$again 题；其中不靠提示解出：$solved 题；尚未重做：$never 题。"
+        .ProblemNumber { n } => "第 $n 题"
+        .Task { turn, goal } => match goal {
+            .Live => "${color_zh(turn)}先。做活${color_zh(turn)}棋。"
+            .Kill => "${color_zh(turn)}先。杀死${color_zh(turn.other())}棋。"
+        }
+        .TargetMark => "题目所指的棋子带有方框。"
+        .Unreviewed => "未经审校"
+        .UnreviewedNote => "本题只经过程序检查，题目和难度尚未由人审校，因此成绩不计入统计。"
+        .NoProblems => "这个难度还没有题目。"
+        .Hints => "提示"
+        .ShowHint { step } => if step <= 1 { "看思路" } else if step == 2 { "看关键棋子" } else { "看第一手" }
+        .HintStones => "关键棋子带有三角标记。"
+        .HintMove { at } => "第一手是 ${at.name()}，已用圆圈标出。"
+        .SolvedClean => "解出来了。"
+        .SolvedHelped => "在帮助下解出。本题改日会再次出现。"
+        .Failed => "没有解出。本题改日会再次出现。"
+        .Mistake { number, played, solution } => match solution {
+            .Some(m) => "从第 $number 手开始不同。你下了 ${move_name_zh(played)}，正解是 ${move_name_zh(m)}。"
+            .None => "从第 $number 手开始不同。你下了 ${move_name_zh(played)}。"
+        }
+        .WhyWrong => "为什么不对？"
+        .WhySolved => "再看一遍正解"
+        .TryAgain => "再试一次"
+        .NextProblem => "下一题"
+        // The game
+        .NewGame => "新对局"
+        .YourColor => "你执"
+        .ColorName(x) => "${color_zh(x)}"
+        .RulesLabel => "规则"
+        .RulesName(x) => "${rules_zh(x)}"
+        .RulesNote(x) => match x {
+            .Chinese => "数子法：活棋和围住的空点都算。在自己的地盘里下子不吃亏。"
+            .Korean => "数目法：围住的空点和提子算目。在自己的地盘里下子损失一目。"
+        }
+        .KomiLabel => "贴目（给白方）"
+        .StartGame => "开始对局"
+        .GameConditions { rules, komi } => "${rules_zh(rules)}，贴 ${tengen.core.halves_text(komi.halves)} 目"
+        .YourTurn => "轮到你了"
+        .ToPlay(x) => "轮到${color_zh(x)}方"
+        .EngineThinks => "KataGo 正在思考"
+        .GameWaits => "研究期间对局暂停。"
+        .Prisoners { black, white } => "提子：黑方 $black，白方 $white"
+        .Pass => "停一手"
+        .LastPassed(x) => "${color_zh(x)}方停了一手。"
+        .Resign => "认输"
+        .ResignSure => "确定认输吗？"
+        .TakeBack => "悔棋"
+        .Cycle => "同一局面再次出现。按韩国规则，可以判为无胜负。"
+        .EndWithoutResult => "以无胜负结束"
+        .KeepPlaying => "继续下"
+        .CountTitle => "数棋"
+        .CountHelp => "点击死子，标上叉号；再点一次取消。"
+        .SekiHelp => "双活里的空点不算目。点击空白区域可标上 S。"
+        .EngineMarks => "KataGo 正在判断死子"
+        .MarksDiffer => "你的标记与 KataGo 的判断不同。如果保留，棋谱会注明这一点。"
+        .Agree => "标记无误"
+        .PlayOn => "继续对局"
+        .AreaCount { color, stones, points } => "${color_zh(color)}方：$stones 子 + $points 空点"
+        .TerritoryCount { color, points, prisoners } => "${color_zh(color)}方：$points 目 + $prisoners 提子"
+        .KomiCount { komi } => "贴给白方：${tengen.core.halves_text(komi.halves)} 目"
+        .HandicapCount { n } => "让子补偿给白方：$n"
+        .OutcomeOf(x) => match x {
+            .Points { winner, halves } => "${color_zh(winner)}胜 ${tengen.core.halves_text(halves.to_i64())} 目"
+            .Resigned { winner } => "${color_zh(winner)}中盘胜"
+            .Draw => "和棋"
+            .NoResult => "无胜负"
+        }
+        .Disputed => "死子标记与 KataGo 的判断不同。"
+        // Below the board
+        .PreviousMove => "上一手"
+        .NextMove => "下一手"
+        .MoveOf { n, all } => "第 $n / $all 手"
+        .Latest => "最新一手"
+        .PlayItOut => "试着下下去"
+        .Compare => "与我的棋比较"
+        .SetBookmark => "加书签"
+        .DropBookmark => "去掉书签"
+        .Bookmarks => "书签"
+        .BookmarkAt { n } => "第 $n 手"
+        .ResearchFrom { n, table } => match table {
+            .Problem => "研究 · 从题目第 $n 手分出"
+            .Game | .Empty => "研究 · 从对局第 $n 手分出"
+        }
+        .EngineAnswers => "KataGo 应手"
+        .BackToFork => "回到分岔点"
+        .BackToGame => "回到对局"
+        .BackToProblem => "回到题目"
+        .Undecided => "KataGo 会下别处，局部结果未定。"
+        // Questions
+        .AskTitle => "就这个局面提问"
+        .AskExample => "例如：在这里挡住不能活吗？"
+        .AskButton => "提问"
+        .PointAt => "在棋盘上指一手"
+        .PointNow => "请在棋盘上点击你指的位置。"
+        .About { at } => "关于 ${at.name()}"
+        .RemovePoint => "取消该点"
+        .Calculating => "KataGo 正在计算"
+        .WhichPoint => "你指的是哪一手？请在棋盘上点击。"
+        .Explaining => "正在写讲解"
+        .StopAnswer => "停止"
+        .Stopped => "已停止。"
+        .NoEvidence => "KataGo 没有给出答案。棋盘没有变化，可以再问一次。"
+        .CoachFailed(x) => match x {
+            .Offline => "没有网络连接，因此没有文字讲解。变化图仍然有效。"
+            .BadKey => "API 密钥被拒绝，请在设置中检查。"
+            .Limit => "API 密钥已达到用量上限，请稍后再试。"
+            .Broken => "无法读取讲解。变化图仍然有效。"
+            .TooSlow => "讲解用时过长。变化图仍然有效。"
+        }
+        .NoKeyNote => "变化图来自 KataGo 和题目的正解。如需文字讲解，请在设置中添加 API 密钥。"
+        .ConsentTitle => "把这个问题发送给 Anthropic 吗？"
+        .ConsentBody => "会发送：你的问题、棋盘局面、变化图，以及你的 API 密钥。不会发送：姓名、其他对局、以前的问题。"
+        .Allow => "发送，以后也发送"
+        .NotNow => "不发送"
+        .LeftOut { n } => "因分析中没有依据而省略的句子：$n"
+        .VariationTitle { name, origin } => "$name · ${origin_name_zh(origin)}"
+        .MoveName(x) => "${move_name_zh(x)}"
+        .LeadAfter { lead, visits } => "KataGo 估计：$lead（$visits 次计算）"
+        .Cost { points } => "与 KataGo 的着法相比，你的棋约损 $points 目。"
+        .NoCost => "KataGo 认为你的棋与它的着法差不多。"
+        .SeenTechniques { names } => "变化中出现：${techniques_zh(names, "、")}"
+        .PositionGone => "这个局面已不在棋盘上。"
+        .CompareTitle => "你的棋与 KataGo 的棋"
+        // Game records
+        .OpenFile => "打开 SGF 文件"
+        .SaveFile => "另存为 SGF"
+        .NoRecords => "每下一手，对局都会保存在这里。"
+        .Players { black, white } => "黑：$black · 白：$white"
+        .You => "你"
+        .Unknown => "未知"
+        .Moves { n } => "$n 手"
+        .NotFinished => "未结束"
+        .Open => "打开"
+        .Delete => "删除"
+        .DeleteSure => "确定永久删除这局棋吗？"
+        .ChooseConditions => "棋谱没有写明 Tengen 支持的规则或贴目。请选择，这会决定如何数棋。"
+        .OpenRecord => "打开棋谱"
+        // Settings
+        .LanguageLabel => "语言"
+        .KeyTitle => "Anthropic API 密钥"
+        .KeyNote => "只有文字讲解需要它。对局、题目和变化图都不需要。密钥保存在 macOS 钥匙串中。"
+        .KeyThere => "已保存密钥。"
+        .KeyTyped { n } => "已输入 $n 个字符，内容不显示。"
+        .SaveKey => "保存密钥"
+        .RemoveKey => "删除密钥"
+        .MaySend => "向 Anthropic 发送问题时不再逐次询问"
+        .EngineState(x) => match x {
+            .Starting => "KataGo 正在启动，可能需要一分钟。"
+            .Ready => "KataGo 已就绪，在本机运行。"
+            .Stopped(.Missing) => "应用中缺少 KataGo，请重新安装 Tengen。"
+            .Stopped(.Died) => "KataGo 已停止。"
+        }
+        .AskEngineAgain => "再次尝试 KataGo"
+        .Credits => "Tengen 包含 David J. Wu 及贡献者开发的 KataGo 和它的一个网络，许可证在应用内。"
+        // Notices
+        .Refused(x) => match x {
+            .Occupied => "该点已有棋子。"
+            .Suicide => "禁入点：下了自己的棋就没有气。"
+            .Ko => "这是打劫，请先在别处下一手。"
+            .Repetition => "这会重现以前的局面，中国规则禁止全局同形。"
+        }
+        .EngineDied => "KataGo 多次停止。棋盘没有变化。"
+        .EngineSlow => "KataGo 没有及时回答。棋盘没有变化。"
+        .EngineConfused => "KataGo 的回答不是合法着法。棋盘没有变化。"
+        .RecordRefused(x) => match x {
+            .Sgf(_) => "该文件不是可读的 SGF。"
+            .NotGo => "该文件是其他棋类的记录。"
+            .OtherSize => "只能打开 19×19 棋盘的对局。"
+            .Unreadable { .. } => "棋谱中有无法读取的着法或棋子。"
+            .SetupAfterMove { .. } => "棋谱在对局中途改动了棋子，Tengen 无法显示。"
+            .NoLiberty { at } => "棋谱的初始局面在 ${at.name()} 有无气的棋子。"
+            .IllegalMove { number, .. } => "按此规则，棋谱第 $number 手不合法。"
+        }
+        .StoreFailed(x) => match x {
+            .Read => "无法读取已保存的数据。"
+            .Write => "保存失败。关闭 Tengen 后，现在的内容可能会丢失。"
+            .Key => "钥匙串拒绝访问 API 密钥。"
+        }
+        .FileSaved => "文件已保存。"
+        .NoOtherProblem => "这个难度没有其他题目了，可以换一个难度。"
+        // For screen readers
+        .BoardLabel { latest } => "围棋棋盘，19 路。最后一手：$latest"
+        .NoMove => "无"
+    }
+}

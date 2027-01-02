@@ -20,14 +20,14 @@ The user asked on 2027-01-02 to have the app built to the end and to hear about 
 | First LLM provider (**changed**: nothing was proposed) | Claude API of Anthropic | One provider is enough for the first version |
 | Use cases exchange data with adapters | `app` takes actions and events and returns requests, all plain values. The main loop hands requests to the adapters and brings their answers back | A late, double or missing answer is then one line of a test. Services would need a fake for each of them |
 | Problem files | One SGF per problem, with properties of our own for what SGF does not know | Reviewers can open and check them in any Go editor, and the core reads SGF anyway |
-
 | Explanations that name a technique | Only ko, ladder and snapback, and only when the core finds them in the variation. Net, false eye and seki are always left out | Nothing in the app can prove those three yet, and the spec says to show only the refutation then |
+| Life and death in an explanation | No sentence of the LLM says it. The screen shows the result of a variation from the reviewed tree | A review showed that an explanation could contradict the tree next to it |
 | When a failed problem counts as solved | Only after a clean solution on a later day. Taking a move back counts as help, because the reviewed answer was visible | The number that shows learning must not grow by copying |
-
 | Packages: `ui.desktop` for the store, `curl` for the coach | `ui.desktop` of Blood has the keychain and the file dialogs, so no foreign code of our own is needed. `http` and the capability for the network are gone from the table | See "Way to the LLM API" |
 | `bsqlite` gets `Clock`, `Fs`, `Random` and `Stdio` through `sql.sqlite` (`grants` in `workspace.blood`) | It is the implementation of SQLite in Blood that `sql.sqlite` consists of | Without it there is no database file |
-
 | Problems that only a machine has checked | They can be solved and come back for practice, with a mark on the screen. Their results are stored as not reviewed and count in no statistics. Releases leave such problems out | The spec wants a person behind every grade. Without this the app could not be tried before the review |
+| Hiding the API key while it is typed | The letters have the color of the field and a counter shows how many there are | `ui` 0.0.28 has no field for secrets. The text is still in the memory of the field until it is saved |
+| Dark theme | Not in the first version | The board and the marks on it need their own check of contrast in a second theme |
 | A game that goes on after two passes | The record notes it (`TGPO`), so that it does not open in the count again. `TGDD` notes that the players counted other stones as dead than KataGo | SGF has nothing for either |
 
 ## Made

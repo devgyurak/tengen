@@ -77,7 +77,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 - **The game waits** while a branch is open or a question is being calculated.
 - **A question is fixed to its position** when it is asked. Evidence comes from the reviewed tree when it knows the move, without KataGo; otherwise from KataGo. One search of the position finds the best move; then the position after the asked move and the one after the best move get the same search, because estimates from searches of different size cannot be compared.
 - **In a problem that is open nothing is given away.** A question without a point asks for one instead of showing the best move, and the best alternative is not calculated.
-- **Explanations name moves by marker.** The LLM writes `{A2}` for the second move of variation A; `checked_text` puts in the point. A sentence is left out when it has any other number, in digits or in words, an unknown marker, or a technique such as a ladder that `techniques_in` did not find in the evidence, or when it says that stones live or die without the reviewed tree of a problem behind it. Whether such a sentence agrees with the tree is not checked. Recognizing words needs the language, so the screen passes a function for it from `packages/gui/src/text/`.
+- **Explanations name moves by marker.** The LLM writes `{A2}` for the second move of variation A; `checked_text` puts in the point. A sentence is left out when it has any other number, in digits or in words, an unknown marker, or a technique such as a ladder that `techniques_in` did not find in the evidence, or when it says that stones live or die: nothing could check that it agrees with the reviewed tree, so the screen shows the result from the tree itself. The list of words cannot be complete, which is why the LLM is also told not to write such sentences. Recognizing words needs the language, so the screen passes a function for it from `packages/gui/src/text/`.
 - **The engine is started again by itself** up to three times without an answer in between; then the user decides. When two answers in a row did not come in time, "try again" starts another one.
 - **Counting:** KataGo proposes whole chains as dead. The first click of the user marks all stones that usually die together, a click on a marked one gives back its chain. The guess at a seki follows the dead stones, except where the user has set it.
 
@@ -100,6 +100,24 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 - The API key is in the keychain of macOS only. It is read for a request to the LLM and never kept in the state, which knows only whether there is one.
 - Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log; the content test fails for it, so a release cannot contain one.
 - Files of the user are read up to 2 MB, and only when the user picks them in the dialog of the system.
+
+## The window
+
+`packages/gui/` draws the state and turns input into actions. It never changes the state: `draw` reads it, and `Ui.on` returns the action that the main loop gives to `app`.
+
+| File in `packages/gui/src/` | What it holds |
+| --- | --- |
+| `window` | Messages, what only the window knows (typed text, forms, a question like "really resign?"), the frame around a screen |
+| `board` | The board: points to places and back (`Grid`), and everything marked on it (`marks`) |
+| `panel` | The panel beside the board: task, hints, result, count, questions and their answers |
+| `pages` | Problems, new game, game records, settings |
+| `look` | Colors, fonts, buttons. Each language has its own font, because one Chinese character looks different in Chinese and Japanese |
+| `text/` | The words in four languages, the glossary for the coach, and `claims_in` |
+
+- **`marks` is one function from the state to what is drawn**, so tests compare values, not pictures.
+- **`claims_in` finds what a sentence of the LLM claims**: numbers in words, life and death, techniques. It searches for the words of all four languages whatever the language of the app, because an LLM can slip into another one. When in doubt it finds a claim, and the sentence is left out.
+- The typed API key is drawn in the color of the field, with the number of characters beside it, and is forgotten when it is saved. `ui` has no field for secrets yet.
+- There is one theme, a light one.
 
 ## Difficulty of problems
 

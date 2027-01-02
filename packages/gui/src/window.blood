@@ -1,0 +1,241 @@
+/// The window as a whole: what the user can do in it, what it remembers besides the state of the app, and its layout.
+namespace tengen.gui
+
+pub enum Msg {
+    Act(tengen.app.Action)
+    Hover(Option<tengen.core.Point>)
+    Typed(str)
+    SendQuestion
+    KeyTyped(str)
+    SaveKey
+    PickLevel(tengen.core.Level)
+    PickColor(tengen.core.Color)
+    PickRules(tengen.core.Rules)
+    /// Half points more or less.
+    MoveKomi(i64)
+    StartGame
+    OpenRecord
+    /// Asks before something that cannot be undone.
+    Consider(Doubt)
+    Menu
+}
+
+@derive(Copy, Eq)
+pub enum Doubt { Resign, Delete { id: u64 } }
+
+/// What is chosen for the next game or for a record without conditions.
+@derive(Copy)
+struct Form { me: tengen.core.Color, rules: tengen.core.Rules, komi: tengen.core.Komi }
+
+/// What only the window knows. The app goes on without it.
+pub struct Ui {
+    hover: Option<tengen.core.Point> = .None
+    question: str = ""
+    key: str = ""
+    level: tengen.core.Level = .Introductory
+    /// Nothing until the user changes something; then the settings no longer fill it in.
+    form: Option<Form> = .None
+    doubt: Option<Doubt> = .None
+    menu: bool = false
+    /// Seconds that the clock on the wall is ahead of UTC.
+    zone: i64 = 0
+}
+
+pub fn Ui.new(zone: i64) -> Ui { Ui { zone } }
+
+fn Ui.conditions(u: Ui, s: tengen.app.State) -> Form {
+    if u.form is .Some(f) { return f }
+    let first = Form { me: s.settings.me, rules: s.settings.rules, komi: s.settings.komi }
+    // A record that names one of the two keeps it.
+    if s.importing is .Some(i) {
+        if i.said.rules is .Some(r) {
+            first.rules = r
+            first.komi = r.usual_komi()
+        }
+        if i.said.komi is .Some(k) { first.komi = k }
+    }
+    first
+}
+
+/// Takes what happened in the window. Returns what the app shall do, if anything.
+pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.Action> {
+    match move m {
+        .Act(a) => {
+            u.doubt = .None
+            if a is .Go(_) | .Continue { u.menu = false }
+            if a is .Import | .CancelImport { u.form = .None }
+            return .Some(move a)
+        }
+        .Hover(p) => u.hover = p
+        .Typed(text) => u.question = move text
+        .SendQuestion => {
+            let text = std.mem.take(mut u.question)
+            if std.text.trim(text).len > 0 { return .Some(.Ask { text: move text }) }
+        }
+        .KeyTyped(text) => u.key = move text
+        .SaveKey => {
+            let key = std.mem.take(mut u.key)
+            if std.text.trim(key).len > 0 { return .Some(.SetKey { key: move key }) }
+        }
+        .PickLevel(l) => u.level = l
+        .PickColor(c) => {
+            let f = u.conditions(s)
+            f.me = c
+            u.form = .Some(f)
+        }
+        .PickRules(r) => {
+            let f = u.conditions(s)
+            if f.rules != r { f.komi = r.usual_komi() }
+            f.rules = r
+            u.form = .Some(f)
+        }
+        .MoveKomi(by) => {
+            let f = u.conditions(s)
+            f.komi.halves = std.num.clamp<i64>(f.komi.halves + by, -100, 100)
+            u.form = .Some(f)
+        }
+        .StartGame => {
+            let f = u.conditions(s)
+            u.form = .None
+            return .Some(.NewGame { me: f.me, rules: f.rules, komi: f.komi })
+        }
+        .OpenRecord => {
+            let f = u.conditions(s)
+            u.form = .None
+            return .Some(.ChooseConditions { rules: f.rules, komi: f.komi })
+        }
+        .Consider(d) => u.doubt = .Some(d)
+        .Menu => u.menu = !u.menu
+    }
+    .None
+}
+
+priv const NAV: f32 = 196.0
+priv const NAV_SMALL: f32 = 92.0
+priv const PANEL: f32 = 356.0
+priv const GAP: f32 = 16.0
+/// Below this width the names of the screens give way to the board.
+priv const WIDE: f32 = 1180.0
+priv const SMALLEST_BOARD: f32 = 300.0
+
+pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
+    let look = Look { language: s.settings.language }
+    let size = v.vp()
+    let open = size.w >= WIDE || u.menu
+    let nav = if open { NAV } else { NAV_SMALL }
+    let root = v.style(ui.Style { bg: .Some(color_of(PAPER)), color: .Some(color_of(INK)), font: look.font(14.0, false), pad: ui.Insets.all(GAP) })
+    v.row("root", ui.Box { h: .Fill, gap: GAP, style: root }) { mut v =>
+        v.col("nav", ui.Box { w: .Fixed(nav), h: .Fill, gap: 6.0 }) { mut v => draw_nav(s, look, open, size.w < WIDE, mut v) }
+        if s.screen == .Board && s.table != .Empty {
+            // Everything else has a fixed size; the board gets what is left.
+            let strips: f32 = (if s.notice is .Some(_) { 52.0 } else { 0.0 }) + (if s.research.is_empty() { 0.0 } else { 88.0 })
+            let side = std.num.min<f32>(size.w - nav - PANEL - 4.0 * GAP, size.h - 2.0 * GAP - 92.0 - strips)
+            let g = Grid { side: std.num.max<f32>(side, SMALLEST_BOARD) }
+            v.col("middle", ui.Box { w: .Fixed(g.side), h: .Fill, gap: 10.0 }) { mut v =>
+                draw_notice(s, look, mut v)
+                draw_research(s, look, mut v)
+                draw_board(s, u, look, g, mut v)
+                draw_controls(s, look, mut v)
+            }
+            v.scroll("panel", ui.Box { h: .Fill, gap: 12.0 }) { mut v => draw_panel(s, u, look, mut v) }
+        } else {
+            v.scroll("page", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+                v.col("width", ui.Box { max_w: 760.0, gap: 12.0 }) { mut v =>
+                    draw_notice(s, look, mut v)
+                    match s.screen {
+                        .NewGame => draw_new_game(s, u, look, mut v)
+                        .Records => draw_records(s, u, look, mut v)
+                        .Settings => draw_settings(s, u, look, mut v)
+                        .Problems | .Board => draw_problems(s, u, look, mut v)
+                    }
+                }
+            }
+        }
+    }
+    if s.screen == .Board {
+        v.key(.Left, ui.Mods {}, .Act(.Previous))
+        v.key(.Right, ui.Mods {}, .Act(.Next))
+        if std.text.trim(u.question).len > 0 { v.key(.Enter, ui.Mods {}, .SendQuestion) }
+    }
+}
+
+priv fn draw_nav(s: tengen.app.State, look: Look, open: bool, can_close: bool, mut v: ui.View<Msg>) {
+    v.label_styled("Tengen", v.style(ui.Style { font: ui.Font.sized(if open { 22.0 } else { 17.0 }, 2), color: .Some(color_of(GREEN)), pad: ui.Insets { left: 12.0, top: 4.0, bottom: 10.0 } }))
+    if can_close { look.wide_button(mut v, "menu", look.say(.Menu), .Normal, .Menu) }
+    if !open { return }
+    let on_board = s.screen == .Board && s.table != .Empty
+    look.wide_button(mut v, "continue", look.say(.Continue), if on_board { .Chosen } else { .Quiet }, .Act(.Continue))
+    look.wide_button(mut v, "problems", look.say(.Problems), if s.screen == .Problems { .Chosen } else { .Quiet }, .Act(.Go(.Problems)))
+    look.wide_button(mut v, "game", look.say(.PlayKataGo), if s.screen == .NewGame { .Chosen } else { .Quiet }, .Act(.Go(.NewGame)))
+    look.wide_button(mut v, "records", look.say(.Records), if s.screen == .Records { .Chosen } else { .Quiet }, .Act(.Go(.Records)))
+    look.wide_button(mut v, "settings", look.say(.Settings), if s.screen == .Settings { .Chosen } else { .Quiet }, .Act(.Go(.Settings)))
+    if s.engine != .Ready {
+        v.col("engine", ui.Box { pad: ui.Insets { left: 12.0, top: 12.0 } }) { mut v => look.words(mut v, look.say(.EngineState(s.engine)), .Soft) }
+    }
+}
+
+fn notice_text(n: tengen.app.Notice) -> Text {
+    match n {
+        .Illegal(why) => .Refused(why)
+        .Engine(.Missing) => .EngineState(.Stopped(.Missing))
+        .Engine(.Died) => .EngineDied
+        .EngineSlow => .EngineSlow
+        .EngineConfused => .EngineConfused
+        .BadRecord(why) => .RecordRefused(why)
+        .Store(why) => .StoreFailed(why)
+        .FileSaved => .FileSaved
+        .NoOtherProblem => .NoOtherProblem
+    }
+}
+
+priv fn draw_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+    let .Some(n) = s.notice else { return }
+    strip(mut v, "notice", !(n is .FileSaved | .NoOtherProblem)) { mut v =>
+        v.col("text", ui.Box {}) { mut v => look.words(mut v, look.say(notice_text(n)), .Plain) }
+        v.describe_live_polite()
+        if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+        look.button(mut v, "close", .Close, .Normal, .Act(.CloseNotice))
+    }
+}
+
+/// Says where the user is while a branch is open, and leads back.
+priv fn draw_research(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+    if s.research.is_empty() { return }
+    let r = s.research[0].clone()
+    strip(mut v, "research", false) { mut v =>
+        v.col("lines", ui.Box { gap: 6.0 }) { mut v =>
+            v.row("where", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                look.words(mut v, look.say(.ResearchFrom { n: r.branch.fork(), table: s.table }), .Good)
+                if s.engine_thinks() { look.words(mut v, look.say(.EngineThinks), .Soft) }
+            }
+            v.row("ways", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                look.choice(mut v, "engine", look.say(.EngineAnswers), r.engine is .Some(_), .Act(.EngineAnswers(r.engine is .None)))
+                look.button(mut v, "fork", .BackToFork, .Normal, .Act(.BackToFork))
+                look.button(mut v, "main", if s.table == .Problem { .BackToProblem } else { .BackToGame }, .Main, .Act(.BackToMainLine))
+            }
+        }
+    }
+}
+
+priv fn draw_controls(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+    v.row("moves", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        look.button(mut v, "previous", .PreviousMove, .Normal, .Act(.Previous))
+        look.words(mut v, look.say(.MoveOf { n: s.view(), all: s.length() }), .Soft)
+        look.button(mut v, "next", .NextMove, .Normal, .Act(.Next))
+        if s.view() < s.length() { look.button(mut v, "latest", .Latest, .Normal, .Act(.Show { ply: s.length() })) }
+    }
+    if !s.research.is_empty() { return }
+    v.row("study", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        if s.table == .Problem {
+            look.button(mut v, "again", .TryAgain, .Normal, .Act(.TryAgain))
+            if s.length() > 0 { look.button(mut v, "back", .TakeBack, .Normal, .Act(.TakeBack)) }
+        } else if s.view() > 0 {
+            look.button(mut v, "compare", .Compare, .Normal, .Act(.Compare))
+        }
+        look.button(mut v, "out", .PlayItOut, .Normal, .Act(.PlayItOut))
+        if s.table == .Game {
+            let marked = s.playing[0].record.is_bookmarked(s.playing[0].view)
+            look.button(mut v, "bookmark", if marked { .DropBookmark } else { .SetBookmark }, .Normal, .Act(.Bookmark))
+        }
+    }
+}

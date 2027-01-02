@@ -1,0 +1,172 @@
+/// Which words of an explanation claim something that KataGo or the core would have to confirm. The LLM can mix languages,
+/// and the user can change the language while an answer is on the screen, so each sentence is searched for the words of all
+/// four. A word too many leaves out a good sentence, a word too few shows an invented one: in doubt it is in the list.
+namespace tengen.gui
+
+pub fn claims_in(sentence: str) -> tengen.app.Claims {
+    let text = std.text.ascii_lower_str(sentence)
+    let out = tengen.app.Claims {}
+    let words = english_words(text)
+    let chars: Vec<u32> = []
+    for c in text.chars() {
+        let code: u32 = c
+        chars.push(code)
+    }
+    out.number = counts_in_english(words) || counts_in_chinese_signs(chars) || counts_in_korean(chars) || has_any(text, PLACES)
+    out.life = has_word(words, ENGLISH_LIFE) || has_any(text, LIFE)
+    if has_word(words, ["ko", "kos"]) || has_any(text, ["劫", "コウ"]) || has_korean(chars, "패", ["스", "턴", "배", "착"]) { out.techniques.push(.Ko) }
+    if has_word(words, ["ladder", "ladders"]) || has_any(text, ["征", "扭羊头", "シチョウ"]) || has_korean(chars, "축", ["소", "약"]) {
+        out.techniques.push(.Ladder)
+    }
+    if has_word(words, ["snapback", "snapbacks"]) || has_phrase(words, ["snap", "back"]) || has_any(text, ["倒扑", "환격", "ウッテガエシ", "打って返し"]) { out.techniques.push(.Snapback) }
+    if has_word(words, ["net", "nets", "geta"]) || has_any(text, ["枷", "장문", "ゲタ"]) { out.techniques.push(.Net) }
+    if has_phrase(words, ["false", "eye"]) || has_phrase(words, ["false", "eyes"]) || has_any(text, ["假眼", "옥집", "欠け目", "欠目"]) { out.techniques.push(.FalseEye) }
+    if has_word(words, ["seki"]) || has_any(text, ["双活", "セキ"]) || has_korean(chars, "빅", []) { out.techniques.push(.Seki) }
+    out
+}
+
+/// Names of places on the board and of lines: coordinates in words.
+priv const PLACES: [str; 26] = [
+    "star point", "star-point", "tengen", "三三", "三々", "星位", "星の", "小目", "天元", "高目", "목외",
+    "삼삼", "화점", "소목", "천원", "일선", "이선", "삼선", "사선", "오선", "반집", "반 집", "first line", "second line", "first-line", "second-line",
+]
+
+priv const ENGLISH_LIFE: [str; 15] = [
+    "live", "lives", "alive", "living", "life", "die", "dies", "dead", "death", "kill", "kills", "killed", "survive", "survives",
+    "unconditionally",
+]
+
+priv const LIFE: [str; 30] = [
+    "活", "死", "杀", "殺", "生き", "生か", "取れ", "取られ", "無条件", "无条件", "净吃", "二眼", "两眼", "살아", "살았", "살릴", "살리", "살 수",
+    "살지", "삽니다", "산다", "삶", "죽", "잡", "완생", "미생", "두 눈", "무조건", "生存", "생존",
+]
+
+priv fn has_any(text: str, list: [str]) -> bool {
+    for w in list { if text.contains(w) { return true } }
+    false
+}
+
+priv fn has_word(words: Vec<str>, list: [str]) -> bool {
+    for w in list { if words.contains(w) { return true } }
+    false
+}
+
+priv fn is_in(word: str, list: [str]) -> bool {
+    for w in list { if w == word { return true } }
+    false
+}
+
+priv fn english_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    for c in text.chars() {
+        let code: u32 = c
+        if code >= 'a' && code <= 'z' {
+            word.push_char(c)
+        } else if word.len > 0 {
+            out.push(move word)
+            word = ""
+        }
+    }
+    if word.len > 0 { out.push(move word) }
+    move out
+}
+
+/// Numbers that count something wherever they stand.
+priv const ENGLISH_NUMBERS: [str; 46] = [
+    "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    "hundred", "hundreds", "thousand", "thousands", "dozen", "dozens", "half", "couple", "twice", "double", "triple", "third", "fourth",
+    "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "percent",
+]
+priv const ENGLISH_UNITS: [str; 5] = ["point", "stone", "liberty", "line", "playout"]
+
+/// "One" and "a" count only before a unit: "one more point", but "the one to play".
+priv fn counts_in_english(words: Vec<str>) -> bool {
+    for i in 0..words.len() {
+        if is_in(words[i], ENGLISH_NUMBERS) { return true }
+        if words[i] != "one" && words[i] != "single" { continue }
+        for next in i + 1..std.num.min<u64>(i + 3, words.len()) { if is_in(words[next], ENGLISH_UNITS) { return true } }
+    }
+    false
+}
+
+priv fn has_phrase(words: Vec<str>, phrase: [str]) -> bool {
+    for from in 0..words.len() {
+        if from + phrase.len > words.len() { break }
+        let same = true
+        for i in 0..phrase.len { if words[from + i] != phrase[i] { same = false } }
+        if same { return true }
+    }
+    false
+}
+
+/// Chinese and Japanese. "One move" and "one step further" are figures of speech.
+priv fn counts_in_chinese_signs(chars: Vec<u32>) -> bool {
+    for i in 1..chars.len() {
+        if !is_one_of(chars[i - 1], "一二两兩両三四五六七八九十百千半数數几幾") { continue }
+        if is_one_of(chars[i - 1], "一") && is_one_of(chars[i], "手步歩点點つ") { continue }
+        if is_one_of(chars[i], "目子手路线線步歩气気口颗间間个個点點つ倍成本段十百千") { return true }
+    }
+    false
+}
+
+priv const KOREAN_NUMBERS: [str; 21] = [
+    "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열", "스무", "몇", "일", "삼", "사", "오", "육", "칠", "팔", "구", "반",
+]
+/// Words that are numbers whatever follows. A hundred is not among them: the word also means White.
+priv const KOREAN_TENS: [str; 30] = [
+    "열한", "열두", "열세", "열네", "열다섯", "열여섯", "열일곱", "열여덟", "열아홉", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔", "십",
+    "이십", "삼십", "사십", "오십", "육십", "칠십", "팔십", "구십", "수십", "수백", "절반", "퍼센트",
+]
+
+priv fn counts_in_korean(chars: Vec<u32>) -> bool {
+    for number in KOREAN_TENS { if !ends_of(chars, number).is_empty() { return true } }
+    for number in KOREAN_NUMBERS {
+        for end in ends_of(chars, number) {
+            let at = end
+            if at < chars.len() && chars[at] == ' ' { at += 1 }
+            if at >= chars.len() || !is_one_of(chars[at], "집점수칸줄목번개배") { continue }
+            if number == "한" && is_one_of(chars[at], "수번") { continue }
+            return true
+        }
+    }
+    false
+}
+
+/// A Korean word at the start of a phrase, so that it is not the end of another one, and without what would make it
+/// another word.
+priv fn has_korean(chars: Vec<u32>, word: str, unless: [str]) -> bool {
+    for end in ends_of(chars, word) {
+        let other = false
+        for next in unless { if end < chars.len() && is_one_of(chars[end], next) { other = true } }
+        if !other { return true }
+    }
+    false
+}
+
+/// Where a word that no Korean syllable precedes ends.
+priv fn ends_of(chars: Vec<u32>, word: str) -> Vec<u64> {
+    let wanted: Vec<u32> = []
+    for c in word.chars() {
+        let code: u32 = c
+        wanted.push(code)
+    }
+    let out: Vec<u64> = []
+    for from in 0..chars.len() {
+        if from + wanted.len() > chars.len() { break }
+        if from > 0 && chars[from - 1] >= 0xac00 && chars[from - 1] <= 0xd7a3 { continue }
+        let same = true
+        for i in 0..wanted.len() { if chars[from + i] != wanted[i] { same = false } }
+        if same { out.push(from + wanted.len()) }
+    }
+    move out
+}
+
+priv fn is_one_of(code: u32, signs: str) -> bool {
+    for c in signs.chars() {
+        let sign: u32 = c
+        if sign == code { return true }
+    }
+    false
+}

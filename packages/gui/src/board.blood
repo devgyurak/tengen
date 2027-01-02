@@ -1,0 +1,225 @@
+/// The board: where its points are, what is marked on it, and how it is drawn.
+namespace tengen.gui
+
+/// A square board of `side` points of the screen. Everything else follows from that, so a click is found where the line
+/// is drawn, whatever the size. The scale of the display does not matter: the window works in points, not in pixels.
+@derive(Copy)
+pub struct Grid { pub side: f32 }
+
+fn Grid.cell(g: Grid) -> f32 { g.side / 20.0 }
+
+/// The middle of a point, from the top left of the board.
+pub fn Grid.centre(g: Grid, p: tengen.core.Point) -> (f32, f32) {
+    let first = (g.side - 18.0 * g.cell()) / 2.0
+    (first + p.col().to_f32() * g.cell(), first + p.row().to_f32() * g.cell())
+}
+
+/// The point that is meant by a place on the board: the nearest one, up to half a cell beyond the outer lines.
+pub fn Grid.point_at(g: Grid, x: f32, y: f32) -> Option<tengen.core.Point> {
+    let first = (g.side - 18.0 * g.cell()) / 2.0
+    let col = (x - first) / g.cell() + 0.5
+    let row = (y - first) / g.cell() + 0.5
+    if !(col >= 0.0 && row >= 0.0 && col < 19.0 && row < 19.0) { return .None }
+    tengen.core.Point.at(col.floor().to_u64(), row.floor().to_u64())
+}
+
+/// What is drawn besides the stones.
+pub struct Marks {
+    /// Squares: the stones a problem is about.
+    pub target: tengen.core.Points
+    /// Triangles: the stones of the second hint.
+    pub key: tengen.core.Points
+    /// Crosses.
+    pub dead: tengen.core.Points
+    pub black_area: tengen.core.Points
+    pub white_area: tengen.core.Points
+    /// Empty points inside a seki.
+    pub seki: tengen.core.Points
+    /// The third hint.
+    pub ring: Option<tengen.core.Point>
+    /// The point of the next question.
+    pub asked: Option<tengen.core.Point>
+    pub latest: Option<tengen.core.Point>
+    /// The moves of the branch, numbered from the fork or from the start of the variation that is shown.
+    pub numbers: Vec<(tengen.core.Point, u64)>
+}
+
+pub fn marks(s: tengen.app.State) -> Marks {
+    let none = tengen.core.Points.none()
+    let out = Marks {
+        target: none, key: none, dead: none, black_area: none, white_area: none, seki: none
+        ring: .None, asked: s.pointed, latest: .None, numbers: []
+    }
+    let position = s.position()
+    let turns = s.turns()
+    if !turns.is_empty() { if turns[turns.len() - 1].play is .Play(p) { out.latest = .Some(p) } }
+    if s.table == .Problem {
+        let solving = s.solving[0].clone()
+        let problem = solving.attempt.problem()
+        for p in problem.target.list() { if position.at(p) is .Some(_) { out.target.add(p) } }
+        if solving.hints >= 2 { out.key = problem.key }
+        if solving.hints >= 3 && s.research.is_empty() && solving.view == solving.attempt.len() {
+            if solving.attempt.next_move() is .Some(.Play(p)) { out.ring = .Some(p) }
+        }
+    }
+    if s.table == .Game && s.research.is_empty() {
+        let g = s.playing[0].clone()
+        if g.view == g.record.len() && (g.phase == .Counting || g.count is .Some(_)) {
+            out.dead = g.agreed.dead
+            let (black, white) = position.owned(g.agreed)
+            // A dead stone has its cross, which the mark for the area would hide.
+            black.remove_all(g.agreed.dead)
+            white.remove_all(g.agreed.dead)
+            out.black_area = black
+            out.white_area = white
+            if position.rules() == .Korean { for p in g.agreed.seki.list() { if position.at(p) is .None { out.seki.add(p) } } }
+        }
+    }
+    if !s.research.is_empty() {
+        let branch = s.research[0].branch.clone()
+        let from: u64 = 0
+        if s.research[0].shown is .Some(shown) {
+            for e in s.entries { if e.id == shown.entry && e.place.branch is .Some(_) { from = e.ply } }
+        }
+        let moves = branch.turns()
+        for i in from..branch.cursor() {
+            let .Play(p) = moves[i].play else { continue }
+            out.numbers.retain { n => n.0 != p }
+            out.numbers.push((p, i - from + 1))
+        }
+        // A stone that was captured takes its number with it.
+        out.numbers.retain { n => position.at(n.0) is .Some(_) }
+    }
+    out
+}
+
+/// The square around a point in which something is drawn.
+priv fn around(g: Grid, p: tengen.core.Point, size: f32) -> ui.Box {
+    let (x, y) = g.centre(p)
+    ui.Box { w: .Hug, pad: ui.Insets { left: x - size / 2.0, top: y - size / 2.0 } }
+}
+
+priv fn letter(mut v: ui.View<Msg>, g: Grid, name: str, p: tengen.core.Point, text: str, size: f32, ink: u32) {
+    let (x, y) = g.centre(p)
+    let box_side = g.cell()
+    let style = v.style(ui.Style { font: ui.Font.sized(size, 2), color: .Some(color_of(ink)) })
+    v.col_at(name, p.index(), ui.Box { w: .Hug, pad: ui.Insets { left: x - box_side / 2.0, top: y - box_side / 2.0 } }) { mut v =>
+        v.row("in", ui.Box.fixed(box_side, box_side).with_align(.Center).with_justify(.Center)) { mut v => v.label_styled(text, style) }
+    }
+}
+
+priv fn shape(mut v: ui.View<Msg>, g: Grid, name: str, p: tengen.core.Point, size: f32, style: ui.StyleId) {
+    v.col_at(name, p.index(), around(g, p, size)) { mut v => v.rect("in", ui.Box.fixed(size, size).with_style(style)) }
+}
+
+fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Msg>) {
+    let position = s.position()
+    let m = marks(s)
+    let wood = v.style(ui.Style { bg: .Some(color_of(WOOD)), radius: 6.0, border: .Some(color_of(0xb98f48)), border_w: 1.0 })
+    let black = v.style(ui.Style { bg: .Some(color_of(BLACK_STONE)), corners: .Circle })
+    let white = v.style(ui.Style { bg: .Some(color_of(WHITE_STONE)), corners: .Circle, border: .Some(color_of(0x77705f)), border_w: 1.0 })
+    let stone = g.cell() * 0.94
+    let small = g.cell() * 0.42
+    v.stack("board", ui.Box.fixed(g.side, g.side).with_style(wood)) { mut v =>
+        v.canvas_static("lines", ui.Size { w: g.side, h: g.side }) { mut c => draw_lines(g, mut c) }
+        draw_coordinates(mut v, g)
+        for i in 0..tengen.core.POINTS {
+            let .Some(p) = tengen.core.Point.from_index(i) else { continue }
+            if position.at(p) is .Some(color) { shape(mut v, g, "stone", p, stone, if color == .Black { black } else { white }) }
+        }
+        for p in m.black_area.list() { shape(mut v, g, "own", p, small, v.style(ui.Style { bg: .Some(color_of(BLACK_STONE)) })) }
+        for p in m.white_area.list() {
+            shape(mut v, g, "own", p, small, v.style(ui.Style { bg: .Some(color_of(WHITE_STONE)), border: .Some(color_of(0x55503f)), border_w: 1.0 }))
+        }
+        for p in m.seki.list() { letter(mut v, g, "seki", p, "S", g.cell() * 0.5, INK) }
+        for p in m.target.list() { shape(mut v, g, "target", p, small, v.style(ui.Style { border: .Some(color_of(on_stone(position, p))), border_w: 2.0 })) }
+        for p in m.key.list() { letter(mut v, g, "key", p, "▲", g.cell() * 0.5, if position.at(p) is .Some(_) { 0xe0563f } else { RED }) }
+        for p in m.dead.list() { letter(mut v, g, "dead", p, "✕", g.cell() * 0.85, if position.at(p) == .Some(.Black) { 0xffb3a3 } else { RED }) }
+        for n in m.numbers { letter(mut v, g, "number", n.0, "${n.1}", g.cell() * (if n.1 > 99 { 0.36 } else { 0.48 }), on_stone(position, n.0)) }
+        if m.latest is .Some(p) {
+            let numbered = m.numbers.any({ n => n.0 == p })
+            if !numbered && !m.target.has(p) && !m.dead.has(p) {
+                shape(mut v, g, "latest", p, g.cell() * 0.44, v.style(ui.Style { border: .Some(color_of(on_stone(position, p))), border_w: 2.0, corners: .Circle }))
+            }
+        }
+        if m.ring is .Some(p) { shape(mut v, g, "ring", p, stone, v.style(ui.Style { border: .Some(color_of(RED)), border_w: 3.0, corners: .Circle })) }
+        if m.asked is .Some(p) { letter(mut v, g, "asked", p, "?", g.cell() * 0.8, if position.at(p) is .Some(_) { on_stone(position, p) } else { RED }) }
+        if u.hover is .Some(p) {
+            if s.pointing {
+                letter(mut v, g, "point", p, "?", g.cell() * 0.8, RED)
+            } else if position.at(p) is .None && takes_moves(s) {
+                let bg = if position.turn() == .Black { BLACK_STONE } else { WHITE_STONE }
+                shape(mut v, g, "preview", p, stone, v.style(ui.Style { bg: .Some(ui.Color.from_rgb(bg, 0.5)), corners: .Circle, border: .Some(color_of(0x77705f)), border_w: 1.0 }))
+            }
+        }
+    }
+    let hover = u.hover
+    v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave)) { move e =>
+        match e.kind {
+            .Down { button, .. } => if button is .Left {
+                match g.point_at(e.x, e.y) { .Some(p) => .Send(.Act(.Click(p))), .None => .Pass }
+            } else { .Pass }
+            .Move => {
+                let now = g.point_at(e.x, e.y)
+                if now == hover { .Pass } else { .Send(.Hover(now)) }
+            }
+            .Leave => if hover is .None { .Pass } else { .Send(.Hover(.None)) }
+            _ => .Pass
+        }
+    }
+    v.describe_image(look.say(.BoardLabel { latest: match m.latest { .Some(p) => p.name(), .None => look.say(.NoMove) } }))
+}
+
+/// Whether a click on an empty point plays a move, so that a preview of the stone is honest.
+fn takes_moves(s: tengen.app.State) -> bool {
+    if s.table == .Empty { return false }
+    if !s.research.is_empty() {
+        let r = s.research[0].clone()
+        return r.undecided || r.engine != .Some(s.position().turn())
+    }
+    if s.table == .Problem { return true }
+    match s.playing[0].phase {
+        .Turns => s.my_turn() || s.view() < s.length()
+        .Counting => false
+        .Over | .Review => true
+    }
+}
+
+/// The colour that can be seen on a stone, or on the wood.
+priv fn on_stone(position: tengen.core.Position, p: tengen.core.Point) -> u32 {
+    if position.at(p) == .Some(.Black) { WHITE_STONE } else { BLACK_STONE }
+}
+
+priv fn draw_lines(g: Grid, mut c: ui.canvas.Ctx) {
+    let style = ui.canvas.StrokeStyle { width: 1.0, ink: color_of(WOOD_LINE) }
+    let first = (g.side - 18.0 * g.cell()) / 2.0
+    let last = g.side - first
+    for i in 0..tengen.core.SIZE {
+        let at = first + i.to_f32() * g.cell()
+        c.line(ui.canvas.Pt { x: at, y: first }, ui.canvas.Pt { x: at, y: last }, style)
+        c.line(ui.canvas.Pt { x: first, y: at }, ui.canvas.Pt { x: last, y: at }, style)
+    }
+}
+
+priv fn draw_coordinates(mut v: ui.View<Msg>, g: Grid) {
+    let dot = v.style(ui.Style { bg: .Some(color_of(WOOD_LINE)), corners: .Circle })
+    for col in [3u64, 9u64, 15u64] {
+        for row in [3u64, 9u64, 15u64] { if tengen.core.Point.at(col, row) is .Some(p) { shape(mut v, g, "star", p, g.cell() * 0.2, dot) } }
+    }
+    let size = std.num.max<f32>(g.cell() * 0.34, 8.0)
+    let style = v.style(ui.Style { font: ui.Font.sized(size, 0), color: .Some(color_of(WOOD_LINE)) })
+    let slot = g.cell() * 0.5
+    for i in 0..tengen.core.SIZE {
+        let .Some(top) = tengen.core.Point.at(i, 0) else { continue }
+        let .Some(left) = tengen.core.Point.at(0, i) else { continue }
+        let (x, _) = g.centre(top)
+        let (_, y) = g.centre(left)
+        let name = top.name()
+        v.col_at("column", i, ui.Box { w: .Hug, pad: ui.Insets { left: x - g.cell() / 2.0, top: 1.0 } }) { mut v =>
+            v.row("in", ui.Box.fixed(g.cell(), slot).with_align(.Center).with_justify(.Center)) { mut v => v.label_styled("${name[0..1]}", style) }
+        }
+        v.col_at("line", i, ui.Box { w: .Hug, pad: ui.Insets { left: 1.0, top: y - slot / 2.0 } }) { mut v =>
+            v.row("in", ui.Box.fixed(slot, slot).with_align(.Center).with_justify(.Center)) { mut v => v.label_styled("${tengen.core.SIZE - i}", style) }
+        }
+    }
+}

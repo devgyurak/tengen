@@ -1,0 +1,114 @@
+/// Colours, fonts and the few controls that all screens share.
+namespace tengen.gui
+
+priv const PAPER: u32 = 0xf4f0e6
+priv const CARD: u32 = 0xfffdf8
+priv const LINE: u32 = 0xd9d1bf
+priv const INK: u32 = 0x24211b
+priv const SOFT: u32 = 0x6a6355
+priv const GREEN: u32 = 0x1f5c48
+priv const PALE_GREEN: u32 = 0xe3ece4
+priv const RED: u32 = 0x9a3324
+priv const PALE_RED: u32 = 0xf8e6df
+priv const WOOD: u32 = 0xdeb56c
+priv const WOOD_LINE: u32 = 0x5a4420
+priv const BLACK_STONE: u32 = 0x1c1c1e
+priv const WHITE_STONE: u32 = 0xfcfbf7
+
+fn color_of(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+/// A font for a slot of the window, to be registered before the first frame.
+pub struct FontChoice { pub face: u8, pub family: str, pub weight: u8 }
+
+/// Chinese, Japanese and Korean share characters that each of them draws in its own way, so each has its own font. English
+/// uses the font of the system.
+pub fn fonts() -> Vec<FontChoice> {
+    let out: Vec<FontChoice> = []
+    for (face, family) in [(20u8, "PingFang SC"), (22u8, "Apple SD Gothic Neo"), (24u8, "Hiragino Sans")] {
+        out.push(FontChoice { face, family: "$family", weight: 0 })
+        out.push(FontChoice { face: face + 1, family: "$family", weight: 2 })
+    }
+    move out
+}
+
+/// The language of a screen, with what follows from it for the look.
+@derive(Copy)
+struct Look { language: tengen.core.Language }
+
+fn Look.say(l: Look, t: Text) -> str { say(l.language, t) }
+
+fn Look.font(l: Look, size: f32, strong: bool) -> ui.Font {
+    let plain: u8 = match l.language { .English => 0, .Chinese => 20, .Korean => 22, .Japanese => 24 }
+    let bold: u8 = if l.language == .English { 2 } else { plain + 1 }
+    // With the line height of the font itself, the last line of a Japanese paragraph is cut off.
+    ui.Font { line_height: size * 1.5, ..ui.Font.sized(size, if strong { bold } else { plain }) }
+}
+
+@derive(Copy, Eq)
+enum Tone { Plain, Soft, Good, Bad, Strong, Title }
+
+fn Look.words(l: Look, mut v: ui.View<Msg>, text: str, tone: Tone) {
+    let (size, strong, ink) = match tone {
+        .Plain => (14.0f32, false, INK)
+        .Soft => (12.5f32, false, SOFT)
+        .Good => (14.0f32, true, GREEN)
+        .Bad => (14.0f32, true, RED)
+        .Strong => (14.0f32, true, INK)
+        .Title => (20.0f32, true, INK)
+    }
+    v.label_styled(text, v.style(ui.Style { font: l.font(size, strong), color: .Some(color_of(ink)) }))
+}
+
+@derive(Copy, Eq)
+enum Kind { Main, Normal, Quiet, Chosen, Danger }
+
+fn Look.button_style(l: Look, kind: Kind) -> ui.Style {
+    let (bg, hover, ink, border): (u32, u32, u32, u32) = match kind {
+        .Main => (GREEN, 0x184a3a, CARD, GREEN)
+        .Normal => (CARD, 0xf3ecdd, INK, LINE)
+        .Quiet => (PAPER, 0xe9e2d1, INK, PAPER)
+        .Chosen => (PALE_GREEN, PALE_GREEN, GREEN, GREEN)
+        .Danger => (CARD, PALE_RED, RED, LINE)
+    }
+    ui.Style {
+        font: l.font(13.5, kind == .Main || kind == .Chosen)
+        color: .Some(color_of(ink))
+        bg: .Some(color_of(bg))
+        hover_bg: .Some(color_of(hover))
+        border: .Some(color_of(border))
+        border_w: 1.0
+        radius: 7.0
+        pad: ui.Insets { left: 12.0, right: 12.0, top: 7.0, bottom: 7.0 }
+    }
+}
+
+fn Look.button(l: Look, mut v: ui.View<Msg>, key: str, text: Text, kind: Kind, move msg: Msg) {
+    v.button_styled(key, l.say(text), v.style(l.button_style(kind)), move msg)
+}
+
+/// A button as wide as what it is in, with its words on the left.
+fn Look.wide_button(l: Look, mut v: ui.View<Msg>, key: str, label: str, kind: Kind, move msg: Msg) {
+    v.button_box(key, label, .Fill, .Hug, v.style(l.button_style(kind)), move msg)
+}
+
+/// One of several choices. The chosen one has a mark, so that colour is not the only sign.
+fn Look.choice(l: Look, mut v: ui.View<Msg>, key: str, label: str, chosen: bool, move msg: Msg) {
+    v.button_styled(key, if chosen { "✓ $label" } else { label }, v.style(l.button_style(if chosen { .Chosen } else { .Normal })), move msg)
+    v.describe_radio(chosen)
+}
+
+fn card(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: .Some(color_of(CARD)), border: .Some(color_of(LINE)), border_w: 1.0, radius: 9.0, pad: ui.Insets.all(14.0) })
+    v.col(key, ui.Box { gap: 9.0, style }, body)
+}
+
+fn strip(mut v: ui.View<Msg>, key: str, bad: bool, body: |mut ui.View<Msg>| -> ()) {
+    let (bg, line) = if bad { (PALE_RED, RED) } else { (PALE_GREEN, GREEN) }
+    let style = v.style(ui.Style { bg: .Some(color_of(bg)), border: .Some(color_of(line)), border_w: 1.0, radius: 7.0, pad: ui.Insets { left: 12.0, right: 8.0, top: 6.0, bottom: 6.0 } })
+    v.row(key, ui.Box { gap: 10.0, style, align: .Center }, body)
+}
+
+/// A button for something that has the same name in all languages, such as a point of the board.
+fn Look.button_named(l: Look, mut v: ui.View<Msg>, key: str, name: str, move msg: Msg) {
+    v.button_styled(key, name, v.style(l.button_style(.Normal)), move msg)
+}

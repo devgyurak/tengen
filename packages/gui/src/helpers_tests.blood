@@ -1,0 +1,111 @@
+/// Shared by the tests of the window.
+namespace tengen.gui
+
+fn spot(name: str) -> tengen.core.Point fails { NotFound } { tengen.core.Point.from_name(name).get()? }
+
+/// An app with one problem, in which B19 lives in the corner.
+fn with_problem() -> tengen.app.State fails { tengen.core.BadProblem } {
+    let head = "TGID[t1]TGVE[1]TGSO[made for a test]TGPE[own work]TGLV[elementary]TGAC[unconditional]TGKE[db]TGHE[en:a][zh:b][ko:c][ja:d]TGRV[machine]TGGO[live]TGTA[ab][bb]"
+    let stones = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+    let tree = "(;B[ba]TGRE[solved])(;B[aa];W[ba]TGRE[failed])"
+    let problem = tengen.core.Problem.read(std.bytes.of_str("(;PL[B]$head$stones$tree)"))?
+    let s = tengen.app.State.new()
+    let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
+    let _ = s.hear(.Started(tengen.app.Stored { problems: [problem], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = s.hear(.EngineReady)
+    s
+}
+
+fn with_game(rules: tengen.core.Rules) -> tengen.app.State fails { tengen.core.BadProblem } {
+    let s = with_problem()?
+    let _ = s.act(.NewGame { me: .Black, rules, komi: rules.usual_komi() })
+    s
+}
+
+/// Lets KataGo make its next move.
+fn reply(mut s: tengen.app.State, requests: Vec<tengen.app.Request>, m: tengen.core.Move) {
+    for r in requests {
+        if r is .Analyse(q) {
+            let candidate = tengen.app.Candidate { play: m, lead: 0, visits: 1, line: [m] }
+            let _ = s.hear(.Analysed { id: q.id, analysis: tengen.app.Analysis { candidates: [candidate], lead: 0, visits: 1, ownership: [] } })
+        }
+    }
+}
+
+/// The app and its window as one state, as the program has them.
+struct Both { app: tengen.app.State, window: Ui }
+
+fn paint_both(b: Both, mut v: ui.View<Msg>) { draw(b.app, b.window, mut v) }
+
+fn on_both(mut b: Both, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if b.window.on(b.app, move m) is .Some(a) { let _ = b.app.act(a.clone()) }
+    c
+}
+
+/// The names of points that a click next to them does not find on a board of this size.
+fn missed(side: f32) -> Vec<str> fails { NotFound } {
+    let out: Vec<str> = []
+    let g = Grid { side }
+    let near = side / 20.0 * 0.45
+    for name in ["A19", "T19", "A1", "T1", "K10", "A10", "Q4"] {
+        let p = spot(name)?
+        let (x, y) = g.centre(p)
+        if g.point_at(x, y) != .Some(p) || g.point_at(x + near, y - near) != .Some(p) || g.point_at(x - near, y + near) != .Some(p) { out.push("$name") }
+    }
+    move out
+}
+
+/// The same for a click in a whole window, where the click has to become a stone.
+fn missed_in_window(w: f32, h: f32) -> Vec<str> fails { NotFound, tengen.core.BadProblem } {
+    let out: Vec<str> = []
+    for name in ["A19", "T1", "K10"] {
+        let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+        let scene = ui.Scene.open<Msg>(2048, w, h)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+        let board = scene.rect_of(ui.key("root").child("middle").child("board")).get()?
+        let (x, y) = Grid { side: board.w }.centre(spot(name)?)
+        scene.input_with(mut b, .Down { x: board.x + x, y: board.y + y }, paint_both, on_both)
+        if b.app.position().at(spot(name)?) != .Some(.Black) { out.push("$name") }
+    }
+    move out
+}
+
+/// The screens that do not appear in a language.
+fn not_drawn(language: tengen.core.Language) -> Vec<tengen.app.Screen> fails { tengen.core.BadProblem } {
+    let out: Vec<tengen.app.Screen> = []
+    let b = Both { app: with_problem()?, window: Ui.new(0) }
+    let _ = b.app.act(.SetLanguage(language))
+    let scene = ui.Scene.open<Msg>(2048, 1280.0, 820.0)
+    let shell = ui.FakeShell {}
+    for screen in [tengen.app.Screen.Problems, tengen.app.Screen.NewGame, tengen.app.Screen.Records, tengen.app.Screen.Settings] {
+        let _ = b.app.act(.Go(screen))
+        scene.invalidate()
+        let _ = scene.step_with(b, mut shell, ui.OutlineText {}, paint_both)
+        if scene.rect_of(ui.key("root").child("page")) is .None { out.push(screen) }
+    }
+    move out
+}
+
+/// The sentences for which something does not hold, so that a failed test shows them.
+fn except(sentences: [str], holds: str -> bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in sentences { if !holds(s) { out.push("$s") } }
+    move out
+}
+
+/// The texts with values that do not show them in a language.
+fn incomplete(l: tengen.core.Language) -> Vec<str> fails { NotFound } {
+    let at = spot("Q4")?
+    let out: Vec<str> = []
+    let shown = [
+        (say(l, .About { at }), "Q4"),
+        (say(l, .MoveOf { n: 12, all: 34 }), "12"),
+        (say(l, .MoveOf { n: 12, all: 34 }), "34"),
+        (say(l, .OutcomeOf(.Points { winner: .White, halves: 7 })), "3.5"),
+        (say(l, .GameConditions { rules: .Korean, komi: tengen.core.Komi { halves: 13 } }), "6.5"),
+        (say(l, .Mistake { number: 3, played: .Play(at), solution: .Some(.Pass) }), "Q4"),
+    ]
+    for (text, value) in shown { if !text.contains(value) { out.push("$text: $value") } }
+    move out
+}

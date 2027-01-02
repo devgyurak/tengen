@@ -174,3 +174,21 @@ test "given dead stones of one colour in one place, when one is chosen, then the
     // Then
     assert chosen == Points.of([pt(0, 0), pt(2, 0), pt(0, 2)])
 }
+
+test "given a dead stone and a seki, when the owners of empty points are asked, then the stone's point has one and seki points only by Chinese rules" {
+    // Given
+    let agreed = Agreed {}
+    agreed.seki.add(pt(0, 0))
+    let korean = finished([], .Korean, [])?
+    let chinese = finished([], .Chinese, [])?
+    korean.board.set(pt(4, 4), .Some(.White))
+    agreed.dead.add(pt(4, 4))
+
+    // When
+    let (black, white) = korean.owned(agreed)
+    let (area, _) = chinese.owned(Agreed { seki: agreed.seki })
+
+    // Then
+    assert black.len() == 170 && black.has(pt(4, 4)) && !black.has(pt(0, 0))
+    assert white.len() == 152 && area.len() == 171
+}

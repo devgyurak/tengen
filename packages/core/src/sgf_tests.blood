@@ -128,3 +128,18 @@ test "given an encoding with spaces before its bracket, when a record is read, t
     // Then
     assert sgf.has(0, "GC") && sgf.write() != []
 }
+
+test "given text in Shift_JIS before the name of the encoding, when its last byte is that of a backslash, then the encoding is found" {
+    // Given
+    let bytes = std.bytes.of_str("(;C[")
+    bytes.append_copy([0x83u8, 0x5cu8])
+    bytes.append_copy(std.bytes.of_str("]CA[Shift_JIS]GC["))
+    bytes.append_copy([0x83u8, 0x5cu8])
+    bytes.append_copy(std.bytes.of_str("])"))
+
+    // When
+    let sgf = Sgf.read(bytes)?
+
+    // Then
+    assert sgf.raw(0, "GC") == .Some([[0x83, 0x5c]]) && sgf.raw(0, "C") == .Some([[0x83, 0x5c]])
+}

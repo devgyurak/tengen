@@ -1,0 +1,12 @@
+/// The Go terms of each language. The screens use them, and the LLM gets them, so that an explanation names things as the
+/// rest of the app does.
+namespace tengen.gui
+
+pub fn glossary(l: tengen.core.Language) -> str {
+    match l {
+        .English => "life and death, liberty, atari, eye, false eye, eye space, vital point, throw-in, capture, connect, cut, hane, ko, ladder, snapback, net, seki, shortage of liberties, territory, prisoners, komi, sente, gote"
+        .Chinese => "life and death = 死活, liberty = 气, atari = 打吃, eye = 眼, false eye = 假眼, eye space = 眼位, vital point = 要点, throw-in = 扑, capture = 提子, connect = 连接, cut = 切断, hane = 扳, ko = 打劫, ladder = 征子, snapback = 倒扑, net = 枷吃, seki = 双活, shortage of liberties = 气紧, territory = 目, prisoners = 提子, komi = 贴目, sente = 先手, gote = 后手"
+        .Korean => "life and death = 사활, liberty = 활로, atari = 단수, eye = 눈, false eye = 옥집, eye space = 궁도, vital point = 급소, throw-in = 먹여치기, capture = 따내기, connect = 잇기, cut = 끊기, hane = 젖힘, ko = 패, ladder = 축, snapback = 환격, net = 장문, seki = 빅, shortage of liberties = 자충, territory = 집, prisoners = 따낸 돌, komi = 덤, sente = 선수, gote = 후수"
+        .Japanese => "life and death = 死活, liberty = 呼吸点, atari = アタリ, eye = 眼, false eye = 欠け目, eye space = 眼形, vital point = 急所, throw-in = ホウリコミ, capture = 石を取る, connect = ツギ, cut = キリ, hane = ハネ, ko = コウ, ladder = シチョウ, snapback = ウッテガエシ, net = ゲタ, seki = セキ, shortage of liberties = ダメヅマリ, territory = 地, prisoners = アゲハマ, komi = コミ, sente = 先手, gote = 後手"
+    }
+}

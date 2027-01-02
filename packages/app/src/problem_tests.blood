@@ -170,3 +170,23 @@ test "given results of problems that nobody reviewed, when a level is summed up,
     // When / Then
     assert retention(results, .Elementary) == Retention {}
 }
+
+test "given solutions of a problem that nobody reviewed, when its level is summed up, then it is not solved, and a failure is still due" {
+    // Given
+    let solved: Vec<Tried> = [Tried { problem: "t1", version: 1, level: .Elementary, day: 1, solved: true, helped: false, reviewed: false }]
+    let failed: Vec<Tried> = [Tried { solved: false, ..solved[0].clone() }]
+    let problems: Vec<tengen.core.Problem> = [corner()?]
+
+    // When / Then
+    assert progress(problems, solved, .Elementary, 5) == Progress { all: 1, left: 1 }
+    assert progress(problems, failed, .Elementary, 5) == Progress { all: 1, due: 1 }
+}
+
+test "given a reviewed failure, when only a try without review came later, then it was never tried again" {
+    // Given
+    let first = Tried { problem: "a", version: 1, level: .Elementary, day: 1, solved: false, helped: false, reviewed: true }
+    let results: Vec<Tried> = [first.clone(), Tried { day: 2, solved: true, reviewed: false, ..first.clone() }]
+
+    // When / Then
+    assert retention(results, .Elementary) == Retention { never_again: 1 }
+}

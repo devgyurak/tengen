@@ -170,7 +170,7 @@ fn State.take_in(mut s: State, move e: Event) {
             for i in 0..s.entries.len() {
                 if s.entries[i].id != id || s.entries[i].answer != .Explaining { continue }
                 // The LLM says that it does not know which point is meant.
-                if std.text.trim(s.entries[i].raw) == "{?}" && !s.is_there(s.entries[i]) {
+                if std.text.trim(s.entries[i].raw) == "{?}" && s.place() != s.entries[i].place {
                     s.entries[i].answer = .Stopped
                 } else if std.text.trim(s.entries[i].raw) == "{?}" {
                     s.entries[i].raw = ""
@@ -290,26 +290,23 @@ fn State.needs_base(s: State, e: Entry) -> bool { s.table != .Problem || e.point
 /// The best move of the whole search, when the question is about a move and that is another one.
 priv fn Entry.other_best(e: Entry) -> Option<tengen.core.Move> {
     let .Some(p) = e.point else { return .None }
-    let .Some(b) = e.base else { return .None }
-    for c in b.candidates {
-        if e.position.check(c.play) is .Some(_) { continue }
-        return if c.play == .Play(p) { .None } else { .Some(c.play) }
-    }
-    .None
+    let .Some(best) = e.best_move() else { return .None }
+    if best == .Play(p) { .None } else { .Some(best) }
 }
 
-/// Ends what belongs to a position that was taken back or whose branch was left.
+/// Ends what belongs to a position that was taken back or whose branch was left. A question that waits for a point ends as
+/// soon as another position is on the board: the next click there is a move.
 fn State.leave_old_questions(mut s: State) {
     for i in 0..s.entries.len() {
+        if s.entries[i].answer == .NeedsPoint && s.place() != s.entries[i].place {
+            s.entries[i].answer = .Stopped
+            s.pointing = false
+        }
         if s.is_there(s.entries[i]) { continue }
         match s.entries[i].answer {
             .Explaining => {
                 s.out.push(.StopExplaining { id: s.entries[i].id })
                 s.entries[i].answer = .Stopped
-            }
-            .NeedsPoint => {
-                s.entries[i].answer = .Stopped
-                s.pointing = false
             }
             .NeedsPermission => s.entries[i].answer = .Evidence
             _ => {}
@@ -998,9 +995,11 @@ fn State.complete(mut s: State, i: u64) {
         // Nothing is compared, so one search is enough.
         if e.base is .Some(b) {
             if !b.candidates.is_empty() {
-                let turns = legal_part(e.position, b.candidates[0].line)
-                let lead: Option<i64> = if local { .None } else { .Some(b.lead) }
-                if !turns.is_empty() { out.push(Variation { origin: .Best, turns: move turns, lead, visits: b.visits }) }
+                // The estimate of this move, not the one of the whole position.
+                let first = b.candidates[0].clone()
+                let turns = legal_part(e.position, first.line)
+                let lead: Option<i64> = if local { .None } else { .Some(first.lead) }
+                if !turns.is_empty() { out.push(Variation { origin: .Best, turns: move turns, lead, visits: first.visits }) }
             }
         }
     }

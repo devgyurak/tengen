@@ -1,0 +1,57 @@
+namespace tengen.gui
+
+test "given sentences with numbers in words, when they are read, then the number is found in all four languages" {
+    // Given
+    let none: Vec<str> = []
+    let sentences = [
+        "Black gains two more points.", "It takes three moves.", "黑棋少三气。", "这里值二十目。", "黒は三目の得です。", "흑이 두 집 이득입니다.", "세수 만에 끝납니다.",
+        "반집 차이입니다.", "点三三就行。", "화점에 두세요.", "Black leads by sixty points.", "It is a two-step ladder.", "육십 집 앞섭니다.", "이십 집쯤 됩니다.", "スミは二つです。",
+    ]
+
+    // When / Then
+    assert except(sentences, { s => claims_in(s).number }) == none
+}
+
+test "given figures of speech, when they are read, then they are no numbers" {
+    // Given
+    let none: Vec<str> = []
+    let sentences = ["That is the one to play.", "这一手很好。", "この一手が急所です。", "한 수 쉬어 갑니다.", "모두 수를 읽어야 합니다.", "更进一步考虑。", "백 집이 넓습니다.", "이 수가 좋습니다.", "一点点压缩。"]
+
+    // When / Then
+    assert except(sentences, { s => !claims_in(s).number }) == none
+}
+
+test "given sentences about life and death, when they are read, then the claim is found" {
+    // Given
+    let none: Vec<str> = []
+    let sentences = ["This kills.", "Black lives with two eyes.", "黑棋活了。", "白が死にます。", "백이 죽습니다.", "흑은 살 수 없습니다.", "無条件で生きです。"]
+
+    // When / Then
+    assert except(sentences, { s => claims_in(s).life }) == none
+    assert except(["모양이 좋습니다.", "Good shape.", "形が良いです。"], { s => !claims_in(s).life }) == none
+}
+
+test "given names of techniques, when they are read, then they are found, and not inside other words" {
+    // Given
+    let none: Vec<str> = []
+    let ladder: Vec<tengen.app.Technique> = [.Ladder]
+    let ko: Vec<tengen.app.Technique> = [.Ko]
+    let false_eye: Vec<tengen.app.Technique> = [.FalseEye]
+
+    // When / Then
+    assert except(["The ladder works.", "征子有利。", "シチョウです。", "축으로 몰립니다."], { s => claims_in(s).techniques == ladder }) == none
+    assert except(["This is ko.", "这里是打劫。", "コウになります。", "패가 납니다."], { s => claims_in(s).techniques == ko }) == none
+    assert except(["This is a false-eye shape.", "Two false eyes.", "옥집입니다."], { s => claims_in(s).techniques == false_eye }) == none
+    assert except(["실패입니다.", "패스합니다.", "궁도를 축소합니다.", "Take the Korean move."], { s => claims_in(s).techniques.is_empty() }) == none
+}
+
+test "given the texts of every language, when they have values, then they show them" {
+    // Given
+    let none: Vec<str> = []
+
+    // When / Then
+    assert incomplete(.English)? == none
+    assert incomplete(.Chinese)? == none
+    assert incomplete(.Korean)? == none
+    assert incomplete(.Japanese)? == none
+}

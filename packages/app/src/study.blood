@@ -166,6 +166,29 @@ pub struct Entry {
     pub raw: str
 }
 
+/// Tenths of a point that the move in question costs its player against the best one, when both were searched. Nothing in
+/// a problem. Estimates differ by chance, so a move that looks better than the best costs nothing.
+pub fn Entry.cost(e: Entry) -> Option<i64> {
+    let asked: Option<i64> = .None
+    let best: Option<i64> = .None
+    for v in e.variations {
+        if v.origin == .Asked { asked = v.lead }
+        if v.origin == .Best { best = v.lead }
+    }
+    let .Some(now) = asked else { return .None }
+    // Only when KataGo names the move in question itself is there nothing to compare.
+    let .Some(then) = best else { return if e.point is .Some(p) { if e.best_move() == .Some(.Play(p)) { .Some(0) } else { .None } } else { .None } }
+    let lost = if e.position.turn() == .Black { then - now } else { now - then }
+    .Some(if lost > 0 { lost } else { 0 })
+}
+
+/// The best legal move of the search of the whole position.
+fn Entry.best_move(e: Entry) -> Option<tengen.core.Move> {
+    let .Some(b) = e.base else { return .None }
+    for c in b.candidates { if e.position.check(c.play) is .None { return .Some(c.play) } }
+    .None
+}
+
 /// A question for the LLM: what the user wrote, the position, and the evidence. Nothing else about the user or the game.
 pub struct Question {
     pub id: u64
@@ -199,8 +222,8 @@ pub struct Checked {
 
 /// Reads what the LLM wrote. It names moves as `{A2}`, the second move of variation A, a variation as `{A}`, and its
 /// estimate as `{A=}`; they are replaced from the evidence. A sentence is left out when it has any other number, which
-/// includes every other coordinate, names a technique that the evidence does not show, or settles life and death without
-/// the reviewed tree. `claims` finds such words. While the answer is still coming the last sentence waits for its end.
+/// includes every other coordinate, names a technique that the evidence does not show, or says that stones live or die:
+/// that is for the reviewed tree, and the screen shows it from there. `claims` finds such words. While the answer is still coming the last sentence waits for its end.
 pub fn checked_text(raw: str, variations: Vec<Variation>, shown: Vec<Technique>, done: bool, claims: fn(str) -> Claims) -> Checked {
     let out = Checked { sentences: [], left_out: 0 }
     let sentence = Sentence { text: "", mentions: [] }
@@ -233,19 +256,18 @@ pub fn checked_text(raw: str, variations: Vec<Variation>, shown: Vec<Technique>,
         sentence.text.push_char(c)
         words.push_char(c)
         if ends_sentence(code) {
-            finish(mut out, move sentence, good && holds(claims(words), variations, shown))
+            finish(mut out, move sentence, good && holds(claims(words), shown))
             sentence = Sentence { text: "", mentions: [] }
             words = ""
             good = true
         }
     }
-    if done { finish(mut out, move sentence, good && !inside && holds(claims(words), variations, shown)) }
+    if done { finish(mut out, move sentence, good && !inside && holds(claims(words), shown)) }
     move out
 }
 
-priv fn holds(c: Claims, variations: Vec<Variation>, shown: Vec<Technique>) -> bool {
-    // Only the reviewed tree of a problem settles life and death. An estimate of KataGo does not.
-    if c.life && !variations.any({ v => v.origin is .Reviewed(_) }) { return false }
+priv fn holds(c: Claims, shown: Vec<Technique>) -> bool {
+    if c.life { return false }
     for t in c.techniques { if !shown.contains(t) { return false } }
     !c.number
 }

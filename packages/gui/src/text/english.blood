@@ -1,0 +1,235 @@
+namespace tengen.gui
+
+priv fn color_en(c: tengen.core.Color) -> str { match c { .Black => "Black", .White => "White" } }
+priv fn small_en(c: tengen.core.Color) -> str { match c { .Black => "black", .White => "white" } }
+priv fn level_en(l: tengen.core.Level) -> str {
+    match l { .Introductory => "Introductory", .Elementary => "Elementary", .Intermediate => "Intermediate", .Advanced => "Advanced" }
+}
+priv fn rules_en(r: tengen.core.Rules) -> str { match r { .Chinese => "Chinese rules", .Korean => "Korean rules" } }
+priv fn move_name_en(m: tengen.core.Move) -> str { match m { .Play(p) => p.name(), .Pass => "a pass" } }
+priv fn origin_name_en(o: tengen.app.Origin) -> str {
+    match o { .Asked => "your move", .Best => "KataGo’s move", .Reviewed(.Solved) => "solution", .Reviewed(.Failed) => "refutation" }
+}
+priv fn techniques_en(all: Vec<tengen.app.Technique>, between: str) -> str {
+    let out = ""
+    for t in all {
+        if out.len > 0 { out.push(between) }
+        out.push(match t { .Ko => "ko", .Ladder => "ladder", .Snapback => "snapback", .Net => "net", .FalseEye => "false eye", .Seki => "seki" })
+    }
+    out
+}
+
+fn english(t: Text) -> str {
+    match t {
+        // Navigation
+        .Continue => "Continue"
+        .Problems => "Life and death"
+        .PlayKataGo => "Play KataGo"
+        .Records => "Game records"
+        .Settings => "Settings"
+        .Menu => "Menu"
+        .Cancel => "Cancel"
+        .Close => "Close"
+        // Problems
+        .LevelName(x) => "${level_en(x)}"
+        .LevelGuide(x) => match x {
+            .Introductory => "Read 1–3 moves. Two eyes, false eyes, capturing. About 18 kyu and weaker."
+            .Elementary => "Read 3–5 moves. Vital points, widening and narrowing eye space. About 17–10 kyu."
+            .Intermediate => "Read 5–9 moves. Snapbacks, shortage of liberties. About 9–1 kyu."
+            .Advanced => "Read 9 moves and more. Combined techniques, many branches. Dan level."
+        }
+        .Solved { solved, all } => "$solved of $all solved"
+        .DueCount { n } => "$n to review"
+        .LeftCount { n } => "$n left"
+        .StandingOf(x) => match x {
+            .New => "New"
+            .Due => "Review now"
+            .Later => "Review on another day"
+            .Solved => "Solved"
+        }
+        .Retention { again, solved, never } => "Missed at first, tried again on a later day: $again. Solved then without help: $solved. Not tried again yet: $never."
+        .ProblemNumber { n } => "Problem $n"
+        .Task { turn, goal } => match goal {
+            .Live => "${color_en(turn)} to play. Save the ${small_en(turn)} stones."
+            .Kill => "${color_en(turn)} to play. Kill the ${small_en(turn.other())} stones."
+        }
+        .TargetMark => "The stones in question have a square."
+        .Unreviewed => "Not reviewed"
+        .UnreviewedNote => "Only a program has checked this problem. No person has reviewed it or its level yet, so its results count in no statistics."
+        .NoProblems => "There are no problems at this level yet."
+        .Hints => "Hints"
+        .ShowHint { step } => if step <= 1 { "Show the idea" } else if step == 2 { "Show the stones that matter" } else { "Show the first move" }
+        .HintStones => "The stones that matter have a triangle."
+        .HintMove { at } => "The first move is ${at.name()}. It has a ring."
+        .SolvedClean => "Solved."
+        .SolvedHelped => "Solved with help. The problem comes back on another day."
+        .Failed => "Not solved. The problem comes back on another day."
+        .Mistake { number, played, solution } => match solution {
+            .Some(m) => "Move $number was the first to differ. You played ${move_name_en(played)}; the solution plays ${move_name_en(m)}."
+            .None => "Move $number was the first to differ. You played ${move_name_en(played)}."
+        }
+        .WhyWrong => "Why was that wrong?"
+        .WhySolved => "Show the solution again"
+        .TryAgain => "Try again"
+        .NextProblem => "Next problem"
+        // The game
+        .NewGame => "New game"
+        .YourColor => "Your colour"
+        .ColorName(x) => "${color_en(x)}"
+        .RulesLabel => "Rules"
+        .RulesName(x) => "${rules_en(x)}"
+        .RulesNote(x) => match x {
+            .Chinese => "Stones and the points they surround count. Filling your own area costs nothing."
+            .Korean => "Surrounded points and prisoners count. A move in your own territory costs a point."
+        }
+        .KomiLabel => "Komi for White"
+        .StartGame => "Start the game"
+        .GameConditions { rules, komi } => "${rules_en(rules)}, komi ${tengen.core.halves_text(komi.halves)}"
+        .YourTurn => "Your turn"
+        .ToPlay(x) => "${color_en(x)} to play"
+        .EngineThinks => "KataGo is thinking"
+        .GameWaits => "The game waits while you study."
+        .Prisoners { black, white } => "Prisoners: Black took $black, White took $white"
+        .Pass => "Pass"
+        .LastPassed(x) => "${color_en(x)} passed."
+        .Resign => "Resign"
+        .ResignSure => "Resign this game?"
+        .TakeBack => "Take back"
+        .Cycle => "The same position came back. By Korean rules the game can end without a result."
+        .EndWithoutResult => "End without a result"
+        .KeepPlaying => "Keep playing"
+        .CountTitle => "Count the game"
+        .CountHelp => "Click dead stones to mark them with a cross. Click again to take the mark back."
+        .SekiHelp => "Points inside a seki do not count. Click an empty area to mark it with S."
+        .EngineMarks => "KataGo is looking for dead stones"
+        .MarksDiffer => "Your marks differ from what KataGo thinks. If you keep them, the record says so."
+        .Agree => "These marks are right"
+        .PlayOn => "Play on"
+        .AreaCount { color, stones, points } => "${color_en(color)}: $stones stones + $points points"
+        .TerritoryCount { color, points, prisoners } => "${color_en(color)}: $points points + $prisoners prisoners"
+        .KomiCount { komi } => "Komi for White: ${tengen.core.halves_text(komi.halves)}"
+        .HandicapCount { n } => "Compensation for White for the handicap: $n"
+        .OutcomeOf(x) => match x {
+            .Points { winner, halves } => "${color_en(winner)} wins by ${tengen.core.halves_text(halves.to_i64())} points"
+            .Resigned { winner } => "${color_en(winner)} wins by resignation"
+            .Draw => "Draw"
+            .NoResult => "No result"
+        }
+        .Disputed => "The marks differed from what KataGo thinks."
+        // Below the board
+        .PreviousMove => "Previous"
+        .NextMove => "Next"
+        .MoveOf { n, all } => "Move $n of $all"
+        .Latest => "Latest move"
+        .PlayItOut => "Play it out"
+        .Compare => "Compare with my move"
+        .SetBookmark => "Bookmark"
+        .DropBookmark => "Remove bookmark"
+        .Bookmarks => "Bookmarks"
+        .BookmarkAt { n } => "Move $n"
+        .ResearchFrom { n, table } => match table {
+            .Problem => "Research · branched from move $n of the problem"
+            .Game | .Empty => "Research · branched from move $n of the game"
+        }
+        .EngineAnswers => "KataGo answers"
+        .BackToFork => "Back to the fork"
+        .BackToGame => "Back to the game"
+        .BackToProblem => "Back to the problem"
+        .Undecided => "KataGo would play elsewhere. The local result is undecided."
+        // Questions
+        .AskTitle => "Ask about this position"
+        .AskExample => "For example: Doesn’t blocking here live?"
+        .AskButton => "Ask"
+        .PointAt => "Point at a move"
+        .PointNow => "Click the point you mean on the board."
+        .About { at } => "About ${at.name()}"
+        .RemovePoint => "Remove the point"
+        .Calculating => "KataGo is calculating"
+        .WhichPoint => "Which move do you mean? Click it on the board."
+        .Explaining => "Writing the explanation"
+        .StopAnswer => "Stop"
+        .Stopped => "Stopped."
+        .NoEvidence => "KataGo gave no answer. The board has not changed; you can ask again."
+        .CoachFailed(x) => match x {
+            .Offline => "No connection, so there is no explanation in words. The variations still hold."
+            .BadKey => "The API key was refused. Check it in the settings."
+            .Limit => "The limit of the API key is reached. Try again later."
+            .Broken => "The explanation could not be read. The variations still hold."
+            .TooSlow => "The explanation took too long. The variations still hold."
+        }
+        .NoKeyNote => "The variations come from KataGo and the solution of the problem. For an explanation in words, add an API key in the settings."
+        .ConsentTitle => "Send this question to Anthropic?"
+        .ConsentBody => "Sent: your question, the position on the board and the variations, with your API key. Not sent: names, other games, earlier questions."
+        .Allow => "Send, also in future"
+        .NotNow => "Do not send"
+        .LeftOut { n } => "Left out because the analysis does not show it: $n"
+        .VariationTitle { name, origin } => "$name · ${origin_name_en(origin)}"
+        .MoveName(x) => "${move_name_en(x)}"
+        .LeadAfter { lead, visits } => "KataGo’s estimate: $lead ($visits playouts)"
+        .Cost { points } => "Your move costs about $points points against KataGo’s."
+        .NoCost => "KataGo rates your move about as good as its own."
+        .SeenTechniques { names } => "Seen in the variations: ${techniques_en(names, ", ")}"
+        .PositionGone => "This position is no longer on the board."
+        .CompareTitle => "Your move and KataGo’s"
+        // Game records
+        .OpenFile => "Open an SGF file"
+        .SaveFile => "Save as SGF"
+        .NoRecords => "Games are saved here after every move."
+        .Players { black, white } => "Black: $black · White: $white"
+        .You => "You"
+        .Unknown => "Unknown"
+        .Moves { n } => "$n moves"
+        .NotFinished => "Not finished"
+        .Open => "Open"
+        .Delete => "Delete"
+        .DeleteSure => "Delete this game for good?"
+        .ChooseConditions => "The record does not name rules or komi that Tengen knows. Choose them; they decide how the game is counted."
+        .OpenRecord => "Open the record"
+        // Settings
+        .LanguageLabel => "Language"
+        .KeyTitle => "Anthropic API key"
+        .KeyNote => "Only explanations in words need it. Games, problems and variations work without it. The key is kept in the macOS keychain."
+        .KeyThere => "A key is saved."
+        .KeyTyped { n } => "$n characters entered. They are not shown."
+        .SaveKey => "Save the key"
+        .RemoveKey => "Remove the key"
+        .MaySend => "Send questions to Anthropic without asking each time"
+        .EngineState(x) => match x {
+            .Starting => "KataGo is starting. This can take up to a minute."
+            .Ready => "KataGo is ready. It runs on this computer."
+            .Stopped(.Missing) => "KataGo is missing from the app. Install Tengen again."
+            .Stopped(.Died) => "KataGo has stopped."
+        }
+        .AskEngineAgain => "Try KataGo again"
+        .Credits => "Tengen contains KataGo by David J. Wu and contributors, and one of its networks. Their licences are inside the app."
+        // Notices
+        .Refused(x) => match x {
+            .Occupied => "There is a stone on that point."
+            .Suicide => "That move would leave its own stones without a liberty."
+            .Ko => "That is ko. Play elsewhere first."
+            .Repetition => "That would repeat an earlier position, which Chinese rules forbid."
+        }
+        .EngineDied => "KataGo stopped several times. The board is unchanged."
+        .EngineSlow => "KataGo did not answer in time. The board is unchanged."
+        .EngineConfused => "KataGo gave an answer that is no legal move. The board is unchanged."
+        .RecordRefused(x) => match x {
+            .Sgf(_) => "The file is not a readable SGF."
+            .NotGo => "The file is a record of another game."
+            .OtherSize => "Only games on a 19×19 board can be opened."
+            .Unreadable { .. } => "The record contains a move or a stone that cannot be read."
+            .SetupAfterMove { .. } => "The record changes stones in the middle of the game. Tengen cannot show that."
+            .NoLiberty { at } => "The record starts with stones without liberties at ${at.name()}."
+            .IllegalMove { number, .. } => "Move $number of the record is not legal by these rules."
+        }
+        .StoreFailed(x) => match x {
+            .Read => "Saved data could not be read."
+            .Write => "Saving failed. What you do now may be lost when Tengen closes."
+            .Key => "The keychain refused access to the API key."
+        }
+        .FileSaved => "The file is saved."
+        .NoOtherProblem => "This level has no other problem. You can pick another level."
+        // For screen readers
+        .BoardLabel { latest } => "Go board, 19 by 19. Last move: $latest"
+        .NoMove => "none"
+    }
+}

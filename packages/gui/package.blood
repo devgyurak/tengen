@@ -1,0 +1,10 @@
+/// The window: the board, the study panel, and every word the app shows in its four languages.
+Package {
+    name: "tengen.gui"
+    caps: []
+    deps: [
+        Dep { name: "tengen.app" },
+        Dep { name: "tengen.core" },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+    ]
+}

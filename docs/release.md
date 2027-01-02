@@ -4,7 +4,7 @@ What goes into the app besides our own code. Releases themselves wait for the us
 
 ## KataGo and its network
 
-`python3 scripts/release/fetch_katago.py` puts KataGo, its network and the libraries it needs into `build/katago/`. It downloads about 120 MB once, compares every file with the checksums in the script, and installs nothing on the computer. `--check` compares every file in the folder with the list made when it was put together. The folder can be moved: the engine finds its libraries next to itself.
+`python3 scripts/release/fetch_katago.py` puts KataGo, its network and the libraries it needs into `build/katago/`. It downloads about 120 MB once, compares every file with the checksums in the script, and installs nothing on the computer. `--check` compares every file in the folder with the list made when it was put together, and that `katago` can be started. The folder can be moved: the engine finds its libraries next to itself.
 
 | Part | Version | Comes from |
 | --- | --- | --- |

@@ -10,6 +10,7 @@ Nothing is installed: no file outside build/ is touched. The engine then finds i
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -149,7 +150,7 @@ def complete():
     if not stamp.exists():
         return False
     made = json.loads(stamp.read_text())
-    return made.get("recipe") == json.loads(json.dumps(STAMP)) and made.get("files") == contents(TARGET)
+    return os.access(TARGET / "katago", os.X_OK) and made.get("recipe") == json.loads(json.dumps(STAMP)) and made.get("files") == contents(TARGET)
 
 
 def main():

@@ -1,0 +1,183 @@
+/// Every text that the app shows. Each language matches all cases, so a missing translation does not compile. A text with
+/// a number, a player or a point is one case with parameters, because the order of words differs.
+namespace tengen.gui
+
+pub enum Text {
+    // Navigation
+    Continue
+    Problems
+    PlayKataGo
+    Records
+    Settings
+    Menu
+    Cancel
+    Close
+
+    // Problems
+    LevelName(tengen.core.Level)
+    LevelGuide(tengen.core.Level)
+    Solved { solved: u64, all: u64 }
+    DueCount { n: u64 }
+    LeftCount { n: u64 }
+    StandingOf(tengen.app.Standing)
+    Retention { again: u64, solved: u64, never: u64 }
+    ProblemNumber { n: u64 }
+    Task { turn: tengen.core.Color, goal: tengen.core.Goal }
+    TargetMark
+    Unreviewed
+    UnreviewedNote
+    NoProblems
+    Hints
+    ShowHint { step: u64 }
+    HintStones
+    HintMove { at: tengen.core.Point }
+    SolvedClean
+    SolvedHelped
+    Failed
+    Mistake { number: u64, played: tengen.core.Move, solution: Option<tengen.core.Move> }
+    WhyWrong
+    WhySolved
+    TryAgain
+    NextProblem
+
+    // The game
+    NewGame
+    YourColor
+    ColorName(tengen.core.Color)
+    RulesLabel
+    RulesName(tengen.core.Rules)
+    RulesNote(tengen.core.Rules)
+    KomiLabel
+    StartGame
+    GameConditions { rules: tengen.core.Rules, komi: tengen.core.Komi }
+    YourTurn
+    ToPlay(tengen.core.Color)
+    EngineThinks
+    GameWaits
+    Prisoners { black: u64, white: u64 }
+    Pass
+    LastPassed(tengen.core.Color)
+    Resign
+    ResignSure
+    TakeBack
+    Cycle
+    EndWithoutResult
+    KeepPlaying
+    CountTitle
+    CountHelp
+    SekiHelp
+    EngineMarks
+    MarksDiffer
+    Agree
+    PlayOn
+    AreaCount { color: tengen.core.Color, stones: u64, points: u64 }
+    TerritoryCount { color: tengen.core.Color, points: u64, prisoners: u64 }
+    KomiCount { komi: tengen.core.Komi }
+    HandicapCount { n: u64 }
+    OutcomeOf(tengen.core.Outcome)
+    Disputed
+
+    // Below the board
+    PreviousMove
+    NextMove
+    MoveOf { n: u64, all: u64 }
+    Latest
+    PlayItOut
+    Compare
+    SetBookmark
+    DropBookmark
+    Bookmarks
+    BookmarkAt { n: u64 }
+    ResearchFrom { n: u64, table: tengen.app.Table }
+    EngineAnswers
+    BackToFork
+    BackToGame
+    BackToProblem
+    Undecided
+
+    // Questions
+    AskTitle
+    AskExample
+    AskButton
+    PointAt
+    PointNow
+    About { at: tengen.core.Point }
+    RemovePoint
+    Calculating
+    WhichPoint
+    Explaining
+    StopAnswer
+    Stopped
+    NoEvidence
+    CoachFailed(tengen.app.CoachTrouble)
+    NoKeyNote
+    ConsentTitle
+    ConsentBody
+    Allow
+    NotNow
+    LeftOut { n: u64 }
+    VariationTitle { name: str, origin: tengen.app.Origin }
+    MoveName(tengen.core.Move)
+    LeadAfter { lead: str, visits: u64 }
+    Cost { points: str }
+    NoCost
+    SeenTechniques { names: Vec<tengen.app.Technique> }
+    PositionGone
+    CompareTitle
+
+    // Game records
+    OpenFile
+    SaveFile
+    NoRecords
+    Players { black: str, white: str }
+    You
+    Unknown
+    Moves { n: u64 }
+    NotFinished
+    Open
+    Delete
+    DeleteSure
+    ChooseConditions
+    OpenRecord
+
+    // Settings
+    LanguageLabel
+    KeyTitle
+    KeyNote
+    KeyThere
+    KeyTyped { n: u64 }
+    SaveKey
+    RemoveKey
+    MaySend
+    EngineState(tengen.app.Engine)
+    AskEngineAgain
+    Credits
+
+    // Notices
+    Refused(tengen.core.Illegal)
+    EngineDied
+    EngineSlow
+    EngineConfused
+    RecordRefused(tengen.core.BadRecord)
+    StoreFailed(tengen.app.StoreTrouble)
+    FileSaved
+    NoOtherProblem
+
+    // For screen readers
+    BoardLabel { latest: str }
+    NoMove
+}
+
+pub fn say(l: tengen.core.Language, t: Text) -> str {
+    match l {
+        .English => english(t)
+        .Chinese => chinese(t)
+        .Korean => korean(t)
+        .Japanese => japanese(t)
+    }
+}
+
+/// The name of a language in that language, so that everyone finds theirs.
+pub fn language_name(l: tengen.core.Language) -> str {
+    match l { .English => "English", .Chinese => "中文", .Korean => "한국어", .Japanese => "日本語" }
+}

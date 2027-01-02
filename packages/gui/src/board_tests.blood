@@ -1,0 +1,86 @@
+namespace tengen.gui
+
+test "given boards of several sizes, when a corner, side or centre point is clicked, or next to it, then it is that point" {
+    // Given
+    let none: Vec<str> = []
+
+    // When / Then
+    assert missed(300.0)? == none
+    assert missed(417.5)? == none
+    assert missed(664.0)? == none
+    assert missed(1311.0)? == none
+}
+
+test "given a place outside the lines, when it is clicked, then it is no point" {
+    // Given
+    let g = Grid { side: 600.0 }
+    let (x, y) = g.centre(spot("A19")?)
+
+    // When / Then
+    assert g.point_at(x - 16.0, y) is .None && g.point_at(x, y - 16.0) is .None
+    assert g.point_at(599.0, 599.0) is .None && g.point_at(-5.0, 300.0) is .None
+}
+
+test "given windows of several sizes, when a point is clicked in the window, then a stone is played there" {
+    // Given
+    let none: Vec<str> = []
+
+    // When / Then
+    assert missed_in_window(1280.0, 820.0)? == none
+    assert missed_in_window(1000.0, 680.0)? == none
+    assert missed_in_window(1900.0, 1100.0)? == none
+}
+
+test "given a problem, when hints are taken, then the stones and then the first move are marked" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let before = marks(s)
+
+    // When
+    let _ = s.act(.Hint)
+    let _ = s.act(.Hint)
+    let second = marks(s)
+    let _ = s.act(.Hint)
+    let third = marks(s)
+
+    // Then
+    assert before.target.len() == 2 && before.key.is_empty() && before.ring is .None
+    assert second.key.has(spot("D18")?) && second.ring is .None
+    assert third.ring == .Some(spot("B19")?)
+}
+
+test "given two passes, when the game is counted, then areas and dead stones are marked" {
+    // Given
+    let s = with_game(.Chinese)?
+    let first = s.act(.Click(spot("K10")?))
+    reply(mut s, first, .Play(spot("Q4")?))
+    let pass = s.act(.Pass)
+    reply(mut s, pass, .Pass)
+
+    // When
+    let _ = s.act(.Click(spot("Q4")?))
+
+    // Then
+    let m = marks(s)
+    assert m.dead.list() == [spot("Q4")?]
+    assert m.black_area.len() == 359 && m.white_area.is_empty()
+}
+
+test "given a branch, when moves are played in it, then they are numbered from the fork" {
+    // Given
+    let s = with_game(.Chinese)?
+    let first = s.act(.Click(spot("K10")?))
+    reply(mut s, first, .Play(spot("Q4")?))
+    let _ = s.act(.PlayItOut)
+    let _ = s.act(.EngineAnswers(false))
+
+    // When
+    let _ = s.act(.Click(spot("D4")?))
+    let _ = s.act(.Click(spot("D16")?))
+
+    // Then
+    let m = marks(s)
+    assert m.numbers.len() == 2 && m.numbers[0] == (spot("D4")?, 1) && m.numbers[1] == (spot("D16")?, 2)
+    assert takes_moves(s)
+}
