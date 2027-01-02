@@ -36,6 +36,8 @@ One lesson is one SGF in `content/lessons/`. The root holds its name, level, sub
 
 The check says nothing about a page that only shows moves of an opening, a joseki or the endgame, except that they are legal: no program can prove them. Before such a page is written, ask KataGo on the whole board, with at least 500 visits, what each move loses. Put usual stones into the empty corners for that, and for the endgame fill the rest of the board with settled areas: on an empty one everything small loses ten points. For the lessons here it was less than 1.5 points for each move, except in the middle of the page on the base, where White insists and the words say so. Until a person has reviewed such a lesson, the app says below it that nothing is proved (`Lesson.is_provable`). Name no number in the words that depends on that estimate, other than in the lesson about counting.
 
+The check does not read the words of any page. So play the shown moves one by one, write down what each of them takes, and compare that with the words, then look at the page in the app. A lesson about the throw-in passed every check while both of its positions showed a plain capture. What ends in a ko, such as bent four in the corner, is not proved either: ask KataGo by both rules whom the corner belongs to, with either side to move.
+
 ### Classics
 
 The lessons with the subject `classics` show problems from *Gokyo Shumyo*, which Hayashi Genbi published in 1812.

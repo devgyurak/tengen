@@ -1,0 +1,7 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[enclosures]TGVE[1]TGLV[elementary]TGSU[opening]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:Three ways to close a corner][zh:三种守角][ko:귀를 굳히는 세 가지 방법][ja:三つのシマリ]
+(;PL[B]AB[qp]LB[oq:a][op:b][nq:c]
+TGTX[en:Black has a stone on the 3-4 point. One more move makes the corner secure. a, the knight's move, holds the corner best. b, one space away, looks more to the centre. c, the large knight's move, takes more of the side but leaves White a way in.][zh:黑棋在小目有一子，再下一手就能守住角。a小飞守角，守得最牢。b单关守角，更偏向中央。c大飞守角，边上占得多，但给白棋留下了进角的手段。][ko:흑이 소목에 한 점을 두었습니다. 한 수를 더 두면 귀가 단단해집니다. a 날일자굳힘은 귀를 가장 확실하게 지킵니다. b 한칸굳힘은 중앙 쪽에 힘이 있습니다. c 눈목자굳힘은 변을 넓게 차지하지만 백이 들어올 틈이 남습니다.][ja:黒は小目に一子あります。もう一手で隅が固まります。aの小ゲイマジマリは隅を一番しっかり守ります。bの一間ジマリは中央に向いています。cの大ゲイマジマリは辺を広く取りますが、白が入る手が残ります。])
+(;PL[B]AB[qp][oq]LB[jq:a][qj:b]
+TGTX[en:From a closed corner Black extends along the side. The corner and the stone on the side work together, and the area between them may become territory.][zh:守住角以后，黑棋沿着边展开。角和边上的棋子互相配合，中间的地方有可能成为地。][ko:굳힌 귀에서 흑은 변으로 벌립니다. 귀와 변의 돌이 서로 도와, 그 사이가 집이 될 수 있습니다.][ja:固めた隅から、黒は辺へヒラきます。隅と辺の石が助け合い、その間が地になる可能性があります。]))

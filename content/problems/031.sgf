@@ -1,0 +1,5 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]TGID[tengen-031]TGVE[1]TGLV[introductory]TGGO[live]TGAC[unconditional]TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]TGHE[en:The white stone on the edge has two liberties. Take the one that also divides your space.][zh:边上的白子有两口气。占住其中既能紧气、又能分开自己空间的那一点。][ko:1선의 백돌은 활로가 둘입니다. 그중 내 공간도 나눠 주는 쪽을 두세요.][ja:辺の白石にはダメが二つあります。自分のスペースも分ける方に打ちましょう。]TGKE[ra]AB[qa][pa][pb][sc][rc][qc][pc]AW[ra][oa][ob][oc][sd][rd][qd][pd][od]TGTA[qa][pa][pb][sc][rc][qc][pc](;B[qb];W[sb]TGRE[failed])
+(;B[sa];W[rb]TGRE[failed])
+(;B[rb];W[sb];B[sa]TGRE[solved])
+(;B[sb];W[rb]TGRE[failed])
+)

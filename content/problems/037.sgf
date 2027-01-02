@@ -1,0 +1,7 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]PL[B]TGID[tengen-037]TGVE[1]TGLV[elementary]TGGO[kill]TGAC[unconditional]TGSO[Found and solved completely by packages/solver]TGPE[Made for Tengen]TGRV[machine]TGHE[en:Jump along the edge instead of walking. A white stone in between is caught.][zh:沿着边线跳进去，不要一步一步爬。白子下在中间会被吃掉。][ko:1선을 따라 기지 말고 뛰어 들어가세요. 그 사이에 둔 백돌은 잡힙니다.][ja:一線を這わずに飛び込みましょう。間に入った白石は取られます。]TGKE[sn]AB[sn][rn][qq][qp][qo][qn][ps][pr][pq]AW[ss][sr][rr][rq][rp][qs][qr]TGTA[ss][sr][rr][rq][rp][qs][qr](;B[ro];W[sp]TGRE[failed])
+(;B[so];W[sp]TGRE[failed])
+(;B[sp];W[so];B[ro];W[rs](;B[so]TGRE[solved])
+(;B[sq]TGRE[solved])
+)
+(;B[sq];W[sp]TGRE[failed])
+)

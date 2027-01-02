@@ -1,0 +1,12 @@
+(;GM[1]FF[4]CA[UTF-8]SZ[19]TGLE[bent-four]TGVE[1]TGLV[intermediate]TGSU[life]TGRV[machine]
+TGSO[Tengen project]TGPE[made for this project]
+TGNA[en:Bent four in the corner][zh:盘角曲四][ko:귀곡사][ja:隅の曲がり四目]
+(;PL[B]AB[aa][ba][ca][ad][bd][cd][cc][dc][ec][fc][fb][fa]AW[ac][bc][bb][cb][db][eb][ea]LB[ab:a][da:b]
+TGTX[en:It looks like seki: White cannot play at a or b without being taken. But Black can begin whenever it suits, and White cannot. Black waits until no ko threat of White is left.][zh:看起来像双活：白棋下在a或b都会被提。但是黑棋随时可以动手，白棋却不行。黑棋等到白棋没有劫材时再动手。][ko:빅처럼 보입니다. 백은 a나 b에 두면 잡힙니다. 그런데 흑은 원할 때 시작할 수 있고 백은 그럴 수 없습니다. 흑은 백의 팻감이 모두 없어질 때까지 기다리면 됩니다.][ja:セキのように見えます。白はaやbに打つと取られます。しかし黒は好きなときに始められ、白にはできません。黒は白のコウ材がなくなるまで待てばよいのです。])
+(;PL[B]AB[aa][ba][ca][ad][bd][cd][cc][dc][ec][fc][fb][fa]AW[ac][bc][bb][cb][db][eb][ea]
+TGTX[en:This is how Black begins. White takes four stones, Black plays inside, and a ko follows in which Black takes first. Without a ko threat White is lost. By Korean rules White simply counts as dead at the end. By Chinese rules Black first removes White's ko threats, which costs nothing there, and then plays this out. Only a threat that cannot be removed would save White.][zh:黑棋这样动手。白棋提四子，黑棋点进去，形成黑棋先提的劫。白棋没有劫材就死了。按韩国规则，终局时白棋直接算死棋。按中国规则，黑棋先消除白棋的劫材（这样做没有损失），再这样实战解决。只有无法消除的劫材才能救白棋。][ko:흑은 이렇게 시작합니다. 백이 넉 점을 따내면 흑이 안에 두고, 흑이 먼저 따내는 패가 됩니다. 팻감이 없으면 백은 잡힙니다. 한국 규칙에서는 바둑이 끝나면 백을 그대로 죽은 돌로 봅니다. 중국 규칙에서는 흑이 백의 팻감을 먼저 없애고(손해가 없습니다) 이렇게 실제로 두어 잡습니다. 없앨 수 없는 팻감이 있을 때만 백이 버틸 수 있습니다.][ja:黒はこう始めます。白が四子を取り、黒が中に打つと、黒から先に取るコウになります。コウ材がなければ白は取られます。韓国ルールでは、終局のとき白はそのまま死に石です。中国ルールでは、黒が先に白のコウ材を消し（損はしません）、それからこのように打って取ります。消せないコウ材があるときだけ、白は助かることがあります。]
+;B[ab]
+;W[da]
+;B[ba]
+;W[aa]
+;B[ab]))
