@@ -22,7 +22,7 @@ test "given a saved game, result and settings, when the app starts again, then a
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         // Given
         prepare()?
-        let settings = tengen.app.Settings { language: .Japanese, rules: .Korean, komi: tengen.core.Komi { halves: -13 }, me: .White, may_send: true, appearance: .Dark, level: .Advanced, by_lot: true, service: tengen.app.Service { address: "https://llm.example.org/v1", model: "a-model" }, services: [tengen.app.Service { address: "http://localhost:11434/v1", model: "a model" }], keys: .Some(["https://llm.example.org", "https://b.example"]) }
+        let settings = tengen.app.Settings { language: .Japanese, rules: .Korean, komi: tengen.core.Komi { halves: -13 }, me: .White, may_send: true, appearance: .Dark, level: .Advanced, by_lot: true, text_size: .Largest, panes: tengen.app.Panes { explorer: 260, chat: 500, folded: true }, service: tengen.app.Service { address: "https://llm.example.org/v1", model: "a-model" }, services: [tengen.app.Service { address: "http://localhost:11434/v1", model: "a model" }], keys: .Some(["https://llm.example.org", "https://b.example"]) }
         save_game(a_game(7))?
         save_result(a_result())?
         save_settings(settings)?
@@ -234,5 +234,35 @@ test "given help with two problems, when the app starts again, then it is known,
 
         // Then
         assert found.help == .Some(help) && found.settings is .None
+    }
+}
+
+test "given two games of which one cannot be read, when their last positions are wanted, then only the other has one" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        save_game(a_game(7))?
+        save_game(tengen.app.SavedGame { sgf: std.bytes.of_str("no record"), ..a_game(8) })?
+
+        // When
+        let boards = boards_of([7, 8, 9])
+
+        // Then
+        assert boards.len() == 3 && boards[0].1 is .Some(_) && boards[1].1 is .None && boards[2].1 is .None
+    }
+}
+
+test "given a game by rules that the app does not know, when its last position is wanted, then there is none" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        save_game(a_game(7))?
+        let _ = sql"UPDATE games SET rules = 'AGA' WHERE id = 7".exec()?
+
+        // When
+        let boards = boards_of([7])
+
+        // Then
+        assert boards.len() == 1 && boards[0].1 is .None
     }
 }

@@ -128,6 +128,23 @@ fn State.idle_want(s: State) -> Option<Want> {
     .None
 }
 
+/// So many records are read at a time, so that the window does not wait for them.
+const READ_AT_ONCE: u64 = 8
+
+/// Asks for the pictures of the next games in the list, the latest first, while the list is shown.
+fn State.read_boards(mut s: State) {
+    if s.screen != .Records { return }
+    let ids: Vec<u64> = []
+    for n in 0..s.games.len() {
+        let i = s.games.len() - 1 - n
+        if s.games[i].was_read || s.games[i].last is .Some(_) { continue }
+        s.games[i].was_read = true
+        ids.push(s.games[i].id)
+        if ids.len() == READ_AT_ONCE { break }
+    }
+    if !ids.is_empty() { s.out.push(.ReadBoards { ids }) }
+}
+
 /// How many of its moves are shown on the board.
 pub const RECOMMENDED: u64 = 5
 

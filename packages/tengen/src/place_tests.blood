@@ -34,3 +34,11 @@ test "given what the system says about its appearance, when it is read, then onl
     // When / Then
     assert is_dark_style("Dark\n") && !is_dark_style("Light\n") && !is_dark_style(none)
 }
+
+test "given what the system says about reduced motion, when it is read, then only a one means yes" {
+    // Given
+    let said = ["1\n", "0\n", "", "10"]
+
+    // When / Then
+    assert said.to_vec().map({ x => is_on(x) }) == [true, false, false, false]
+}

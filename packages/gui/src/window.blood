@@ -12,6 +12,16 @@ pub enum Msg {
     /// `x` and `y` are where its upper left corner shall be.
     OpenMenu { kind: MenuKind, x: f32, y: f32 }
     CloseMenu
+    /// The next question is about this point: the chat opens and waits for it.
+    AskHere(tengen.core.Point)
+    /// Opens or closes the chat beside the board.
+    Chat
+    /// The pointer takes the edge of a pane that is so wide, pulls it so far to the right, and lets go of it.
+    Grab { edge: Edge, width: f32 }
+    Pull(f32)
+    LetGo
+    /// The pointer has come to the edge, or has left it.
+    AtEdge(Option<Edge>)
     MoveInMenu(i64)
     /// Nothing is the row that the keyboard is on.
     ChooseInMenu(Option<u64>)
@@ -61,6 +71,16 @@ pub enum Msg {
     Left(ui.Id)
     /// The pointer has rested there for a while: of several only the latest counts.
     Name(u64)
+    /// A part of the settings. `OpenPart` also goes there.
+    ShowPart(Part)
+    OpenPart(Part)
+    /// A click on the title of a column: sorts by it, and the second time the other way round.
+    SortBy(Column)
+    /// Only games of this kind are listed, or all.
+    OnlyKind(Option<tengen.app.GameKind>)
+    /// Forgets what the list of records was narrowed to.
+    AllRecords
+    MoreRecords
     OpenFinder
     CloseFinder
     /// Up or down in what was found.
@@ -77,6 +97,20 @@ pub struct Peek { entry: u64, variation: u64, moves: u64 }
 
 @derive(Copy, Eq)
 pub enum Side { Problems, Games }
+
+/// The parts of the settings.
+@derive(Copy, Eq, Show)
+pub enum Part { General, Engine, Service, Shortcuts }
+
+pub const PARTS: [Part; 4] = [.General, .Engine, .Service, .Shortcuts]
+
+/// What can be pulled: the right edge of the explorer and the left edge of the chat.
+@derive(Copy, Eq)
+pub enum Edge { Explorer, Chat }
+
+/// An edge that the pointer holds, how wide its pane was then, and how wide it is now.
+@derive(Copy)
+struct Held { edge: Edge, from: f32, now: f32 }
 
 /// The search for something to open or to do.
 struct Finder {
@@ -133,8 +167,16 @@ pub struct Ui {
     form: Option<Form> = .None
     doubt: Option<Doubt> = .None
     side: Side = .Problems
+    part: Part = .General
+    listing: Listing = Listing {}
     /// The explorer is open in a wide window and closed in a narrow one. This is the other way round.
     turned: bool = false
+    held: Option<Held> = .None
+    at_edge: Option<Edge> = .None
+    /// The pane that was opened last. It fades in, and one that another screen brings does not.
+    opened_pane: Option<Edge> = .None
+    /// Counts the points that questions shall be about, for the keyboard to follow.
+    asks: u64 = 0
     /// The page that was open last. It keeps its tab behind the board.
     page: tengen.app.Screen = .Home
     /// The page of the introduction.
@@ -181,6 +223,7 @@ fn Ui.draft(u: Ui, place: Place, s: tengen.app.State) -> Draft {
         .Address => if u.address is .Some(d) { d.clone() } else { Draft { active: u.writing == .Some(.Address), ..Draft.of(s.settings.service.address) } }
         .Model => if u.model is .Some(d) { d.clone() } else { Draft { active: u.writing == .Some(.Model), ..Draft.of(s.settings.service.model) } }
         .Key => u.key.clone()
+        .Records => u.listing.field.clone()
     }
 }
 
@@ -227,8 +270,14 @@ priv fn Ui.write(mut u: Ui, s: tengen.app.State, place: Place, from: u64, move e
         .Address => u.address = .Some(move d)
         .Model => u.model = .Some(move d)
         .Key => u.key = move d
+        .Records => {
+            u.listing.field = move d
+            u.listing.shown = LISTED_AT_ONCE
+        }
     }
-    if enters { return u.on(s, match place { .Question => .SendQuestion, .Search => .RunChosen, .Address | .Model | .Key => .SaveService { try_it: false } }) }
+    // The list of records follows every letter, so there is nothing left to do.
+    if enters && place == .Records { return .None }
+    if enters { return u.on(s, match place { .Question => .SendQuestion, .Search | .Records => .RunChosen, .Address | .Model | .Key => .SaveService { try_it: false } }) }
     // The question is about the position that the user sees while writing it.
     if place == .Question && begins && s.runs_alone() { return .Some(.Halt) }
     .None
@@ -237,6 +286,7 @@ priv fn Ui.write(mut u: Ui, s: tengen.app.State, place: Place, from: u64, move e
 priv fn Ui.settle(mut u: Ui) {
     u.question.settling = false
     u.key.settling = false
+    u.listing.field.settling = false
     if u.address is .Some(d) { u.address = .Some(Draft { settling: false, ..d.clone() }) }
     if u.model is .Some(d) { u.model = .Some(Draft { settling: false, ..d.clone() }) }
     if u.finder is .Some(f) { u.finder = .Some(Finder { field: Draft { settling: false, ..f.field.clone() }, query: f.query.clone(), at: f.at, found: f.found.clone() }) }
@@ -284,10 +334,15 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
     }
     // A click on a board that shows something else than the position would play where nobody meant to.
     if u.peek is .Some(_) { if m is .Act(.Click(_)) { u.peek = .None; return .None } }
+    // A pane can go while the pointer is on its edge, and then nothing says that the pointer has left. Where the edge is still
+    // there, the next movement says so again.
+    if !(m is .AtEdge(_) | .Grab { .. } | .Pull(_) | .LetGo) { u.at_edge = .None }
+    if m is .Explorer | .Explore { .. } | .Chat | .CloseFront | .Front(_) | .Act(_) { u.held = .None }
     // Whoever does something does not need the name any more.
-    if !(m is .Hover(_) | .Over(_) | .Left(_) | .Name(_) | .Settled(_) | .Peek(_) | .PeekEnd(_)) {
+    if !(m is .Hover(_) | .Over(_) | .Left(_) | .Name(_) | .Settled(_) | .Peek(_) | .PeekEnd(_) | .AtEdge(_)) {
         u.tip_over = true
         u.peek = .None
+        u.opened_pane = .None
     }
     match move m {
         .Act(a) => {
@@ -322,9 +377,33 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
         .OpenMenu { kind, x, y } => {
             // The button keeps the keyboard, so Enter comes here while the menu is open.
             if u.menu is .Some(_) { return u.on(s, .ChooseInMenu(.None)) }
-            u.menu = .Some(Menu { kind, x, y })
+            // A stone that was there from the start has nothing to offer.
+            if !menu_rows(s, Look.of(s), kind).is_empty() { u.menu = .Some(Menu { kind, x, y }) }
         }
         .CloseMenu => u.menu = .None
+        .AskHere(at) => {
+            u.asks += 1
+            u.opened = .None
+            return .Some(.PointTo(at))
+        }
+        .Chat => {
+            let now = s.settings.panes
+            if now.folded { u.opened_pane = .Some(.Chat) }
+            return .Some(.SetPanes(tengen.app.Panes { folded: !now.folded, ..now }))
+        }
+        .Grab { edge, width } => u.held = .Some(Held { edge, from: width, now: width })
+        .Pull(by) => if u.held is .Some(h) {
+            let (least, most) = if h.edge == .Explorer { (LEAST_EXPLORER, MOST_EXPLORER) } else { (LEAST_CHAT, MOST_CHAT) }
+            u.held = .Some(Held { now: std.num.clamp<f32>(if h.edge == .Explorer { h.from + by } else { h.from - by }, least, most).round(), ..h })
+        }
+        .AtEdge(e) => u.at_edge = e
+        .LetGo => if u.held is .Some(h) {
+            u.held = .None
+            // A click changes nothing.
+            if h.now == h.from { return .None }
+            let now = s.settings.panes
+            return .Some(.SetPanes(if h.edge == .Explorer { tengen.app.Panes { explorer: h.now.to_u64(), ..now } } else { tengen.app.Panes { chat: h.now.to_u64(), ..now } }))
+        }
         .MoveInMenu(by) => if u.menu is .Some(m) {
             let all = menu_rows(s, Look.of(s), m.kind).len().to_i64()
             let first: i64 = if m.at is .Some(at) { at.to_i64() } else if by > 0 { -1 } else { 0 }
@@ -342,8 +421,10 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
         .Settled(n) => if n == u.settles { u.settle() }
         .SendQuestion => {
             let text = u.question.text()
-            u.question = Draft { active: u.question.active }
             u.opened = .None
+            // The app refuses it when the point is no move any more. Then the words stay, for another point.
+            if s.pointed is .Some(p) { if s.asked_from(p) is .None { return .Some(.Ask { text: move text }) } }
+            u.question = Draft { active: u.question.active }
             if std.text.trim(text).len > 0 { return .Some(.Ask { text: move text }) }
         }
         .PickService(i) => return u.change_to(s, tengen.app.SERVICES[i].1)
@@ -368,6 +449,25 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
             if tengen.app.clean_address(address) is .Some(_) { u.forget_service() }
             return .Some(.SetService { address: move address, model: move model, key: move key, try_it })
         }
+        .ShowPart(p) => u.part = p
+        .OpenPart(p) => {
+            u.part = p
+            return u.on(s, .Act(.Go(.Settings)))
+        }
+        .SortBy(c) => {
+            u.listing.up = if u.listing.by == c { !u.listing.up } else { !(c is .Day | .Moves) }
+            u.listing.by = c
+        }
+        .OnlyKind(k) => {
+            u.listing.kind = k
+            u.listing.shown = LISTED_AT_ONCE
+        }
+        .AllRecords => {
+            u.listing.kind = .None
+            u.listing.shown = LISTED_AT_ONCE
+            u.listing.field = Draft { active: u.listing.field.active }
+        }
+        .MoreRecords => u.listing.shown += LISTED_AT_ONCE
         .OpenEntry(id) => {
             u.opened = .Some(id)
             if s.screen != .Board { return .Some(.Continue) }
@@ -423,9 +523,13 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
             u.doubt = .Some(d)
             if s.runs_alone() { return .Some(.Halt) }
         }
-        .Explorer => u.turned = !u.turned
+        .Explorer => {
+            u.turned = !u.turned
+            u.opened_pane = .Some(.Explorer)
+        }
         .Explore { side, open } => {
             if u.side == side || !open { u.turned = !u.turned }
+            u.opened_pane = .Some(.Explorer)
             u.side = side
         }
         .CloseFront => if s.screen == .Board && s.table != .Empty { return u.on(s, .Act(.Close { tab: s.tab })) }
@@ -463,6 +567,12 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
 /// Whether the field of the finder is open and has to get the keyboard.
 pub fn Ui.is_finding(u: Ui) -> bool { u.finder is .Some(_) }
 
+/// Whether the pointer is where it can pull the edge of a pane, or does so.
+pub fn Ui.is_at_edge(u: Ui) -> bool { u.held is .Some(_) || u.at_edge is .Some(_) }
+
+/// How many times the user wanted to ask about a point by now. Each time the field for the question gets the keyboard.
+pub fn Ui.asked_here(u: Ui) -> u64 { u.asks }
+
 /// How many times letters were decided by now. `Settled` with this number follows after `SETTLE_MS`.
 pub fn Ui.decided(u: Ui) -> u64 { u.settles }
 
@@ -474,9 +584,12 @@ fn keys_of(m: Msg) -> str {
     match m {
         .OpenFinder => "⌘K"
         .Explorer => "⌘B"
+        .Chat => "⌥⌘B"
         .CloseFront => "⌘W"
         .Act(.Go(.NewGame)) => "⌘N"
         .Act(.Go(.Settings)) => "⌘,"
+        .Act(.Previous) => "←"
+        .Act(.Next) => "→"
         _ => ""
     }
 }
@@ -487,8 +600,13 @@ fn tab_keys(n: u64) -> str { if n >= 1 && n <= 9 { "⌘$n" } else { "" } }
 /// Between the panes, and around them.
 const GAP: f32 = 6.0
 const EXPLORER: f32 = 244.0
-priv const CHAT: f32 = 384.0
+const CHAT: f32 = 384.0
 priv const SMALL_CHAT: f32 = 336.0
+/// How far the panes can be pulled.
+const LEAST_EXPLORER: f32 = 190.0
+const MOST_EXPLORER: f32 = 400.0
+const LEAST_CHAT: f32 = 300.0
+const MOST_CHAT: f32 = 600.0
 /// The buttons of the window lie on its upper left corner, and it is moved by this strip. So nothing in it is clicked.
 priv const TITLE_BAR: f32 = 34.0
 const STATUS_BAR: f32 = 26.0
@@ -502,10 +620,27 @@ priv const LEAST_STRIP: f32 = 540.0
 
 priv fn bar_box(w: f32) -> ui.Box { ui.Box { w: .Fixed(w), h: .Fixed(BAR), gap: 2.0, align: .Center, pad: ui.Insets { left: 2.0 } } }
 
-/// The side of the board in a window of this size. What is above and below it always has its place, so the board stays
-/// where it is.
-fn board_side(w: f32, h: f32, left: f32, chat: f32) -> f32 {
-    std.num.max<f32>(std.num.min<f32>(w - left - chat - 2.0 * GAP - 2.0 * MARGIN, h - TITLE_BAR - STATUS_BAR - TABS - 2.0 * BAR - GRAPH - 2.0 * MARGIN), SMALLEST_BOARD).floor()
+/// How wide everything is beside each other. What is closed takes nothing.
+@derive(Copy)
+struct Widths { explorer: f32, middle: f32, chat: f32 }
+
+/// What the settings need for the name of a field and the field, with the largest letters.
+const LEAST_PAGE: f32 = 684.0
+
+/// The widths that the user chose, as far as the smallest board or page leaves room for them: the chat gives way first.
+fn share_out(window: f32, explorer: bool, chat: bool, panes: tengen.app.Panes, least: f32) -> Widths {
+    let usual = if window >= WIDE { CHAT } else { SMALL_CHAT }
+    let (a, b) = (if !explorer { 0.0 } else if panes.explorer == 0 { EXPLORER } else { std.num.clamp<f32>(panes.explorer.to_f32(), LEAST_EXPLORER, MOST_EXPLORER) }, if !chat { 0.0 } else if panes.chat == 0 { usual } else { std.num.clamp<f32>(panes.chat.to_f32(), LEAST_CHAT, MOST_CHAT) })
+    let room = window - 2.0 * GAP - (if explorer { GAP } else { 0.0 }) - (if chat { GAP } else { 0.0 })
+    if chat { b = std.num.max<f32>(std.num.min<f32>(b, room - a - least), LEAST_CHAT) }
+    if explorer { a = std.num.max<f32>(std.num.min<f32>(a, room - b - least), LEAST_EXPLORER) }
+    Widths { explorer: a, middle: room - a - b, chat: b }
+}
+
+/// The side of the board in a middle of this width and a window of this height. What is above and below it always has its
+/// place, so the board stays where it is.
+fn board_side(middle: f32, h: f32) -> f32 {
+    std.num.max<f32>(std.num.min<f32>(middle - 2.0 * MARGIN, h - TITLE_BAR - STATUS_BAR - TABS - 2.0 * BAR - GRAPH - 2.0 * MARGIN), SMALLEST_BOARD).floor()
 }
 
 pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
@@ -518,9 +653,12 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
     let p = look.p
     let size = v.vp()
     let explorer = (size.w >= WIDE) != u.turned
-    let left = if explorer { GAP + EXPLORER + GAP } else { GAP }
-    let chat = if size.w >= WIDE { CHAT } else { SMALL_CHAT }
     let on_board = s.screen == .Board && s.table != .Empty
+    let beside = on_board || s.screen == .NewGame
+    let panes = s.settings.panes
+    if u.held is .Some(h) { if h.edge == .Explorer { panes.explorer = h.now.to_u64() } else { panes.chat = h.now.to_u64() } }
+    let w = share_out(size.w, explorer, beside && !(on_board && panes.folded), panes, if beside { SMALLEST_BOARD + 2.0 * MARGIN } else { LEAST_PAGE })
+    let left = if explorer { GAP + w.explorer + GAP } else { GAP }
     let root = v.style(ui.Style { bg: .Some(color_of(p.sunken)), color: .Some(color_of(p.text)), font: look.font(BODY, false) })
     if s.screen == .Welcome {
         v.stack("root", ui.Box { h: .Fill, style: root }) { mut v => draw_welcome(s, u, look, TITLE_BAR, mut v) }
@@ -528,17 +666,18 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
     }
     v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
         v.col("frame", ui.Box { h: .Fill }) { mut v =>
-            draw_title(s, u, look, on_board, mut v)
-            v.row("body", ui.Box { h: .Fill, gap: GAP, pad: ui.Insets { left: GAP, right: GAP } }) { mut v =>
+            draw_title(s, look, on_board, mut v)
+            v.row("body", ui.Box { h: .Fill, pad: ui.Insets { left: GAP, right: GAP } }) { mut v =>
                 if explorer {
-                    v.col("explorer", ui.Box { w: .Fixed(EXPLORER), h: .Fill, style: pane(p.panel, mut v) }) { mut v => draw_explorer(s, u, look, on_board, size.h, mut v) }
+                    v.col("explorer", ui.Box { w: .Fixed(w.explorer), h: .Fill, style: pane(p.panel, mut v, u.opened_pane == .Some(.Explorer)) }) { mut v => draw_explorer(s, u, look, on_board, size.h, mut v) }
+                    draw_edge(look, .Explorer, w.explorer, u.held, u.at_edge == .Some(.Explorer), mut v)
                 }
-                v.row("area", ui.Box { h: .Fill, gap: GAP }) { mut v =>
-                    if on_board || s.screen == .NewGame {
-                        let g = Grid { side: board_side(size.w, size.h, left, chat) }
-                        let middle = size.w - left - chat - 2.0 * GAP
+                v.row("area", ui.Box { h: .Fill }) { mut v =>
+                    if beside {
+                        let middle = w.middle
+                        let g = Grid { side: board_side(middle, size.h) }
                         // The bars are as wide as the board, and wider only where that is too little for them.
-                        let strip = std.num.max<f32>(g.side, std.num.min<f32>(middle - 2.0 * MARGIN, if on_board && !s.research.is_empty() { middle } else { LEAST_STRIP }))
+                        let strip = std.num.max<f32>(g.side, std.num.min<f32>(middle - 2.0 * MARGIN, if on_board && panes.folded && s.notice is .Some(_) { middle } else { if on_board && !s.research.is_empty() { middle } else { LEAST_STRIP } }))
                         let corner = (left + (middle - strip) / 2.0, TITLE_BAR + TABS)
                         v.col("middle", ui.Box { h: .Fill, align: .Center, style: pane(p.ground, mut v) }) { mut v =>
                             draw_tabs(s, u, look, on_board, middle, mut v)
@@ -549,15 +688,18 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
                             draw_graph(s, u, look, on_board, g.side, mut v)
                             v.row("below", bar_box(strip)) { mut v => if on_board { draw_below(s, look, strip, mut v) } }
                         }
-                        v.col(if on_board { "chat" } else { "page" }, ui.Box { w: .Fixed(chat), h: .Fill, style: pane(p.panel, mut v) }) { mut v =>
-                            if on_board { draw_chat(s, u, look, chat, mut v) } else { draw_new_game(s, u, look, mut v) }
+                        if w.chat > 0.0 {
+                            draw_edge(look, .Chat, w.chat, u.held, u.at_edge == .Some(.Chat), mut v)
+                            v.col(if on_board { "chat" } else { "page" }, ui.Box { w: .Fixed(w.chat), h: .Fill, style: pane(p.panel, mut v, u.opened_pane == .Some(.Chat)) }) { mut v =>
+                                if on_board { draw_chat(s, u, look, w.chat, mut v) } else { draw_new_game(s, u, look, mut v) }
+                            }
                         }
                     } else {
                         v.col("page", ui.Box { h: .Fill, style: pane(p.ground, mut v) }) { mut v =>
                             let width = size.w - left - GAP
                             draw_tabs(s, u, look, on_board, width, mut v)
                             match s.screen {
-                                .Records => draw_records(s, u, look, mut v)
+                                .Records => draw_records(s, u, look, width, mut v)
                                 .Settings => draw_settings(s, u, look, mut v)
                                 .Home | .Welcome => draw_home(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS, mut v)
                                 .Problems | .Board | .NewGame => draw_problems(s, u, look, width, size.h - TITLE_BAR - STATUS_BAR - TABS - BAR, mut v)
@@ -576,6 +718,7 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
     if u.menu is .Some(_) { return }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenFinder)
     v.key(.Char { ch: 'b' }, ui.Mods { cmd: true }, .Explorer)
+    if on_board { v.key(.Char { ch: 'b' }, ui.Mods { cmd: true, opt: true }, .Chat) }
     v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .Act(.Go(.NewGame)))
     v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Act(.Go(.Settings)))
     v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseFront)
@@ -588,10 +731,10 @@ pub fn draw(s: tengen.app.State, u: Ui, mut v: ui.View<Msg>) {
 
 /// The name of a control below it, or above it at the bottom of the window, and never beyond an edge. It takes no clicks.
 priv fn draw_tip(t: Tip, look: Look, window: ui.Size, mut v: ui.View<Msg>) {
-    let keys = ui.Font.sized(SMALL, ui.FACE_MONO)
+    let keys = look.mono(SMALL)
     let w = std.num.min<f32>(v.measure_text(t.text, look.font(SMALL, false)).ceil() + 18.0 + (if t.keys.len > 0 { v.measure_text(t.keys, keys).ceil() + 8.0 } else { 0.0 }), window.w - 2.0 * GAP)
     let (x, y) = tip_place(t.at, w, window)
-    let layer = v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true })
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.row("tip", ui.Box { w: .Fixed(x + w), h: .Hug, style: layer, pad: ui.Insets { left: x, top: y } }) { mut v =>
         let chip = v.style(ui.Style { bg: .Some(color_of(look.p.selected)), radius: 5.0, shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.3, clip_children: true })
         v.row("chip", ui.Box { w: .Fixed(w), h: .Fixed(TIP), gap: 8.0, align: .Center, style: chip, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
@@ -612,11 +755,37 @@ fn tip_place(at: ui.Rect, w: f32, window: ui.Size) -> (f32, f32) {
 }
 
 /// An area of its own: it lies on the dark ground of the window, with round corners and no line around it.
-priv fn pane(ground: u32, mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(color_of(ground)), radius: ROUND_LARGE }) }
+priv fn pane(ground: u32, mut v: ui.View<Msg>, opens: bool = false) -> ui.StyleId {
+    let style = ui.Style { bg: .Some(color_of(ground)), radius: ROUND_LARGE, clip_children: true }
+    v.style(if opens { moving(ui.Style { fade_enter: true, group_opacity: true, ..style }) } else { style })
+}
 
-/// Beside the three buttons of the window: the sign for the explorer, and where the user is, from the whole to the part. On
-/// the right what is there on every screen.
-priv fn draw_title(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+/// Between two panes: the dark ground of the window, and a line while the pointer is there or pulls.
+priv fn draw_edge(look: Look, edge: Edge, width: f32, held: Option<Held>, near: bool, mut v: ui.View<Msg>) {
+    let key = if edge == .Explorer { "explorer edge" } else { "chat edge" }
+    let here = match held { .Some(h) => h.edge == edge, .None => false }
+    let line = v.style(ui.Style { bg: .Some(if here { color_of(look.p.dim) } else { ui.Color.clear() }), hover_bg: .Some(color_of(if here { look.p.dim } else { look.p.line })), inherit_hover: true, radius: 1.0 })
+    v.row(key, ui.Box { w: .Fixed(GAP), h: .Fill, justify: .Center, pad: ui.Insets { top: ROUND_LARGE, bottom: ROUND_LARGE } }) { mut v => v.rect("line", ui.Box { w: .Fixed(2.0), h: .Fill, style: line }) }
+    v.on_drag { e =>
+        .Some(match e.kind {
+            .Start => .Grab { edge, width }
+            .Move => .Pull(e.x - e.start_x)
+            .End | .Cancel => .LetGo
+        })
+    }
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e =>
+        match e.kind {
+            .Move => if near { .Pass } else { .Send(.AtEdge(.Some(edge))) }
+            .Leave => if near { .Send(.AtEdge(.None)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+    v.describe_label(look.say(if edge == .Explorer { .ExplorerEdge } else { .ChatEdge }))
+}
+
+/// Beside the three buttons of the window: the sign for the explorer, and with a board where its problem or game belongs. A
+/// page says its name on its tab, and nowhere else. On the right what is there on every screen, and the chat.
+priv fn draw_title(s: tengen.app.State, look: Look, on_board: bool, mut v: ui.View<Msg>) {
     let path: Vec<str> = []
     let part: str = ""
     if on_board && s.table == .Problem {
@@ -624,27 +793,11 @@ priv fn draw_title(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v
         path.push(look.say(.Problems))
         path.push(look.say(.LevelName(p.level)))
         part = look.say(.ProblemNumber { n: number_of(s, p) })
-    } else if on_board {
+    }
+    if on_board && s.table == .Game {
         let g = s.playing[0].clone()
         path.push(look.say(.Games))
         part = look.say(.Players { black: player_name(look, g.me, .Black, g.record.player(.Black) ?? ""), white: player_name(look, g.me, .White, g.record.player(.White) ?? "") })
-    } else {
-        match s.screen {
-            .NewGame => {
-                path.push(look.say(.Games))
-                part = look.say(.NewGame)
-            }
-            .Records => {
-                path.push(look.say(.Games))
-                part = look.say(.Records)
-            }
-            .Settings => part = look.say(.Settings)
-            .Home | .Welcome => part = look.say(.Home)
-            .Problems | .Board => {
-                path.push(look.say(.Problems))
-                part = look.say(.LevelName(u.level))
-            }
-        }
     }
     v.row("title", ui.Box { h: .Fixed(TITLE_BAR), gap: 6.0, align: .Center, pad: ui.Insets { left: WINDOW_BUTTONS, right: GAP + 2.0, bottom: 2.0 } }) { mut v =>
         look.sign_button(mut v, "explorer", "sidebar.left", .Sidebar, .Explorer)
@@ -656,7 +809,11 @@ priv fn draw_title(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v
                     look.line(mut v, "/", .Soft)
                 }
             }
-            look.one_line(mut v, "part", part, .Strong)
+            if part.len > 0 { look.one_line(mut v, "part", part, .Strong) }
+        }
+        if on_board {
+            if s.settings.panes.folded && wants_chat(s) { look.mark(mut v, .NeedsYou) }
+            look.sign_button(mut v, "chat", "sidebar.right", .ChatTitle, .Chat)
         }
         look.sign_button(mut v, "search", "magnifyingglass", .Search, .OpenFinder)
         look.sign_button(mut v, "settings", "gearshape", .Settings, .Act(.Go(.Settings)))
@@ -697,6 +854,15 @@ priv fn tab_name(look: Look, s: tengen.app.State, table: tengen.app.Table, solvi
     if g.me is .Some(_) { "KataGo" } else { look.say(.Players { black: player_name(look, g.me, .Black, g.record.player(.Black) ?? ""), white: player_name(look, g.me, .White, g.record.player(.White) ?? "") }) }
 }
 
+/// How wide the tab in front and each of the others may be. The one in front keeps its name when there are many.
+fn share_tabs(room: f32, count: u64) -> (f32, f32) {
+    let each = std.num.min<f32>(room / count.to_f32() - 4.0, 176.0)
+    if count < 2 || each >= FRONT_TAB { return (each, each) }
+    (FRONT_TAB, (room - FRONT_TAB - 4.0) / (count - 1).to_f32() - 4.0)
+}
+
+priv const FRONT_TAB: f32 = 124.0
+
 /// What is open: the page, and every problem and game with what was left of it.
 priv fn draw_tabs(s: tengen.app.State, u: Ui, look: Look, on_board: bool, width: f32, mut v: ui.View<Msg>) {
     let all = tabs_of(s)
@@ -704,7 +870,7 @@ priv fn draw_tabs(s: tengen.app.State, u: Ui, look: Look, on_board: bool, width:
     // With more tabs only the one in front has the sign that closes it.
     let roomy: u64 = if v.vp().w >= WIDE { 4 } else { 1 }
     // A tab is as wide as its name, up to its share of the room.
-    let each = std.num.min<f32>((width - 2.0 * GAP) / (all.len() + 1).to_f32() - 4.0, 176.0)
+    let (front, each) = share_tabs(width - 2.0 * GAP, all.len() + 1)
     v.row("tabs", ui.Box { h: .Fixed(TABS), gap: 4.0, align: .Center, pad: ui.Insets { left: GAP, right: GAP } }) { mut v =>
         let (sign, name): (str, Text) = match page {
             .NewGame => ("plus", .NewGame)
@@ -713,13 +879,13 @@ priv fn draw_tabs(s: tengen.app.State, u: Ui, look: Look, on_board: bool, width:
             .Home | .Welcome => ("house", .Home)
             .Problems | .Board => ("square.grid.3x3", .LevelName(u.level))
         }
-        tab(look, mut v, each, 0, 1, !on_board, look.say(name), look.say(name), .None, .Act(.Go(if page is .Board | .Welcome { .Home } else { page }))) { mut v => look.sign(mut v, sign, 11.0, look.p.dim) }
+        tab(look, mut v, if on_board { each } else { front }, 0, 1, !on_board, look.say(name), look.say(name), .None, .Act(.Go(if page is .Board | .Welcome { .Home } else { page }))) { mut v => look.sign(mut v, sign, 11.0, look.p.dim) }
         for i in 0..all.len() {
             let id = all[i]
             let here = s.table != .Empty && s.tab == id
             let close: Option<Msg> = if here && on_board { .Some(.CloseFront) } else if all.len() <= roomy { .Some(.Act(.Close { tab: id })) } else { .None }
             if here {
-                draw_tab(s, look, each, id, i + 2, on_board, s.table, s.solving, s.playing, move close, mut v)
+                draw_tab(s, look, if on_board { front } else { each }, id, i + 2, on_board, s.table, s.solving, s.playing, move close, mut v)
                 continue
             }
             for x in s.parked { if x.tab == id { draw_tab(s, look, each, id, i + 2, false, x.table, x.solving, x.playing, close.clone(), mut v) } }
@@ -759,14 +925,15 @@ priv fn tab(look: Look, mut v: ui.View<Msg>, w: f32, id: u64, n: u64, front: boo
     // The cross of the tab in front lies on a brighter ground than other signs.
     let on_tab = if front { Look { p: Palette { hover: look.p.pressed, pressed: look.p.line, ..look.p }, ..look } } else { look }
     v.row_at("tab", id, ui.Box { w: .Hug, max_w: w, h: .Fixed(CONTROL), style }) { mut v =>
-        v.row("in", ui.Box { w: .Hug, max_w: w, h: .Fill, gap: 7.0, align: .Center, pad: ui.Insets { left: 9.0, right: if close is .Some(_) { 0.0 } else { 9.0 } } }) { mut v =>
+        v.row("in", ui.Box { w: .Hug, max_w: w, h: .Fill, gap: 7.0, align: .Center, pad: ui.Insets { left: 9.0, right: if close is .Some(_) { 5.0 } else { 9.0 } } }) { mut v =>
             sign(mut v)
             v.row("name", ui.Box { w: .Hug, h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => look.line(mut v, name, if front { .Plain } else { .Soft }) }
-            if move close is .Some(m) { on_tab.sign_button(mut v, "close", "xmark", .CloseTab, move m) }
+            // On the other tabs the cross waits for the pointer or the keyboard. Its place is kept, so no tab changes its width.
+            if move close is .Some(m) { on_tab.small_cross(mut v, front, move m) }
         }
     }
     v.on_click(move msg)
-    look.name_it(mut v, here, label, tab_keys(n))
+    look.name_it(mut v, here, label, tab_keys(n), if id > 0 { .Some(.Tab { id }) } else { .None })
     v.describe_label(label)
 }
 
@@ -787,6 +954,17 @@ fn notice_text(n: tengen.app.Notice) -> Text {
         .FileSaved => .FileSaved
         .NoOtherProblem => .NoOtherProblem
     }
+}
+
+/// The same in the bar above the board, while the chat is folded away: in one line, and the board stays where it is.
+fn draw_short_notice(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+    let .Some(n) = s.notice else { return }
+    let bad = !(n is .FileSaved | .NoOtherProblem)
+    look.sign(mut v, if bad { "exclamationmark.triangle" } else { "checkmark" }, 12.0, if bad { look.p.danger } else { look.p.text })
+    look.one_line(mut v, "text", look.say(notice_text(n)), .Plain)
+    v.describe_live_polite()
+    if n is .Engine(.Died) | .EngineSlow | .EngineConfused { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+    look.sign_button(mut v, "close", "xmark", .Close, .Act(.CloseNotice))
 }
 
 /// Something the user should know: a strip over the page or the study panel, where it does not move the board.

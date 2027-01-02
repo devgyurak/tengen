@@ -9,12 +9,13 @@ namespace tengen.gui
 priv struct Tool { key: str, sign: str, name: Text, msg: Msg }
 
 /// What belongs to the game or the problem, and what looks into it.
-priv fn tools(s: tengen.app.State) -> (Vec<Tool>, Vec<Tool>) {
+priv fn tools(s: tengen.app.State, folded: bool) -> (Vec<Tool>, Vec<Tool>) {
     let play: Vec<Tool> = []
     let study: Vec<Tool> = []
     let in_turns = s.table == .Game && s.playing[0].phase == .Turns
     if in_turns && s.my_turn() { play.push(Tool { key: "pass", sign: "hand.raised", name: .Pass, msg: .Act(.Pass) }) }
     if s.length() > 0 && ((s.table == .Problem && !s.is_solved()) || in_turns) { play.push(Tool { key: "back", sign: "arrow.uturn.backward", name: .TakeBack, msg: .Act(.TakeBack) }) }
+    if folded && wants_chat(s) { study.push(Tool { key: "chat", sign: "sidebar.right", name: .OpenChat, msg: .Chat }) }
     if s.table == .Problem {
         play.push(Tool { key: "again", sign: "arrow.counterclockwise", name: .TryAgain, msg: .Act(.TryAgain) })
     } else if s.view() > 0 {
@@ -22,6 +23,13 @@ priv fn tools(s: tengen.app.State) -> (Vec<Tool>, Vec<Tool>) {
     }
     study.push(Tool { key: "out", sign: "arrow.triangle.branch", name: .PlayItOut, msg: .Act(.PlayItOut) })
     (move play, move study)
+}
+
+/// Whether something is in the chat that the user should see or answer.
+fn wants_chat(s: tengen.app.State) -> bool {
+    if s.table == .Problem { if s.solving[0].attempt.verdict() is .Some(_) { return true } }
+    if s.table == .Game { if s.playing[0].phase == .Counting || s.playing[0].cycle { return true } }
+    s.entries.any({ e => e.answer is .NeedsPermission | .NeedsPoint })
 }
 
 priv const TOOL_SIGN: f32 = 18.0
@@ -62,8 +70,15 @@ fn draw_above(s: tengen.app.State, u: Ui, look: Look, width: f32, corner: (f32, 
         look.one_line(mut v, "peek", look.say(.Peeking { variation: k.variation, moves: k.moves }), .Strong)
         return
     }
+    // Without the chat this is the only place for it.
+    let noticed = s.settings.panes.folded && s.notice is .Some(_)
     if !s.research.is_empty() {
         let r = s.research[0].clone()
+        if noticed {
+            draw_short_notice(s, look, mut v)
+            look.sign_button(mut v, "main", "arrow.turn.up.left", if s.table == .Problem { .BackToProblem } else { .BackToGame }, .Act(.BackToMainLine))
+            return
+        }
         look.sign(mut v, "arrow.triangle.branch", 12.0, look.p.text)
         let place = look.say(.ResearchFrom { n: r.branch.fork() })
         let back: Text = if s.table == .Problem { .BackToProblem } else { .BackToGame }
@@ -89,7 +104,7 @@ fn draw_above(s: tengen.app.State, u: Ui, look: Look, width: f32, corner: (f32, 
         return
     }
     let status = status_of(s)
-    v.row("turn", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+    if noticed { draw_short_notice(s, look, mut v) } else { v.row("turn", ui.Box { gap: 7.0, align: .Center }) { mut v =>
         match status.sign {
             .Agent(d) => look.mark(mut v, d)
             .Sign(name) => look.sign(mut v, name, 12.0, if status.tone == .Good { look.p.good } else if status.tone == .Bad { look.p.danger } else { look.p.text })
@@ -97,11 +112,12 @@ fn draw_above(s: tengen.app.State, u: Ui, look: Look, width: f32, corner: (f32, 
         }
         look.one_line(mut v, "text", look.say(status.text), status.tone)
     }
-    v.describe_live_polite()
-    let (play, study) = tools(s)
+    v.describe_live_polite() }
+    let (play, study) = tools(s, s.settings.panes.folded)
     let all = play.clone()
     for t in study { all.push(t.clone()) }
-    let named = names_fit(look, look.say(status.text), all, width, mut v)
+    // What can be done stays beside a notice, as signs.
+    let named = !noticed && names_fit(look, look.say(status.text), all, width, mut v)
     for t in play { draw_tool(look, mut v, t, named) }
     if !play.is_empty() { draw_gap(look, mut v, "groups") }
     for t in study { draw_tool(look, mut v, t, named) }
@@ -130,6 +146,11 @@ priv fn status_of(s: tengen.app.State) -> Status {
             return Status { sign: .Sign(if good { "checkmark" } else { "xmark" }), text: .VerdictName(x), tone: if good { .Good } else { .Bad } }
         }
     }
+    // Without the chat nothing else says what the problem asks for.
+    if s.table == .Problem && s.settings.panes.folded && s.research.is_empty() && s.view() == 0 {
+        let p = s.solving[0].attempt.problem()
+        return Status { sign: .Stone(p.start().turn()), text: .Task { turn: p.start().turn(), goal: p.goal }, tone: .Strong }
+    }
     let turn = s.position().turn()
     Status { sign: .Stone(turn), text: .ToPlay(turn), tone: .Plain }
 }
@@ -137,7 +158,12 @@ priv fn status_of(s: tengen.app.State) -> Status {
 // ---------------------------------------------------------------- a menu
 
 @derive(Copy, Eq)
-pub enum MenuKind { Game }
+pub enum MenuKind {
+    Game
+    Tab { id: u64 }
+    Record { id: u64 }
+    Point(tengen.core.Point)
+}
 
 /// A menu that is open, with its upper left corner in the window, and the row that the keyboard is on once an arrow was pressed.
 @derive(Copy)
@@ -163,8 +189,36 @@ fn menu_rows(s: tengen.app.State, look: Look, kind: MenuKind) -> Vec<MenuRow> {
             out.push(MenuRow { name: look.say(.SaveFile), sign: "square.and.arrow.down", msg: .Act(.Export), apart: true })
             if s.playing[0].phase == .Turns && s.research.is_empty() { out.push(MenuRow { name: look.say(.Resign), sign: "flag", msg: .Consider(.Resign), danger: true, apart: true }) }
         }
+        .Tab { id } => {
+            let open = tabs_of(s)
+            if !open.contains(id) { return move out }
+            out.push(MenuRow { name: look.say(.CloseTab), sign: "xmark", msg: .Act(.Close { tab: id }) })
+            if open.len() > 1 { out.push(MenuRow { name: look.say(.CloseOtherTabs), msg: .Act(.CloseOthers { tab: id }) }) }
+        }
+        .Record { id } => {
+            if !s.games.any({ g => g.id == id }) { return move out }
+            out.push(MenuRow { name: look.say(.Open), sign: "doc.text", msg: .Act(.OpenGame { id }) })
+            out.push(MenuRow { name: look.say(.Delete), sign: "trash", msg: .Consider(.Delete { id }), danger: true, apart: true })
+        }
+        .Point(at) => {
+            if s.table == .Empty { return move out }
+            if s.asked_from(at) is .Some(_) { out.push(MenuRow { name: look.say(.AskHere { at }), sign: "text.bubble", msg: .AskHere(at) }) }
+            if put_there(s, at) is .Some(ply) { if ply != s.view() { out.push(MenuRow { name: look.say(.ToMove { n: ply }), sign: "arrow.uturn.left", msg: .Act(.Show { ply }) }) } }
+        }
     }
     move out
+}
+
+/// The move with which the stone on a point came there, in the moves that are shown. In a branch they are counted anew.
+fn put_there(s: tengen.app.State, at: tengen.core.Point) -> Option<u64> {
+    if s.position().at(at) is .None || !s.research.is_empty() { return .None }
+    let all = s.line()
+    let n = std.num.min<u64>(s.view(), all.len())
+    while n > 0 {
+        if all[n - 1].play == .Play(at) { return .Some(n) }
+        n -= 1
+    }
+    .None
 }
 
 priv const MENU: f32 = 220.0
@@ -184,7 +238,7 @@ fn draw_menu(s: tengen.app.State, m: Menu, look: Look, window: ui.Size, mut v: u
         v.rect("behind", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
         v.on_click(.CloseMenu)
         v.decorative()
-        let style = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(color_of(p.panel)), border: .Some(color_of(p.selected)), border_w: 1.0, radius: 8.0, shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.6 } else { 0.22 } })
+        let style = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(color_of(p.panel)), border: .Some(color_of(p.selected)), border_w: 1.0, radius: 8.0, shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.6 } else { 0.22 }, fade_enter: true, transition: .Curve(.{ duration: 0.12, bounce: 0.0 }) })
         v.col("place", ui.Box { w: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v =>
             v.col("panel", ui.Box { w: .Fixed(MENU), h: .Fixed(height), style, pad: ui.Insets.all(5.0) }) { mut v =>
                 v.key(.Escape, ui.Mods {}, .CloseMenu)
@@ -301,7 +355,7 @@ fn draw_below(s: tengen.app.State, look: Look, width: f32, mut v: ui.View<Msg>) 
     }
     look.sign_button(mut v, "first", "chevron.left.to.line", .FirstMove, .Act(.Show { ply: 0 }))
     look.sign_button(mut v, "previous", "chevron.left", .PreviousMove, .Act(.Previous))
-    let style = v.style(ui.Style { font: ui.Font { align: .Center, line_height: CODE * 1.5, ..ui.Font.sized(CODE, ui.FACE_MONO) }, color: .Some(color_of(look.p.dim)) })
+    let style = v.style(ui.Style { font: ui.Font { align: .Center, ..look.mono(CODE) }, color: .Some(color_of(look.p.dim)) })
     v.text_box("count", "${s.view()} / ${s.length()}", .Fixed(84.0), .Hug, style)
     v.describe_label(look.say(.MoveOf { n: s.view(), all: s.length() }))
     look.sign_button(mut v, "next", "chevron.right", .NextMove, .Act(.Next))

@@ -227,6 +227,18 @@ fn korean(t: Text) -> str {
         // Game records
         .OpenFile => "SGF 파일 열기"
         .SaveFile => "SGF로 저장"
+        .SearchRecords => "이름, 결과, 날짜 검색"
+        .AllKinds => "전체"
+        .ShowAllRecords => "전체 보기"
+        .MoreRecords => "더 보기"
+        .AgeName(x) => match x { .Today => "오늘", .Yesterday => "어제", .Week => "지난 7일", .Month => "지난 30일", .Older => "이전" }
+        .ColumnName(x) => match x { .Black => "흑", .White => "백", .Result => "결과", .Moves => "수", .Rules => "규칙", .Day => "날짜" }
+        .SortedBy { column, chosen, up } => "정렬 기준: ${korean(.ColumnName(column))}${if chosen { if up { ", 지금 오름차순" } else { ", 지금 내림차순" } } else { "" }}"
+        .PartName(x) => match x { .General => "일반", .Engine => "KataGo", .Service => "해설 서비스", .Shortcuts => "단축키" }
+        .TextSizeLabel => "글자 크기"
+        .TextSizeName(x) => match x { .Usual => "보통", .Large => "크게", .Largest => "아주 크게" }
+        .ChooseTab => "탭 선택"
+        .LineBreak => "질문에서 줄 바꿈"
         .NoRecords => "대국은 한 수마다 여기에 저장됩니다."
         .Players { black, white } => "흑: $black · 백: $white"
         .You => "나"
@@ -334,6 +346,12 @@ fn korean(t: Text) -> str {
         .SearchExample => "문제, 대국, 명령 검색"
         .NothingFound => "찾은 것이 없습니다"
         .Sidebar => "사이드바"
+        .CloseOtherTabs => "다른 탭 닫기"
+        .AskHere { at } => "${at.name()}에 대해 질문"
+        .ToMove { n } => "이 돌을 둔 ${n}수로 이동"
+        .OpenChat => "채팅 열기"
+        .ExplorerEdge => "사이드바 폭 조절"
+        .ChatEdge => "채팅 폭 조절"
         .CloseTab => "탭 닫기"
         .Board => "바둑판"
         .MovesTitle => "수순"

@@ -55,7 +55,9 @@ fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
     all.push(Command { sign: "clock", name: look.say(.Records), detail: "$go", msg: .Act(.Go(.Records)) })
     all.push(Command { sign: "folder", name: look.say(.OpenFile), detail: "$go", msg: .Act(.Import) })
     all.push(Command { sign: "gearshape", name: look.say(.Settings), detail: "$go", msg: .Act(.Go(.Settings)) })
+    for p in PARTS { all.push(Command { sign: "gearshape", name: look.say(.PartName(p)), detail: look.say(.Settings), msg: .OpenPart(p) }) }
     all.push(Command { sign: "sidebar.left", name: look.say(.Sidebar), detail: "$go", msg: .Explorer })
+    if s.screen == .Board && s.table != .Empty { all.push(Command { sign: "sidebar.right", name: look.say(.ChatTitle), detail: look.say(.Board), msg: .Chat }) }
     for p in s.problems {
         all.push(Command { sign: "scope", name: "${problem_name(look, s, p)}  ${look.say(.TaskShort { turn: p.start().turn(), goal: p.goal })}", detail: look.say(.Problems), msg: .Act(.OpenProblem { id: p.id.clone() }) })
     }
@@ -67,6 +69,7 @@ fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
     for (a, sign) in [(tengen.app.Appearance.System, "circle.lefthalf.filled"), (tengen.app.Appearance.Light, "sun.max"), (tengen.app.Appearance.Dark, "moon")] {
         all.push(Command { sign: "$sign", name: look.say(.AppearanceName(a)), detail: look.say(.AppearanceLabel), msg: .Act(.SetAppearance(a)) })
     }
+    for t in TEXT_SIZES { all.push(Command { sign: "textformat.size", name: look.say(.TextSizeName(t)), detail: look.say(.TextSizeLabel), msg: .Act(.SetTextSize(t)) }) }
     for l in tengen.core.LANGUAGES { all.push(Command { sign: "globe", name: language_name(l), detail: look.say(.LanguageLabel), msg: .Act(.SetLanguage(l)) }) }
     let words = std.text.split_whitespace(std.text.lower(query))
     all.retain { c =>
@@ -88,7 +91,7 @@ fn draw_finder(f: Finder, look: Look, window: ui.Size, mut v: ui.View<Msg>) {
         v.on_click(.CloseFinder)
         v.decorative()
         let rows = std.num.min<u64>(std.num.max<u64>(found.len(), 1), SHOWN)
-        let style = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(color_of(p.panel)), border: .Some(color_of(p.selected)), border_w: 1.0, radius: ROUND_LARGE, clip_children: true, shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: if p.dark { 0.6 } else { 0.25 }, fade_enter: true, enter_dy: -6.0 })
+        let style = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(color_of(p.panel)), border: .Some(color_of(p.selected)), border_w: 1.0, radius: ROUND_LARGE, clip_children: true, shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: if p.dark { 0.6 } else { 0.25 }, fade_enter: true, enter_dy: -6.0, transition: .Curve(.{ duration: 0.15, bounce: 0.0 }) })
         v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
             v.spacer("above", .Fixed(1.0), .Fixed((window.h * 0.15).floor()))
             v.col("panel", ui.Box { w: .Fixed(WIDTH), h: .Fixed(46.0 + 1.0 + 12.0 + rows.to_f32() * ROW), style }) { mut v =>

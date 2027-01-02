@@ -1,0 +1,250 @@
+/// The page with all game records: a table that can be searched, narrowed to a kind of games, and sorted by its columns.
+namespace tengen.gui
+
+/// What the table can be sorted by.
+@derive(Copy, Eq, Show)
+pub enum Column { Black, White, Result, Moves, Rules, Day }
+
+/// How the user wants to see the records.
+struct Listing {
+    field: Draft = Draft {}
+    /// Nothing for all.
+    kind: Option<tengen.app.GameKind> = .None
+    by: Column = .Day
+    /// From the least to the most, or from the earliest to the latest.
+    up: bool = false
+    /// So many rows at most. Each has a picture, so they are not all drawn at once.
+    shown: u64 = LISTED_AT_ONCE
+}
+
+const LISTED_AT_ONCE: u64 = 40
+
+/// When a game began, seen from today.
+@derive(Copy, Eq, Show)
+pub enum Age { Today, Yesterday, Week, Month, Older }
+
+/// How long ago a day is. Days are numbers that grow by one.
+fn age_of(day: i64, today: i64) -> Age {
+    let ago = today - day
+    if ago <= 0 { .Today } else if ago == 1 { .Yesterday } else if ago < 7 { .Week } else if ago < 30 { .Month } else { .Older }
+}
+
+priv fn day_number(unix: i64, zone: i64) -> i64 { std.i64.div_floor(unix + zone, 86_400) }
+
+/// The records that are listed, in their order. With equal values the latest comes first.
+fn listed(s: tengen.app.State, u: Ui) -> Vec<tengen.app.GameEntry> {
+    let look = Look.of(s)
+    let words = std.text.split_whitespace(std.text.lower(u.listing.field.text()))
+    let out: Vec<tengen.app.GameEntry> = []
+    for i in 0..s.games.len() {
+        let g = s.games[s.games.len() - 1 - i].clone()
+        if u.listing.kind is .Some(k) { if g.kind() != k { continue } }
+        if !words.is_empty() {
+            let text = std.text.lower("${name_in(look, g, .Black)} ${name_in(look, g, .White)} ${result_of(look, g)} ${look.say(.GameKindName(g.kind()))} ${look.say(.RulesName(g.rules))} ${day_text(g.unix, u.zone)}")
+            if !words.all({ w => text.contains(w) }) { continue }
+        }
+        out.push(move g)
+    }
+    let (by, up) = (u.listing.by, u.listing.up)
+    out.sort_by { a, b =>
+        let order = match by {
+            .Black => name_in(look, a, .Black).cmp(name_in(look, b, .Black))
+            .White => name_in(look, a, .White).cmp(name_in(look, b, .White))
+            .Result => result_of(look, a).cmp(result_of(look, b))
+            .Moves => a.moves.cmp(b.moves)
+            .Rules => look.say(.RulesName(a.rules)).cmp(look.say(.RulesName(b.rules)))
+            .Day => a.unix.cmp(b.unix)
+        }
+        if up { order } else { order.reverse() }
+    }
+    move out
+}
+
+priv fn name_in(look: Look, g: tengen.app.GameEntry, c: tengen.core.Color) -> str { player_name(look, g.me, c, if c == .Black { g.black } else { g.white }) }
+
+priv fn result_of(look: Look, g: tengen.app.GameEntry) -> str {
+    match g.outcome {
+        .Some(o) => look.say(.OutcomeOf(o))
+        .None => if g.me is .Some(_) { look.say(.NotFinished) } else { "" }
+    }
+}
+
+priv const PICTURE: f32 = 52.0
+priv const RECORD: f32 = 62.0
+priv const SEARCH: f32 = 260.0
+/// Around the table, and inside of a row.
+priv const SIDES_OF_TABLE: f32 = 28.0
+priv const BETWEEN_COLUMNS: f32 = 12.0
+priv const BIN: f32 = 24.0
+
+/// The columns that have room, each with its width. The rules go first when there is too little, then the number of moves.
+fn columns_for(width: f32, scale: f32) -> Vec<(Column, f32)> {
+    let room = width - SIDES_OF_TABLE - PICTURE - BIN - 2.0 * BETWEEN_COLUMNS
+    for left_out in 0..3u64 {
+        let all: Vec<(Column, f32)> = [(.Black, 124.0), (.White, 124.0), (.Result, 172.0)]
+        if left_out < 2 { all.push((.Moves, 70.0)) }
+        if left_out < 1 { all.push((.Rules, 104.0)) }
+        all.push((.Day, 92.0))
+        let needed: f32 = 0.0
+        for (_, w) in all { needed += (w * scale).ceil() + BETWEEN_COLUMNS }
+        // Names and results can be cut off a little before a column goes.
+        if needed <= room || left_out == 2 {
+            let spare = (room - needed) / 3.0
+            let out: Vec<(Column, f32)> = []
+            for (c, w) in all { out.push((c, if c is .Black | .White | .Result { std.num.max<f32>((w * scale).ceil() + std.num.min<f32>(spare, 60.0), 70.0).floor() } else { (w * scale).ceil() })) }
+            return move out
+        }
+    }
+    []
+}
+
+fn draw_records(s: tengen.app.State, u: Ui, look: Look, width: f32, mut v: ui.View<Msg>) {
+    if s.importing is .Some(_) {
+        look.bar(mut v, "above") { mut v =>
+            look.one_line(mut v, "title", look.say(.OpenFile), .Strong)
+            v.describe_heading()
+        }
+        look.hairline(mut v, "line")
+        draw_notice(s, look, mut v)
+        v.col("form", ui.Box { max_w: 420.0, gap: 20.0, pad: ui.Insets.all(EDGE) }) { mut v =>
+            look.words(mut v, look.say(.ChooseConditions), .Plain)
+            draw_conditions(u.conditions(s), look, mut v)
+            v.row("do", ui.Box { gap: 8.0 }) { mut v =>
+                look.button(mut v, "open", .OpenRecord, .Main, .OpenRecord)
+                look.button(mut v, "cancel", .Cancel, .Normal, .Act(.CancelImport))
+            }
+        }
+        return
+    }
+    if s.games.is_empty() {
+        draw_notice(s, look, mut v)
+        empty(look, mut v, .NoRecords) { mut v =>
+            look.button(mut v, "new", .NewGame, .Main, .Act(.Go(.NewGame)))
+            look.button(mut v, "import", .OpenFile, .Normal, .Act(.Import))
+        }
+        return
+    }
+    v.row("find", ui.Box { h: .Fixed(BAR + 8.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }) { mut v =>
+        look.field(mut v, .Records, look.say(.SearchRecords), u.listing.field, SEARCH)
+        v.spacer("rest", .Fill, .Fixed(1.0))
+        look.button(mut v, "import", .OpenFile, .Quiet, .Act(.Import))
+    }
+    v.row("kinds", ui.Box { h: .Fixed(CONTROL + 8.0), align: .Start, pad: ui.Insets { left: 14.0, right: 14.0 } }) { mut v =>
+        look.group(mut v, "choices") { mut v =>
+            look.choice(mut v, "all", look.say(.AllKinds), u.listing.kind is .None, .OnlyKind(.None))
+            for k in tengen.app.GAME_KINDS {
+                // A kind without games is only there while it is chosen.
+                if u.listing.kind != .Some(k) && !s.games.any({ g => g.kind() == k }) { continue }
+                look.choice(mut v, "$k", look.say(.GameKindName(k)), u.listing.kind == .Some(k), .OnlyKind(.Some(k)))
+            }
+        }
+    }
+    draw_notice(s, look, mut v)
+    let games = listed(s, u)
+    if games.is_empty() {
+        empty(look, mut v, .NothingFound) { mut v => look.button(mut v, "all", .ShowAllRecords, .Normal, .AllRecords) }
+        return
+    }
+    let columns = columns_for(width, look.scale)
+    draw_titles(u, columns, look, mut v)
+    look.hairline(mut v, "line")
+    v.scroll("games", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { pad: ui.Insets { left: 6.0, right: 6.0, top: 4.0, bottom: 12.0 } }) { mut v =>
+        let before: Option<Age> = .None
+        for i in 0..std.num.min<u64>(games.len(), u.listing.shown) {
+            let g = games[i].clone()
+            let age = age_of(day_number(g.unix, u.zone), s.day)
+            // By another column the days are mixed, and a title for each would say nothing.
+            if u.listing.by == .Day && before != .Some(age) {
+                v.row("$age", ui.Box { h: .Fixed(32.0), align: .End, pad: ui.Insets { left: 8.0, bottom: 5.0 } }) { mut v => look.words(mut v, look.say(.AgeName(age)), .Label) }
+                v.describe_heading()
+                before = .Some(age)
+            }
+            v.row_ix(g.id, ui.Box { align: .Center }) { mut v => draw_record(u, g, columns, look, mut v) }
+        }
+        if games.len() > u.listing.shown {
+            v.row("more", ui.Box { pad: ui.Insets { left: 8.0, top: 10.0 } }) { mut v => look.button(mut v, "more", .MoreRecords, .Normal, .MoreRecords) }
+        }
+    } }
+}
+
+/// Whether the table has a row for a game now.
+fn is_listed(s: tengen.app.State, u: Ui, id: u64) -> bool {
+    if s.importing is .Some(_) { return false }
+    let games = listed(s, u)
+    for i in 0..std.num.min<u64>(games.len(), u.listing.shown) { if games[i].id == id { return true } }
+    false
+}
+
+/// The titles of the columns. A click sorts by one; the arrow shows which way.
+priv fn draw_titles(u: Ui, columns: Vec<(Column, f32)>, look: Look, mut v: ui.View<Msg>) {
+    v.row("titles", ui.Box { h: .Fixed(30.0), gap: BETWEEN_COLUMNS, align: .Center, pad: ui.Insets { left: 14.0, right: 14.0 } }) { mut v =>
+        v.spacer("picture", .Fixed(PICTURE), .Fixed(1.0))
+        for (c, w) in columns {
+            if c == .Day { v.spacer("gap", .Fill, .Fixed(1.0)) }
+            let here = u.listing.by == c
+            // The letters stand above those of the rows, and the ground reaches a little further.
+            v.row("$c", ui.Box { w: .Fixed(w), h: .Fixed(22.0), gap: 4.0, align: .Center, style: v.style(ui.Style { radius: 4.0, ..look.live(false, v.scope_id().child("$c")) }) }) { mut v =>
+                look.small(mut v, look.say(.ColumnName(c)), if here { look.p.text } else { look.p.faint })
+                if here { look.sign(mut v, if u.listing.up { "chevron.up" } else { "chevron.down" }, 8.0, look.p.text) }
+            }
+            v.on_click(.SortBy(c))
+            v.describe_label(look.say(.SortedBy { column: c, chosen: here, up: u.listing.up }))
+        }
+        v.spacer("bin", .Fixed(BIN), .Fixed(1.0))
+    }
+}
+
+/// The games of a kind, the latest first.
+fn games_of(s: tengen.app.State, k: tengen.app.GameKind) -> Vec<tengen.app.GameEntry> {
+    let out: Vec<tengen.app.GameEntry> = []
+    for i in 0..s.games.len() {
+        let g = s.games[s.games.len() - 1 - i].clone()
+        if g.kind() == k { out.push(g) }
+    }
+    move out
+}
+
+/// A game in one line, with its last position, and its parts below the titles of the columns.
+priv fn draw_record(u: Ui, g: tengen.app.GameEntry, columns: Vec<(Column, f32)>, look: Look, mut v: ui.View<Msg>) {
+    if u.doubt == .Some(.Delete { id: g.id }) {
+        v.row("sure", ui.Box { h: .Fixed(RECORD), gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
+            draw_last(g, look, mut v)
+            v.spacer("apart", .Fixed(6.0), .Fixed(1.0))
+            look.one_line(mut v, "text", look.say(.DeleteSure), .Strong)
+            look.button(mut v, "yes", .Delete, .Danger, .Act(.DeleteGame { id: g.id }))
+            look.button(mut v, "no", .Cancel, .Normal, .Act(.CloseNotice))
+        }
+        return
+    }
+    let style = v.style(look.live(false, v.scope_id().child("open")))
+    v.row("open", ui.Box { h: .Fixed(RECORD), gap: BETWEEN_COLUMNS, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style }) { mut v =>
+        draw_last(g, look, mut v)
+        for (c, w) in columns {
+            if c == .Day { v.spacer("gap", .Fill, .Fixed(1.0)) }
+            v.row("$c", ui.Box { w: .Fixed(w), gap: 7.0, align: .Center }) { mut v =>
+                match c {
+                    .Black | .White => {
+                        let color: tengen.core.Color = if c == .Black { .Black } else { .White }
+                        v.rect("stone", ui.Box.fixed(12.0, 12.0).with_style(v.style(look.stone(color, 12.0, 1.0))))
+                        look.one_line(mut v, "name", name_in(look, g, color), if g.me == .Some(color) { .Strong } else { .Plain })
+                    }
+                    .Result => look.one_line(mut v, "text", result_of(look, g), .Plain)
+                    .Moves => look.one_line(mut v, "text", look.say(.Moves { n: g.moves }), .Soft)
+                    .Rules => look.one_line(mut v, "text", look.say(.RulesName(g.rules)), .Soft)
+                    .Day => look.one_line(mut v, "text", day_text(g.unix, u.zone), .Soft)
+                }
+            }
+        }
+        look.quiet_sign(mut v, "delete", "trash", BIN, 12.0, .Delete, false, .Consider(.Delete { id: g.id }))
+    }
+    v.on_click(.Act(.OpenGame { id: g.id }))
+    with_menu(mut v, .Record { id: g.id })
+    v.describe_label("${look.say(.Open)}: ${look.say(.Players { black: name_in(look, g, .Black), white: name_in(look, g, .White) })}, ${day_text(g.unix, u.zone)}")
+}
+
+/// The whole board at the end of a game, or an empty one until it is read.
+priv fn draw_last(g: tengen.app.GameEntry, look: Look, mut v: ui.View<Msg>) {
+    let position = g.last.clone()
+    v.row("last", ui.Box.fixed(PICTURE, PICTURE)) { mut v => draw_thumbnail(position, PICTURE, look, mut v) }
+    v.decorative()
+}

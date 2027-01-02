@@ -191,3 +191,14 @@ test "given a board with a group that has no liberty, when it is opened, then it
     // Then
     assert refused == .Some(pt(0, 0))
 }
+
+test "given groups with one liberty and with more, when those in atari are asked for, then whole groups are named" {
+    // Given
+    let b = Board.from_drawing(["XXO..", ".O...", ".....", "..X.."])
+
+    // When
+    let found = b.in_atari()
+
+    // Then
+    assert found == Points.of([pt(0, 0), pt(1, 0)])
+}

@@ -234,3 +234,96 @@ fn too_late(mut s: State) {
     let _ = s.act(.ShowAid(.Moves))
     let _ = s.hear(.Tick { at_ms: s.at_ms + ENGINE_LIMIT_MS, unix: 0, day: 1 })
 }
+
+/// An app with so many records that were not read yet.
+fn with_entries(count: u64) -> State fails { tengen.core.BadProblem } {
+    let s = running()?
+    for i in 0..count { s.games.push(GameEntry { id: i + 1, unix: 0, rules: .Chinese, moves: 2, outcome: .None, me: .None, black: "", white: "" }) }
+    s
+}
+
+/// The games whose last positions are asked for.
+fn wanted(requests: Vec<Request>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for r in requests { if r is .ReadBoards { ids } { for id in ids { out.push(id) } } }
+    move out
+}
+
+test "given many records, when their list is shown, then a few are read at a time, the latest first and each once" {
+    // Given
+    let s = with_entries(10)?
+    let _ = s.act(.Go(.Records))
+
+    // When
+    let first = wanted(s.hear(.Tick { at_ms: 1000, unix: 0, day: 1 }))
+    let second = wanted(s.hear(.Tick { at_ms: 1100, unix: 0, day: 1 }))
+    let third = wanted(s.hear(.Tick { at_ms: 1200, unix: 0, day: 1 }))
+
+    // Then
+    assert first == [10, 9, 8, 7, 6, 5, 4, 3] && second == [2, 1] && third.is_empty()
+}
+
+test "given another page than the records, when time goes on, then no record is read" {
+    // Given
+    let s = with_entries(3)?
+
+    // When
+    let asked = s.hear(.Tick { at_ms: 1000, unix: 0, day: 1 })
+
+    // Then
+    assert wanted(asked).is_empty()
+}
+
+test "given the last position of a record, when it arrives, then the record has it and a later answer changes nothing" {
+    // Given
+    let s = with_entries(2)?
+    let first = tengen.core.Position.empty(.Chinese, tengen.core.Komi { halves: 15 })
+    let _ = first.play(.Play(at(3, 3)?))?
+    let _ = s.hear(.BoardsRead { boards: [(2, .Some(first))] })
+
+    // When
+    let _ = s.hear(.BoardsRead { boards: [(2, .Some(tengen.core.Position.empty(.Chinese, tengen.core.Komi { halves: 15 }))), (1, .None)] })
+
+    // Then
+    let kept = s.games[1].last.clone().get()?
+    assert kept.at(at(3, 3)?) == .Some(.Black) && s.games[0].last is .None
+}
+
+/// KataGo has answered the first move of the user, and the user plays it out.
+fn branch_after_answer() -> State fails { tengen.core.BadProblem, NotFound } {
+    let s = game()?
+    let asked = queries(s.act(.Click(at(15, 3)?)))
+    let _ = s.hear(.Analysed { id: asked[0].id, analysis: says([stone(3, 15)?]) })
+    let _ = s.act(.PlayItOut)
+    s
+}
+
+test "given a branch, when the user asks about a stone from before it, then KataGo looks at that move in the game and the branch stays" {
+    // Given
+    let s = branch_after_answer()?
+    let _ = s.act(.Click(at(2, 2)?))
+    let place = s.place()
+    let stone_there = at(3, 15)?
+    let _ = s.act(.PointTo(stone_there))
+
+    // When
+    let asked = queries(s.act(.Ask { text: "why here?" }))
+
+    // Then
+    let e = s.entries[0].clone()
+    assert e.ply == 1 && e.place.branch is .None && e.answer == .Calculating && s.is_there(e)
+    assert s.place() == place && s.playing[0].view == 2 && asked.any({ q => q.turns.len() == 2 && q.turns[1].play == .Play(stone_there) })
+}
+
+test "given a question from a branch about a stone before it, when the branch is closed, then the answer still comes" {
+    // Given
+    let s = branch_after_answer()?
+    let _ = s.act(.PointTo(at(3, 15)?))
+    let _ = s.act(.Ask { text: "why here?" })
+
+    // When
+    let _ = s.act(.BackToMainLine)
+
+    // Then
+    assert s.research.is_empty() && s.entries[0].answer == .Calculating && s.is_there(s.entries[0])
+}

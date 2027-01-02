@@ -227,6 +227,18 @@ fn chinese(t: Text) -> str {
         // Game records
         .OpenFile => "打开 SGF 文件"
         .SaveFile => "另存为 SGF"
+        .SearchRecords => "搜索姓名、结果、日期"
+        .AllKinds => "全部"
+        .ShowAllRecords => "显示全部"
+        .MoreRecords => "显示更多"
+        .AgeName(x) => match x { .Today => "今天", .Yesterday => "昨天", .Week => "最近 7 天", .Month => "最近 30 天", .Older => "更早" }
+        .ColumnName(x) => match x { .Black => "黑", .White => "白", .Result => "结果", .Moves => "手数", .Rules => "规则", .Day => "日期" }
+        .SortedBy { column, chosen, up } => "按${chinese(.ColumnName(column))}排序${if chosen { if up { "，当前为升序" } else { "，当前为降序" } } else { "" }}"
+        .PartName(x) => match x { .General => "通用", .Engine => "KataGo", .Service => "讲解服务", .Shortcuts => "快捷键" }
+        .TextSizeLabel => "文字大小"
+        .TextSizeName(x) => match x { .Usual => "标准", .Large => "大", .Largest => "特大" }
+        .ChooseTab => "选择标签页"
+        .LineBreak => "问题中换行"
         .NoRecords => "每下一手，对局都会保存在这里。"
         .Players { black, white } => "黑：$black · 白：$white"
         .You => "你"
@@ -334,6 +346,12 @@ fn chinese(t: Text) -> str {
         .SearchExample => "搜索题目、对局和命令"
         .NothingFound => "没有找到"
         .Sidebar => "侧边栏"
+        .CloseOtherTabs => "关闭其他标签页"
+        .AskHere { at } => "询问 ${at.name()}"
+        .ToMove { n } => "回到下这颗子的第 ${n} 手"
+        .OpenChat => "打开对话"
+        .ExplorerEdge => "调整侧边栏宽度"
+        .ChatEdge => "调整对话宽度"
         .CloseTab => "关闭标签页"
         .Board => "棋盘"
         .MovesTitle => "手顺"

@@ -1,0 +1,333 @@
+/// The frame of the window: the panes and their edges, the tabs, and the menus that the other button of the mouse opens.
+namespace tengen.gui
+
+fn in_body(name: str) -> ui.Id { ui.key("root").child("frame").child("body").child(name) }
+
+/// A window of this size that has been drawn once.
+fn shown(b: Both, w: f32, h: f32) -> ui.Scene<Msg> {
+    let scene = ui.Scene.open<Msg>(2048, w, h)
+    scene.prefer(.Instant)
+    redraw(b, mut scene)
+    scene
+}
+
+/// How wide the board is in a window of this size with these panes.
+fn board_in(w: f32, h: f32, panes: tengen.app.Panes, explorer: bool) -> f32 fails { NotFound, tengen.core.BadProblem } {
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    b.app.settings.panes = panes
+    b.window.turned = (w >= 1160.0) != explorer
+    let scene = shown(b, w, h)
+    let board = scene.rect_of(in_body("area").child("middle").child("board")).get()?
+    let middle = scene.rect_of(in_body("area").child("middle")).get()?
+    // A board that sticks out of its area is none.
+    if board.x < middle.x || board.x + board.w > middle.x + middle.w { 0.0 } else { board.w }
+}
+
+/// Pulls the edge of a pane so far to the right, with the pointer.
+fn pull(mut b: Both, mut scene: ui.Scene<Msg>, edge: ui.Id, by: f32) fails { NotFound } {
+    let at = scene.rect_of(edge).get()?
+    let (x, y) = (at.x + 3.0, at.y + 200.0)
+    scene.input_with(mut b, .Down { x, y }, paint_both, on_both)
+    for i in 1..5u64 { scene.input_with(mut b, .Move { x: x + by * i.to_f32() / 4.0, y }, paint_both, on_both) }
+    scene.input_with(mut b, .Up { x: x + by, y }, paint_both, on_both)
+    redraw(b, mut scene)
+}
+
+test "given the edge of the explorer, when it is pulled, then the explorer follows the pointer and the width is kept" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = shown(b, 1280.0, 820.0)
+
+    // When
+    pull(mut b, mut scene, in_body("explorer edge"), 60.0)?
+
+    // Then
+    assert b.app.settings.panes.explorer == 304 && scene.rect_of(in_body("explorer")).get()?.w == 304.0
+}
+
+test "given the edge of the chat, when it is pulled to the left, then the chat is wider" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = shown(b, 1280.0, 820.0)
+
+    // When
+    pull(mut b, mut scene, in_body("area").child("chat edge"), -40.0)?
+
+    // Then
+    assert b.app.settings.panes.chat == 424 && scene.rect_of(in_body("area").child("chat")).get()?.w == 424.0
+}
+
+test "given the edge of a pane, when it is only clicked, then no width is written down" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = shown(b, 1280.0, 820.0)
+
+    // When
+    pull(mut b, mut scene, in_body("explorer edge"), 0.0)?
+
+    // Then
+    assert b.app.settings.panes == tengen.app.Panes {} && b.window.held is .None
+}
+
+test "given the pointer beside the edge of a pane, when it comes there and goes again, then the window knows both" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = shown(b, 1280.0, 820.0)
+    let at = scene.rect_of(in_body("explorer edge")).get()?
+
+    // When
+    scene.input_with(mut b, .Move { x: at.x + 3.0, y: at.y + 200.0 }, paint_both, on_both)
+    redraw(b, mut scene)
+    let there = b.window.is_at_edge()
+    scene.input_with(mut b, .Move { x: at.x + 200.0, y: at.y + 200.0 }, paint_both, on_both)
+
+    // Then
+    assert there && !b.window.is_at_edge()
+}
+
+test "given the smallest window and the widest panes, when a game is drawn, then the board keeps its smallest size" {
+    // Given
+    let widest = tengen.app.Panes { explorer: 400, chat: 600 }
+
+    // When
+    let open = board_in(960.0, 640.0, widest, true)?
+    let closed = board_in(960.0, 640.0, widest, false)?
+
+    // Then
+    assert open >= 290.0 && closed >= 290.0
+}
+
+test "given a folded chat, when a game is drawn, then the board takes its room and the chat is not there" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let scene = shown(b, 960.0, 640.0)
+    let before = scene.rect_of(in_body("area").child("middle")).get()?
+
+    // When
+    if b.window.on(b.app, .Chat) is .Some(a) { let _ = b.app.act(a.clone()) }
+    redraw(b, mut scene)
+
+    // Then
+    assert scene.rect_of(in_body("area").child("chat")) is .None
+    assert scene.rect_of(in_body("area").child("middle")).get()?.w > before.w
+}
+
+test "given a folded chat, when the user compares a move, then the chat is open again" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.Click(spot("Q16")?))
+    let _ = s.act(.SetPanes(tengen.app.Panes { folded: true }))
+
+    // When
+    let asked = s.act(.Compare)
+
+    // Then
+    assert !s.settings.panes.folded && asked.any { r => r is .SaveSettings(_) }
+}
+
+test "given a folded chat, when something goes wrong, then the bar above the board says it and the board stays where it is" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    b.app.settings.panes.folded = true
+    let scene = shown(b, 1280.0, 820.0)
+    let board = in_body("area").child("middle").child("board")
+    let before = scene.rect_of(board).get()?
+
+    // When
+    let _ = b.app.hear(.StoreFailed(.Write))
+    redraw(b, mut scene)
+
+    // Then
+    assert scene.rect_of(in_body("area").child("middle").child("above").child("close")) is .Some(_)
+    let after = scene.rect_of(board).get()?
+    assert after.x == before.x && after.y == before.y && after.w == before.w
+}
+
+test "given a point of the board, when its menu is opened, then the user can ask about it and nothing is played" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+
+    // When
+    let done = u.on(s, .OpenMenu { kind: .Point(spot("Q16")?), x: 300.0, y: 300.0 })
+
+    // Then
+    let rows = menu_rows(s, Look.of(s), u.menu.get()?.kind)
+    assert done is .None && s.length() == 0 && rows.len() == 1 && rows[0].msg is .AskHere(_)
+}
+
+test "given the menu of a stone, when the move that put it there is chosen, then the board shows it" {
+    // Given
+    let s = with_game(.Chinese)?
+    let asked = s.act(.Click(spot("Q16")?))
+    reply(mut s, asked, .Play(spot("D4")?))
+    let _ = s.act(.Click(spot("D16")?))
+    let u = Ui.new(0)
+    let _ = u.on(s, .OpenMenu { kind: .Point(spot("Q16")?), x: 300.0, y: 300.0 })
+
+    // When
+    let chosen = u.on(s, .ChooseInMenu(.Some(1)))
+
+    // Then
+    assert chosen is .Some(.Show { ply: 1 }) && u.menu is .None
+}
+
+test "given the menu of a point, when the user asks about it, then the next question is about that point" {
+    // Given
+    let s = with_game(.Chinese)?
+    let _ = s.act(.Click(spot("Q16")?))
+    let u = Ui.new(0)
+    let before = u.asked_here()
+
+    // When
+    if u.on(s, .AskHere(spot("C3")?)) is .Some(a) { let _ = s.act(a.clone()) }
+
+    // Then
+    assert s.pointed == .Some(spot("C3")?) && !s.pointing && u.asked_here() == before + 1
+}
+
+test "given three things that are open, when the others of one are closed, then only it is left and on the board" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    let _ = s.act(.Hint)
+    let first = s.tab
+    let _ = s.act(.NewGame { me: .Black, rules: .Chinese, komi: tengen.core.Komi { halves: 15 } })
+    let _ = s.act(.NewGame { me: .White, rules: .Korean, komi: tengen.core.Komi { halves: 13 } })
+
+    // When
+    let _ = s.act(.CloseOthers { tab: first })
+
+    // Then
+    assert s.parked.is_empty() && s.tab == first && s.table == .Problem
+}
+
+test "given a page, when it is drawn, then the strip at the top does not repeat its name" {
+    // Given
+    let b = Both { app: with_problem()?, window: Ui.new(0) }
+    let _ = b.app.act(.Go(.Records))
+
+    // When
+    let scene = shown(b, 1280.0, 820.0)
+
+    // Then
+    assert scene.rect_of(ui.key("root").child("frame").child("title").child("where").child("part")) is .None
+}
+
+test "given many tabs, when the room is shared, then the one in front keeps its name and all of them fit" {
+    // Given
+    let room: f32 = 520.0
+
+    // When
+    let (front, each) = share_tabs(room, 7)
+
+    // Then
+    assert front >= 120.0 && each > 50.0 && front + 4.0 + 6.0 * (each + 4.0) <= room + 0.5
+}
+
+test "given the pointer on the edge of a pane, when a key folds that pane, then the window no longer takes it for there" {
+    // Given
+    let s = with_game(.Chinese)?
+    let u = Ui.new(0)
+    let _ = u.on(s, .Grab { edge: .Explorer, width: 244.0 })
+    let _ = u.on(s, .AtEdge(.Some(.Explorer)))
+
+    // When
+    let _ = u.on(s, .Explorer)
+
+    // Then
+    assert !u.is_at_edge()
+}
+
+test "given the widest explorer in the smallest window, when the service is set up, then its fields end inside the page" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    b.app.settings.panes.explorer = 400
+    b.app.settings.text_size = .Largest
+    b.window.turned = true
+    b.window.part = .Service
+    let _ = b.app.act(.Go(.Settings))
+
+    // When
+    let scene = shown(b, 960.0, 640.0)
+
+    // Then
+    let page = scene.rect_of(in_body("area").child("page")).get()?
+    let field = scene.rect_of(in_body("area").child("page").child("all").child("rows").child("address").child("do").child("frame")).get()?
+    assert field.x + field.w <= page.x + page.w
+}
+
+/// The signs of the bar above the board that are there when the chat is folded and something went wrong.
+fn beside_a_notice(mut b: Both, signs: [str]) -> Vec<str> {
+    b.app.settings.panes.folded = true
+    let _ = b.app.hear(.StoreFailed(.Write))
+    let scene = shown(b, 960.0, 640.0)
+    let out: Vec<str> = []
+    for name in signs { if scene.rect_of(in_body("area").child("middle").child("above").child(name)) is .Some(_) { out.push("$name") } }
+    move out
+}
+
+test "given a folded chat and a branch, when something goes wrong, then the bar says so and still leads back" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let _ = b.app.act(.Click(spot("Q16")?))
+    let _ = b.app.act(.PlayItOut)
+
+    // When
+    let there = beside_a_notice(mut b, ["close", "main"])
+
+    // Then
+    assert there.len() == 2
+}
+
+test "given a folded chat and the turn of the user, when something goes wrong, then passing and the menu are still there" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+
+    // When
+    let there = beside_a_notice(mut b, ["close", "pass", "menu"])
+
+    // Then
+    assert there.len() == 3
+}
+
+test "given a stone that KataGo has put there, when the user asks about it, then the question is about that move in the position before it" {
+    // Given
+    let s = with_game(.Chinese)?
+    let asked = s.act(.Click(spot("Q16")?))
+    reply(mut s, asked, .Play(spot("D4")?))
+    let _ = s.act(.PointTo(spot("D4")?))
+
+    // When
+    let _ = s.act(.Ask { text: "why here?" })
+
+    // Then
+    assert s.entries.len() == 1 && s.entries[0].point == .Some(spot("D4")?) && s.entries[0].ply == 1 && s.view() == 2
+}
+
+test "given a stone that was there from the start, when its menu is asked for, then there is nothing to ask about" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+
+    // When
+    let rows = menu_rows(s, Look.of(s), .Point(s.solving[0].attempt.problem().target.list()[0]))
+
+    // Then
+    assert rows.is_empty()
+}
+
+test "given a question about a point that is no move any more, when it is sent, then the words stay in the field" {
+    // Given
+    let s = with_problem()?
+    let _ = s.act(.OpenProblem { id: "t1" })
+    s.pointed = .Some(s.solving[0].attempt.problem().target.list()[0])
+    let u = Ui.new(0)
+    u.question = Draft.of("why?")
+
+    // When
+    let _ = u.on(s, .SendQuestion)
+
+    // Then
+    assert u.question.text() == "why?"
+}

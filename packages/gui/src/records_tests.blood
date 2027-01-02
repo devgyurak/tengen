@@ -1,0 +1,171 @@
+namespace tengen.gui
+
+/// A day, so that the days of the records are easy to read.
+const DAY_SECONDS: i64 = 86_400
+
+/// Four records, in the order in which they began: a game that goes on, one won, one lost, and a file.
+fn with_records() -> Both fails { tengen.core.BadProblem } {
+    let s = with_problem()?
+    let today = s.day
+    s.games = [
+        tengen.app.GameEntry { id: 1, unix: (today - 40) * DAY_SECONDS, rules: .Korean, moves: 128, outcome: .Some(.Resigned { winner: .Black }), me: .None, black: "Shusaku", white: "Gennan" }
+        tengen.app.GameEntry { id: 2, unix: (today - 5) * DAY_SECONDS, rules: .Chinese, moves: 251, outcome: .Some(.Resigned { winner: .White }), me: .Some(.White), black: "", white: "" }
+        tengen.app.GameEntry { id: 3, unix: (today - 1) * DAY_SECONDS, rules: .Chinese, moves: 87, outcome: .Some(.Resigned { winner: .White }), me: .Some(.Black), black: "", white: "" }
+        tengen.app.GameEntry { id: 4, unix: today * DAY_SECONDS, rules: .Korean, moves: 12, outcome: .None, me: .Some(.Black), black: "", white: "" }
+    ]
+    let _ = s.act(.Go(.Records))
+    Both { app: move s, window: Ui.new(0) }
+}
+
+fn ids_of(b: Both) -> Vec<u64> { listed(b.app, b.window).map({ g => g.id }) }
+
+test "given records, when nothing was chosen, then the latest is the first" {
+    // Given
+    let b = with_records()?
+
+    // When / Then
+    assert ids_of(b) == [4, 3, 2, 1]
+}
+
+test "given records, when a word and a kind are chosen, then only games with both are listed" {
+    // Given
+    let b = with_records()?
+    let _ = type_into(mut b.window, b.app, .Records, "shusaku")
+    let by_word = ids_of(b)
+
+    // When
+    let _ = b.window.on(b.app, .OnlyKind(.Some(.Lost)))
+
+    // Then
+    assert by_word == [1] && ids_of(b).is_empty()
+}
+
+test "given a list without any game left, when all shall be shown, then word and kind are forgotten" {
+    // Given
+    let b = with_records()?
+    let _ = type_into(mut b.window, b.app, .Records, "nobody")
+    let _ = b.window.on(b.app, .OnlyKind(.Some(.Won)))
+
+    // When
+    let _ = b.window.on(b.app, .AllRecords)
+
+    // Then
+    assert ids_of(b).len() == 4 && b.window.listing.field.text() == ""
+}
+
+test "given records, when a title is clicked twice, then they are sorted by it one way and then the other" {
+    // Given
+    let b = with_records()?
+    let _ = b.window.on(b.app, .SortBy(.Moves))
+    let first = ids_of(b)
+
+    // When
+    let _ = b.window.on(b.app, .SortBy(.Moves))
+
+    // Then
+    assert first == [2, 1, 3, 4] && ids_of(b) == [4, 3, 1, 2]
+}
+
+test "given days before today, when their age is told, then each title ends where the next begins" {
+    // Given
+    let today: i64 = 100
+
+    // When
+    let ages = [101i64, 100i64, 99i64, 98i64, 94i64, 93i64, 71i64, 70i64].to_vec().map({ d => age_of(d, today) })
+
+    // Then
+    assert ages == [Age.Today, .Today, .Yesterday, .Week, .Week, .Month, .Month, .Older]
+}
+
+test "given pages from narrow to wide, when the columns are laid out, then they fit at each size of the letters" {
+    // Given
+    let sizes = TEXT_SIZES
+
+    // When / Then
+    assert too_wide(sizes).is_empty()
+}
+
+/// The widths at which the columns do not fit, or the names are too narrow to read.
+fn too_wide(sizes: [tengen.app.TextSize]) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in sizes {
+        for width in [690.0f32, 760.0f32, 944.0f32, 1020.0f32, 1660.0f32] {
+            let all = columns_for(width, scale_of(t))
+            let needed: f32 = 28.0 + 52.0 + 12.0 + 24.0 + 12.0 * all.len().to_f32()
+            for (_, w) in all { needed += w }
+            if needed > width || all[0].1 < 70.0 { out.push("$t at $width needs $needed") }
+        }
+    }
+    move out
+}
+
+test "given the row of a game, when the sign that deletes it is clicked, then the app asks first and no game opens" {
+    // Given
+    let b = with_records()?
+    let scene = opened(b)
+    let row = ui.key("root").child("frame").child("body").child("area").child("page").child("games").child("rows").index(3).child("open")
+    let bin = scene.rect_of(row.child("delete")).get()?
+
+    // When
+    scene.input_with(mut b, .Down { x: bin.x + 8.0, y: bin.y + 8.0 }, paint_both, on_both)
+    scene.input_with(mut b, .Up { x: bin.x + 8.0, y: bin.y + 8.0 }, paint_both, on_both)
+
+    // Then
+    assert b.window.doubt == .Some(.Delete { id: 3 }) && b.app.screen == .Records && b.app.games.len() == 4
+}
+
+test "given no explanation service, when the user wants to set one up, then that part of the settings opens" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+
+    // When
+    let _ = on_both(mut b, .OpenPart(.Service), ui.Cmds.new())
+
+    // Then
+    assert b.app.screen == .Settings && b.window.part == .Service
+}
+
+test "given larger letters, when the window is drawn, then a line of a question is higher" {
+    // Given
+    let b = Both { app: with_game(.Chinese)?, window: Ui.new(0) }
+    let field = ui.key("root").child("frame").child("body").child("area").child("chat").child("ask").child("frame").child("question box")
+    let scene = opened(b)
+    let before = scene.rect_of(field).get()?
+
+    // When
+    let _ = b.app.act(.SetTextSize(.Largest))
+    redraw(b, mut scene)
+
+    // Then
+    assert scene.rect_of(field).get()?.h > before.h + 3.0
+}
+
+test "given the list of shortcuts, when it is shown, then each thing has its keys" {
+    // Given
+    let all = shortcuts()
+
+    // When / Then
+    assert all.all({ x => x.1.len > 0 })
+}
+
+test "given a page that leaves a game out, when that game is to be deleted from the explorer, then the explorer asks" {
+    // Given
+    let b = with_records()?
+    let _ = b.app.act(.Go(.Records))
+    b.window.side = .Games
+    let _ = b.window.on(b.app, .OnlyKind(.Some(b.app.games[0].kind())))
+    let other = not_of_kind(b.app, b.app.games[0].kind())?
+
+    // When
+    let _ = b.window.on(b.app, .Consider(.Delete { id: other }))
+
+    // Then
+    let scene = opened(b)
+    assert scene.rect_of(ui.key("root").child("frame").child("body").child("explorer").child("tree").child("rows").child("sure").index(other)) is .Some(_)
+}
+
+/// A game of another kind.
+fn not_of_kind(s: tengen.app.State, k: tengen.app.GameKind) -> u64 fails { NotFound } {
+    for g in s.games { if g.kind() != k { return g.id } }
+    fail std.NotFound {}
+}

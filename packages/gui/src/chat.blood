@@ -4,6 +4,9 @@ namespace tengen.gui
 
 priv const SIDE: f32 = 14.0
 
+/// The field that gets the keyboard when the user wants to ask about a point.
+pub fn question_field() -> ui.Id { ui.key("root").child("frame").child("body").child("area").child("chat").child("ask").child("frame").child("question box").child("question") }
+
 fn draw_chat(s: tengen.app.State, u: Ui, look: Look, width: f32, mut v: ui.View<Msg>) {
     v.row("title", ui.Box { h: .Fixed(TABS), gap: 7.0, align: .Center, pad: ui.Insets { left: SIDE, right: SIDE } }) { mut v =>
         look.one_line(mut v, "name", look.say(.ChatTitle), .Strong)
@@ -113,7 +116,7 @@ priv fn draw_line(from: tengen.core.Position, turns: Vec<tengen.core.Turn>, part
         draw_diagram(from, turns, true, w, (w * 0.72).floor(), look, mut v, part)
         let moves: Vec<str> = []
         for t in turns { moves.push(look.say(.MoveName(t.play))) }
-        v.label_styled(std.text.join(moves, " "), v.style(ui.Style { font: ui.Font { line_height: CODE * 1.5, ..ui.Font.sized(CODE, ui.FACE_MONO) }, color: .Some(color_of(look.p.dim)) }))
+        v.label_styled(std.text.join(moves, " "), v.style(ui.Style { font: look.mono(CODE), color: .Some(color_of(look.p.dim)) }))
     }
 }
 
@@ -450,14 +453,14 @@ priv fn draw_estimates(e: tengen.app.Entry, look: Look, mut v: ui.View<Msg>) {
         }
         v.row("names", ui.Box { align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
             v.spacer("label", .Fill, .Fixed(1.0))
-            for i in 0..e.variations.len() { v.row_ix(i, ui.Box { w: .Fixed(FIGURE), justify: .End }) { mut v => look.code(mut v, tengen.app.variation_name(i), CODE, look.p.dim) } }
+            for i in 0..e.variations.len() { v.row_ix(i, ui.Box { w: .Fixed(look.grown(FIGURE)), justify: .End }) { mut v => look.code(mut v, tengen.app.variation_name(i), CODE, look.p.dim) } }
         }
         draw_figures(e, look, mut v, "lead", .LeadLabel, { x => x.lead }, { n => tengen.app.tenths_text(n) })
         draw_figures(e, look, mut v, "win", .WinLabel, { x => if x.win is .Some(n) { .Some(n - 500) } else { .None } }, { n => tengen.app.percent_text(500 + (if n < 0 { -n } else { n })) })
         v.row("sight", ui.Box { align: .Center }) { mut v =>
             v.col("label", ui.Box {}) { mut v => look.words(mut v, look.say(.SightLabel), .Soft) }
             for i in 0..e.variations.len() {
-                v.row_ix(i, ui.Box { w: .Fixed(FIGURE), justify: .End }) { mut v => look.code(mut v, if e.variations[i].first_sight is .Some(n) { tengen.app.percent_text(n) } else { "–" }, CODE, look.p.text) }
+                v.row_ix(i, ui.Box { w: .Fixed(look.grown(FIGURE)), justify: .End }) { mut v => look.code(mut v, if e.variations[i].first_sight is .Some(n) { tengen.app.percent_text(n) } else { "–" }, CODE, look.p.text) }
             }
         }
         look.words(mut v, look.say(.EstimateNote), .Faint)
@@ -469,7 +472,7 @@ priv fn draw_figures(e: tengen.app.Entry, look: Look, mut v: ui.View<Msg>, key: 
     v.row(key, ui.Box { align: .Center }) { mut v =>
         v.col("label", ui.Box {}) { mut v => look.words(mut v, look.say(label), .Soft) }
         for i in 0..e.variations.len() {
-            v.row_ix(i, ui.Box { w: .Fixed(FIGURE), gap: 5.0, align: .Center, justify: .End }) { mut v =>
+            v.row_ix(i, ui.Box { w: .Fixed(look.grown(FIGURE)), gap: 5.0, align: .Center, justify: .End }) { mut v =>
                 let .Some(n) = of(e.variations[i]) else {
                     look.code(mut v, "–", CODE, look.p.text)
                     return
@@ -526,7 +529,7 @@ priv fn draw_composer(s: tengen.app.State, u: Ui, look: Look, width: f32, mut v:
         if !s.can_explain() {
             v.row("no key", ui.Box { gap: 4.0, align: .Center, pad: ui.Insets { left: 4.0 } }) { mut v =>
                 v.col("text", ui.Box {}) { mut v => look.words(mut v, look.say(.NoKeyNote), .Faint) }
-                look.button(mut v, "settings", .Settings, .Quiet, .Act(.Go(.Settings)))
+                look.button(mut v, "settings", .Settings, .Quiet, .OpenPart(.Service))
             }
         }
     }

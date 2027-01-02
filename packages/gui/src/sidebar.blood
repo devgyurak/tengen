@@ -3,14 +3,17 @@ namespace tengen.gui
 
 priv const TREE_ROW: f32 = 27.0
 priv const MOVE_ROW: f32 = 22.0
+/// A problem is told from the others by its stones, so its row has a small board.
+priv const PROBLEM_ROW: f32 = 46.0
 
 /// A row that leads somewhere. What needs the user lies on a breath of the signal until it is open.
-priv fn tree_row(look: Look, mut v: ui.View<Msg>, key: str, id: u64, left: f32, here: bool, waits: bool, label: str, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+priv fn tree_row(look: Look, mut v: ui.View<Msg>, key: str, id: u64, left: f32, here: bool, waits: bool, label: str, move msg: Msg, menu: Option<MenuKind>, body: |mut ui.View<Msg>| -> ()) {
     let p = look.p
     let base = look.live(here, v.id_at(key, id))
     let style = v.style(if waits && !here { ui.Style { bg: .Some(color_of(p.waiting)), hover_bg: .Some(color_of(p.waiting)), ..base } } else { base })
     v.row_at(key, id, ui.Box { h: .Fixed(TREE_ROW), gap: 7.0, align: .Center, pad: ui.Insets { left, right: 8.0 }, style }, body)
     v.on_click(move msg)
+    if menu is .Some(kind) { with_menu(mut v, kind) }
     v.describe_label(label)
 }
 
@@ -64,7 +67,7 @@ priv fn draw_level(s: tengen.app.State, u: Ui, level: tengen.core.Level, i: u64,
     let chosen = u.level == level
     let open = chosen && !u.folded
     if i > 0 { v.spacer("over $i", .Fixed(1.0), .Fixed(8.0)) }
-    tree_row(look, mut v, "level", i, 4.0, chosen && !on_board && s.screen is .Problems | .Board, false, "$name, ${look.say(.Solved { solved: p.solved, all: p.all })}", .TurnLevel(level)) { mut v =>
+    tree_row(look, mut v, "level", i, 4.0, chosen && !on_board && s.screen is .Problems | .Board, false, "$name, ${look.say(.Solved { solved: p.solved, all: p.all })}", .TurnLevel(level), .None) { mut v =>
         look.sign(mut v, if open { "chevron.down" } else { "chevron.right" }, 8.0, look.p.faint)
         look.one_line(mut v, "name", name, .Title)
         if p.due > 0 { look.small(mut v, look.say(.DueCount { n: p.due }), look.p.text) }
@@ -77,16 +80,19 @@ priv fn draw_level(s: tengen.app.State, u: Ui, level: tengen.core.Level, i: u64,
         n += 1
         let here = on_board && s.table == .Problem && s.solving[0].attempt.problem().id == x.id
         let task = look.say(.TaskShort { turn: x.start().turn(), goal: x.goal })
-        tree_row(look, mut v, "problem $i", n, 22.0, here, false, "${look.say(.ProblemNumber { n })}: $task", .Act(.OpenProblem { id: x.id.clone() })) { mut v =>
+        let style = v.style(look.live(here, v.id_at("problem $i", n)))
+        v.row_at("problem $i", n, ui.Box { h: .Fixed(PROBLEM_ROW), gap: 8.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style }) { mut v =>
             look.code(mut v, if n < 10 { "0$n" } else { "$n" }, SMALL, look.p.faint)
-            look.one_line(mut v, "name", task, .Plain)
-            match tengen.app.standing(s.results, x, s.day) {
-                .New => {}
-                .Solved => look.sign(mut v, "checkmark", 9.0, look.p.good)
-                .Due => look.small(mut v, look.say(.StandingOf(.Due)), look.p.text)
-                .Later => look.small(mut v, look.say(.StandingOf(.Later)), look.p.faint)
+            draw_diagram(x.start(), [], true, 56.0, 38.0, look, mut v)
+            let standing = tengen.app.standing(s.results, x, s.day)
+            v.col("what", ui.Box {}) { mut v =>
+                look.one_line(mut v, "name", task, .Plain)
+                if standing is .Due | .Later { v.row("standing", ui.Box { h: .Fixed(look.grown(15.0)), align: .Center }) { mut v => look.small(mut v, look.say(.StandingOf(standing)), if standing == .Due { look.p.text } else { look.p.faint }) } }
             }
+            if standing == .Solved { look.sign(mut v, "checkmark", 9.0, look.p.good) }
         }
+        v.on_click(.Act(.OpenProblem { id: x.id.clone() }))
+        v.describe_label("${look.say(.ProblemNumber { n })}: $task")
     }
 }
 
@@ -97,7 +103,7 @@ priv fn draw_games(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v
         let games = games_of(s, kind)
         if games.is_empty() { continue }
         let open = !u.folded_games.contains(kind)
-        tree_row(look, mut v, "kind", k, 4.0, false, false, "${look.say(.GameKindName(kind))}, ${games.len()}", .TurnKind(kind)) { mut v =>
+        tree_row(look, mut v, "kind", k, 4.0, false, false, "${look.say(.GameKindName(kind))}, ${games.len()}", .TurnKind(kind), .None) { mut v =>
             look.sign(mut v, if open { "chevron.down" } else { "chevron.right" }, 8.0, look.p.faint)
             look.one_line(mut v, "name", look.say(.GameKindName(kind)), .Title)
             look.code(mut v, "${games.len()}", SMALL, look.p.faint)
@@ -105,7 +111,7 @@ priv fn draw_games(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v
         if open { for i in 0..std.num.min<u64>(games.len(), LISTED) { draw_game_row(s, u, games[i], look, on_board, mut v) } }
         v.spacer("after $k", .Fixed(1.0), .Fixed(8.0))
     }
-    tree_row(look, mut v, "all", 0, 8.0, s.screen == .Records, false, look.say(.Records), .Act(.Go(.Records))) { mut v =>
+    tree_row(look, mut v, "all", 0, 8.0, s.screen == .Records, false, look.say(.Records), .Act(.Go(.Records)), .None) { mut v =>
         look.sign(mut v, "clock", 11.0, look.p.dim)
         look.one_line(mut v, "name", look.say(.Records), .Soft)
         look.code(mut v, "${s.games.len()}", SMALL, look.p.faint)
@@ -113,9 +119,18 @@ priv fn draw_games(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v
 }
 
 priv fn draw_game_row(s: tengen.app.State, u: Ui, g: tengen.app.GameEntry, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+    // On the page with all games the question stands there, unless the page leaves this game out.
+    if u.doubt == .Some(.Delete { id: g.id }) && !(s.screen == .Records && is_listed(s, u, g.id)) {
+        v.row_at("sure", g.id, ui.Box { h: .Fixed(TREE_ROW), gap: 4.0, align: .Center, pad: ui.Insets { left: 22.0 } }) { mut v =>
+            look.one_line(mut v, "text", look.say(.DeleteSure), .Strong)
+            look.button(mut v, "yes", .Delete, .Danger, .Act(.DeleteGame { id: g.id }))
+            look.sign_button(mut v, "no", "xmark", .Cancel, .Act(.CloseNotice))
+        }
+        return
+    }
     let here = on_board && s.table == .Game && s.playing[0].id == g.id
     let players = look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) })
-    tree_row(look, mut v, "game", g.id, 22.0, here, false, players, .Act(.OpenGame { id: g.id })) { mut v =>
+    tree_row(look, mut v, "game", g.id, 22.0, here, false, players, .Act(.OpenGame { id: g.id }), .Some(.Record { id: g.id })) { mut v =>
         draw_game_name(look, g, mut v)
         let day = day_text(g.unix, u.zone)
         // The year is on the page with all games.
@@ -238,7 +253,7 @@ priv fn draw_agent(look: Look, mut v: ui.View<Msg>, key: str, name: str, d: Doin
         look.small(mut v, name, look.p.dim)
         look.small(mut v, state, if d == .NeedsYou { look.p.signal } else { look.p.faint })
     }
-    v.on_click(.Act(if d is .Off | .Stopped { .Go(.Settings) } else { .Continue }))
+    v.on_click(if d is .Off | .Stopped { .OpenPart(if key == "katago" { .Engine } else { .Service }) } else { .Act(.Continue) })
     v.describe_label("$name: $state")
     v.describe_live_polite()
 }

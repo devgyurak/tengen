@@ -25,10 +25,9 @@ fn draw_problems(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32
     for p in s.problems { if p.level == u.level { found.push(p.clone()) } }
     let p = tengen.app.progress(s.problems, s.results, u.level, s.day)
     look.bar(mut v, "above") { mut v =>
-        look.line(mut v, look.say(.LevelName(u.level)), .Title)
-        v.describe_heading()
-        v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
+        // The name of the level is on the tab, and not once more here.
         look.one_line(mut v, "guide", look.say(.LevelGuide(u.level)), .Soft)
+        v.describe_heading()
         if p.due > 0 {
             look.small(mut v, look.say(.DueCount { n: p.due }), look.p.text)
             v.spacer("space", .Fixed(8.0), .Fixed(1.0))
@@ -39,7 +38,7 @@ fn draw_problems(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32
     }
     draw_notice(s, look, mut v)
     if found.is_empty() {
-        v.col("none", ui.Box { pad: ui.Insets.all(EDGE) }) { mut v => look.words(mut v, look.say(.NoProblems), .Soft) }
+        empty(look, mut v, .NoProblems) { mut v => look.button(mut v, "new", .NewGame, .Main, .Act(.Go(.NewGame))) }
         return
     }
     let room = width - 2.0 * EDGE
@@ -103,7 +102,7 @@ priv fn draw_conditions(f: Form, look: Look, mut v: ui.View<Msg>) {
     question(look, mut v, "komi", .KomiLabel) { mut v =>
         look.group(mut v, "choices") { mut v =>
             look.sign_button(mut v, "less", "minus", .LessKomi, .MoveKomi(-1))
-            v.row("value", ui.Box { w: .Fixed(44.0), justify: .Center }) { mut v => look.code(mut v, tengen.core.halves_text(f.komi.halves), CODE, look.p.text) }
+            v.row("value", ui.Box { w: .Fixed(look.grown(44.0)), justify: .Center }) { mut v => look.code(mut v, tengen.core.halves_text(f.komi.halves), CODE, look.p.text) }
             look.sign_button(mut v, "more", "plus", .MoreKomi, .MoveKomi(1))
         }
     }
@@ -112,10 +111,6 @@ priv fn draw_conditions(f: Form, look: Look, mut v: ui.View<Msg>) {
 /// What to settle before a game, next to the board on which it will be played.
 fn draw_new_game(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
     let f = u.conditions(s)
-    v.row("above", ui.Box { h: .Fixed(TABS), align: .Center, pad: ui.Insets { left: 14.0 } }) { mut v =>
-        look.one_line(mut v, "name", look.say(.PlayKataGo), .Strong)
-        v.describe_heading()
-    }
     draw_notice(s, look, mut v)
     v.col("form", ui.Box { gap: 20.0, pad: ui.Insets.all(14.0) }) { mut v =>
         question(look, mut v, "color", .YourColor) { mut v =>
@@ -125,12 +120,11 @@ fn draw_new_game(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
             }
         }
         draw_conditions(f, look, mut v)
-    }
-    v.spacer("gap", .Fixed(1.0), .Fill)
-    look.hairline(mut v, "foot line")
-    v.col("start", ui.Box { gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
-        draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine)))
-        v.row("go", ui.Box {}) { mut v => look.button(mut v, "start", .StartGame, .Main, .StartGame) }
+        // Right below what was chosen, so that the way from the last choice to the game is short.
+        v.col("start", ui.Box { gap: 10.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
+            v.row("go", ui.Box {}) { mut v => look.button(mut v, "start", .StartGame, .Main, .StartGame) }
+            draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine)))
+        }
     }
 }
 
@@ -167,86 +161,12 @@ fn day_text(unix: i64, zone: i64) -> str {
     "$d"
 }
 
-fn draw_records(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
-    look.bar(mut v, "above") { mut v =>
-        look.one_line(mut v, "title", look.say(if s.importing is .Some(_) { .OpenFile } else { .Records }), .Strong)
-        v.describe_heading()
-        if s.importing is .None { look.button(mut v, "import", .OpenFile, .Quiet, .Act(.Import)) }
+/// A page without anything says so, and what can be done about it.
+fn empty(look: Look, mut v: ui.View<Msg>, text: Text, body: |mut ui.View<Msg>| -> ()) {
+    v.col("none", ui.Box { gap: 12.0, pad: ui.Insets.all(EDGE) }) { mut v =>
+        look.words(mut v, look.say(text), .Soft)
+        v.row("do", ui.Box { gap: 8.0 }, body)
     }
-    look.hairline(mut v, "line")
-    draw_notice(s, look, mut v)
-    if s.importing is .Some(_) {
-        v.col("form", ui.Box { max_w: 420.0, gap: 20.0, pad: ui.Insets.all(EDGE) }) { mut v =>
-            look.words(mut v, look.say(.ChooseConditions), .Plain)
-            draw_conditions(u.conditions(s), look, mut v)
-            v.row("do", ui.Box { gap: 8.0 }) { mut v =>
-                look.button(mut v, "open", .OpenRecord, .Main, .OpenRecord)
-                look.button(mut v, "cancel", .Cancel, .Normal, .Act(.CancelImport))
-            }
-        }
-        return
-    }
-    v.scroll("games", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { pad: ui.Insets { left: 6.0, right: 6.0, top: 6.0, bottom: 12.0 } }) { mut v =>
-        if s.games.is_empty() { v.col("none", ui.Box { pad: ui.Insets.all(12.0) }) { mut v => look.words(mut v, look.say(.NoRecords), .Soft) } }
-        for k in tengen.app.GAME_KINDS {
-            let games = games_of(s, k)
-            if games.is_empty() { continue }
-            v.row("$k", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .End, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 6.0 } }) { mut v =>
-                v.row("name", ui.Box { w: .Hug }) { mut v => look.words(mut v, look.say(.GameKindName(k)), .Title) }
-                v.describe_heading()
-                look.code(mut v, "${games.len()}", SMALL, look.p.faint)
-            }
-            for g in games { v.row_ix(g.id, ui.Box { gap: 2.0, align: .Center }) { mut v => draw_record(u, g, look, mut v) } }
-        }
-    } }
-}
-
-/// The games of a kind, the latest first.
-fn games_of(s: tengen.app.State, k: tengen.app.GameKind) -> Vec<tengen.app.GameEntry> {
-    let out: Vec<tengen.app.GameEntry> = []
-    for i in 0..s.games.len() {
-        let g = s.games[s.games.len() - 1 - i].clone()
-        if g.kind() == k { out.push(g) }
-    }
-    move out
-}
-
-/// A game in one line, whose parts stand below those of the others.
-priv fn draw_record(u: Ui, g: tengen.app.GameEntry, look: Look, mut v: ui.View<Msg>) {
-    if u.doubt == .Some(.Delete { id: g.id }) {
-        v.row("sure", ui.Box { h: .Fixed(32.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
-            look.one_line(mut v, "text", look.say(.DeleteSure), .Strong)
-            look.button(mut v, "yes", .Delete, .Danger, .Act(.DeleteGame { id: g.id }))
-            look.button(mut v, "no", .Cancel, .Normal, .Act(.CloseNotice))
-        }
-        return
-    }
-    let style = v.style(look.live(false, v.scope_id().child("open")))
-    v.row("open", ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style }) { mut v =>
-        v.row("players", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
-            for c in [tengen.core.Color.Black, tengen.core.Color.White] {
-                v.row(if c == .Black { "black" } else { "white" }, ui.Box { w: .Fixed(140.0), gap: 7.0, align: .Center }) { mut v =>
-                    v.rect("stone", ui.Box.fixed(12.0, 12.0).with_style(v.style(look.stone(c, 12.0, 1.0))))
-                    look.one_line(mut v, "name", player_name(look, g.me, c, if c == .Black { g.black } else { g.white }), if g.me == .Some(c) { .Strong } else { .Plain })
-                }
-            }
-        }
-        cell(look, mut v, "result", 178.0, match g.outcome {
-            .Some(o) => look.say(.OutcomeOf(o))
-            .None => if g.me is .Some(_) { look.say(.NotFinished) } else { "" }
-        }, .Plain)
-        cell(look, mut v, "moves", 76.0, look.say(.Moves { n: g.moves }), .Soft)
-        cell(look, mut v, "rules", 110.0, look.say(.RulesName(g.rules)), .Soft)
-        v.spacer("gap", .Fill, .Fixed(1.0))
-        cell(look, mut v, "day", 94.0, day_text(g.unix, u.zone), .Soft)
-    }
-    v.on_click(.Act(.OpenGame { id: g.id }))
-    v.describe_label("${look.say(.Open)}: ${look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) })}, ${day_text(g.unix, u.zone)}")
-    look.sign_button(mut v, "delete", "trash", .Delete, .Consider(.Delete { id: g.id }))
-}
-
-priv fn cell(look: Look, mut v: ui.View<Msg>, key: str, w: f32, text: str, tone: Tone) {
-    v.row(key, ui.Box { w: .Fixed(w) }) { mut v => look.one_line(mut v, "text", text, tone) }
 }
 
 // ---------------------------------------------------------------- settings
@@ -256,7 +176,7 @@ priv const NAMES: f32 = 150.0
 /// A setting: its name on the left and what can be chosen on the right, all below each other.
 priv fn setting(look: Look, mut v: ui.View<Msg>, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
     v.row(key, ui.Box { max_w: 860.0, gap: 16.0, pad: ui.Insets { left: EDGE, right: EDGE, top: 9.0, bottom: 9.0 } }) { mut v =>
-        v.row("name", ui.Box { w: .Fixed(NAMES), h: .Fixed(CONTROL + 2.0), align: .Center }) { mut v => look.words(mut v, name, .Soft) }
+        v.row("name", ui.Box { w: .Fixed(look.grown(NAMES)), h: .Fixed(CONTROL + 2.0), align: .Center }) { mut v => look.words(mut v, name, .Soft) }
         v.col("do", ui.Box { gap: 7.0 }, body)
     }
 }
@@ -266,42 +186,77 @@ priv fn beside(look: Look, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) 
     v.row("beside", ui.Box { min_h: CONTROL + 2.0, gap: 10.0, align: .Center }, body)
 }
 
+pub const TEXT_SIZES: [tengen.app.TextSize; 3] = [.Usual, .Large, .Largest]
+
 fn draw_settings(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>) {
+    v.row("parts", ui.Box { h: .Fixed(BAR + 6.0), align: .Center, pad: ui.Insets { left: EDGE, right: EDGE } }) { mut v =>
+        look.group(mut v, "choices") { mut v => for p in PARTS { look.choice(mut v, "$p", look.say(.PartName(p)), u.part == p, .ShowPart(p)) } }
+    }
     draw_notice(s, look, mut v)
-    v.scroll("all", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { pad: ui.Insets { top: 8.0, bottom: 20.0 } }) { mut v =>
-        setting(look, mut v, "language", look.say(.LanguageLabel)) { mut v =>
-            look.group(mut v, "choices") { mut v =>
-                for l in tengen.core.LANGUAGES {
-                    // Each name in the font of its own language.
-                    Look { language: l, ..look }.choice(mut v, l.code(), language_name(l), s.settings.language == l, .Act(.SetLanguage(l)))
-                }
-            }
+    v.scroll("all", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { pad: ui.Insets { top: 4.0, bottom: 20.0 } }) { mut v =>
+        match u.part {
+            .General => draw_general(s, look, mut v)
+            .Engine => draw_engine(s, look, mut v)
+            .Service => draw_service(s, u, look, mut v)
+            .Shortcuts => draw_shortcuts(look, mut v)
         }
-        setting(look, mut v, "appearance", look.say(.AppearanceLabel)) { mut v =>
-            look.group(mut v, "choices") { mut v =>
-                for (key, a) in [("system", tengen.app.Appearance.System), ("light", tengen.app.Appearance.Light), ("dark", tengen.app.Appearance.Dark)] {
-                    look.choice(mut v, key, look.say(.AppearanceName(a)), s.settings.appearance == a, .Act(.SetAppearance(a)))
-                }
-            }
-        }
-        setting(look, mut v, "level", look.say(.StartLevel)) { mut v =>
-            beside(look, mut v) { mut v =>
-                look.group(mut v, "choices") { mut v =>
-                    for l in tengen.core.LEVELS { look.choice(mut v, "${l.name()}", look.say(.LevelName(l)), s.settings.level == l, .Act(.SetLevel(l))) }
-                }
-                look.button(mut v, "introduction", .Introduction, .Quiet, .Act(.Go(.Welcome)))
-            }
-        }
-        setting(look, mut v, "engine", "KataGo") { mut v =>
-            beside(look, mut v) { mut v =>
-                draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine)))
-                if s.engine is .Stopped(_) { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
-            }
-            look.words(mut v, look.say(.Credits), .Faint)
-        }
-        v.col("apart", ui.Box { pad: ui.Insets { top: 12.0, bottom: 8.0 } }) { mut v => look.hairline(mut v, "line") }
-        draw_service(s, u, look, mut v)
     } }
+}
+
+priv fn draw_general(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+    setting(look, mut v, "language", look.say(.LanguageLabel)) { mut v =>
+        look.group(mut v, "choices") { mut v =>
+            for l in tengen.core.LANGUAGES {
+                // Each name in the font of its own language.
+                Look { language: l, ..look }.choice(mut v, l.code(), language_name(l), s.settings.language == l, .Act(.SetLanguage(l)))
+            }
+        }
+    }
+    setting(look, mut v, "appearance", look.say(.AppearanceLabel)) { mut v =>
+        look.group(mut v, "choices") { mut v =>
+            for (key, a) in [("system", tengen.app.Appearance.System), ("light", tengen.app.Appearance.Light), ("dark", tengen.app.Appearance.Dark)] {
+                look.choice(mut v, key, look.say(.AppearanceName(a)), s.settings.appearance == a, .Act(.SetAppearance(a)))
+            }
+        }
+    }
+    setting(look, mut v, "text size", look.say(.TextSizeLabel)) { mut v =>
+        look.group(mut v, "choices") { mut v => for t in TEXT_SIZES { look.choice(mut v, "$t", look.say(.TextSizeName(t)), s.settings.text_size == t, .Act(.SetTextSize(t))) } }
+    }
+    setting(look, mut v, "level", look.say(.StartLevel)) { mut v =>
+        look.group(mut v, "choices") { mut v =>
+            for l in tengen.core.LEVELS { look.choice(mut v, "${l.name()}", look.say(.LevelName(l)), s.settings.level == l, .Act(.SetLevel(l))) }
+        }
+    }
+    setting(look, mut v, "introduction", "") { mut v => v.row("do", ui.Box {}) { mut v => look.button(mut v, "introduction", .Introduction, .Normal, .Act(.Go(.Welcome))) } }
+}
+
+priv fn draw_engine(s: tengen.app.State, look: Look, mut v: ui.View<Msg>) {
+    setting(look, mut v, "engine", "KataGo") { mut v =>
+        beside(look, mut v) { mut v =>
+            draw_state(look, mut v, engine_doing(s), look.say(.EngineState(s.engine)))
+            if s.engine is .Stopped(_) { look.button(mut v, "retry", .AskEngineAgain, .Normal, .Act(.RetryEngine)) }
+        }
+        look.words(mut v, look.say(.Credits), .Faint)
+    }
+}
+
+/// What can be done by keys, and by which.
+fn shortcuts() -> Vec<(Text, str)> {
+    [
+        (.Search, keys_of(.OpenFinder)), (.NewGame, keys_of(.Act(.Go(.NewGame)))), (.Settings, keys_of(.Act(.Go(.Settings)))),
+        (.ChooseTab, "⌘1–9"), (.CloseTab, keys_of(.CloseFront)), (.Sidebar, keys_of(.Explorer)), (.ChatTitle, keys_of(.Chat)),
+        (.PreviousMove, keys_of(.Act(.Previous))), (.NextMove, keys_of(.Act(.Next))), (.AskButton, "↵"), (.LineBreak, "⇧↵"),
+    ]
+}
+
+priv fn draw_shortcuts(look: Look, mut v: ui.View<Msg>) {
+    let all = shortcuts()
+    for i in 0..all.len() {
+        v.row_ix(i, ui.Box { max_w: 560.0, h: .Fixed(30.0), gap: 16.0, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE } }) { mut v =>
+            look.one_line(mut v, "name", look.say(all[i].0.clone()), .Plain)
+            look.code(mut v, all[i].1, CODE, look.p.dim)
+        }
+    }
 }
 
 /// Any service with an OpenAI-compatible API: where it is, which model, and the key.

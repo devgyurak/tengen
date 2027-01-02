@@ -66,6 +66,12 @@ fn State.perform(mut s: State, move a: Action) {
             }
         }
         .Close { tab } => s.close(tab)
+        .CloseOthers { tab } => {
+            let all: Vec<u64> = []
+            for x in s.parked { if x.tab != tab { all.push(x.tab) } }
+            if s.table != .Empty && s.tab != tab { all.push(s.tab) }
+            for x in all { s.close(x) }
+        }
         .NextProblem => if s.table == .Problem {
             match next_problem(s.problems, s.results, s.solving[0].attempt.problem(), s.day) {
                 .Some(i) => s.go_to_problem(i)
@@ -78,10 +84,12 @@ fn State.perform(mut s: State, move a: Action) {
             s.solving = [s.first_try(p)]
         }
         .Hint => if s.table == .Problem && s.solving[0].hints < 3 {
+            s.open_chat()
             s.solving[0].hints += 1
             s.help()
         }
         .ShowSolution => if s.table == .Problem && s.solving[0].attempt.verdict() == .Some(.Failed) {
+            s.open_chat()
             s.solving[0].revealed = true
             s.help()
         }
@@ -150,13 +158,21 @@ fn State.perform(mut s: State, move a: Action) {
             s.pointed = .None
             s.pointing = false
         }
+        .PointTo(p) => if s.table != .Empty {
+            s.open_chat()
+            s.point_at(p)
+        }
         .Ask { text } => s.ask(.Typed, std.text.trim(text))
         .AskAbout { at, text } => {
+            s.open_chat()
             s.pointed = .Some(at)
             s.pointing = false
             s.ask(.Typed, std.text.trim(text))
         }
-        .Compare => s.compare()
+        .Compare => {
+            s.open_chat()
+            s.compare()
+        }
         .StopAnswer => s.stop_answers()
         .ShowVariation { entry, variation, moves } => s.show_variation(entry, variation, moves)
         .AllowSending(yes) => {
@@ -217,6 +233,14 @@ fn State.perform(mut s: State, move a: Action) {
             s.screen = .Home
             s.out.push(.SaveSettings(s.settings.clone()))
         }
+        .SetPanes(panes) => if panes != s.settings.panes {
+            s.settings.panes = panes
+            s.out.push(.SaveSettings(s.settings.clone()))
+        }
+        .SetTextSize(chosen) => {
+            s.settings.text_size = chosen
+            s.out.push(.SaveSettings(s.settings.clone()))
+        }
         .SetAppearance(chosen) => {
             s.settings.appearance = chosen
             s.out.push(.SaveSettings(s.settings.clone()))
@@ -248,6 +272,10 @@ fn State.take_in(mut s: State, move e: Event) {
     match move e {
         .Tick { at_ms, unix, day } => s.tick(at_ms, unix, day)
         .Started(stored) => s.start_with(move stored)
+        .BoardsRead { boards } => for (id, last) in boards {
+            // A game that went on in the meantime knows better.
+            for i in 0..s.games.len() { if s.games[i].id == id && s.games[i].last is .None { s.games[i].last = last.clone() } }
+        }
         .EngineReady => s.engine = .Ready
         .EngineStopped(why) => s.engine_stopped(why)
         .Analysed { id, analysis } => s.analysed(id, move analysis)
@@ -393,6 +421,7 @@ fn State.tick(mut s: State, at_ms: u64, unix: i64, day: i64) {
             s.trial = .Failed { why: .TooSlow, said: "" }
         }
     }
+    s.read_boards()
 }
 
 // ---------------------------------------------------------------- what KataGo should calculate
@@ -740,6 +769,13 @@ fn State.first_try(s: State, problem: tengen.core.Problem) -> Solving {
     Solving { attempt: tengen.core.Attempt.open(problem), helped }
 }
 
+/// The user asked for something that stands in the chat, so it does not stay folded away.
+priv fn State.open_chat(mut s: State) {
+    if !s.settings.panes.folded { return }
+    s.settings.panes.folded = false
+    s.out.push(.SaveSettings(s.settings.clone()))
+}
+
 /// The user has seen something of the answer to the problem on the board, which counts for every try of the day. Whoever has
 /// solved it knows the answer anyway.
 fn State.help(mut s: State) {
@@ -894,7 +930,8 @@ fn State.save_game(mut s: State) {
         me: g.me
         black: g.record.player(.Black) ?? ""
         white: g.record.player(.White) ?? ""
-        last: if g.outcome is .None && g.me is .Some(_) { .Some(g.record.last()) } else { .None }
+        last: .Some(g.record.last())
+        was_read: true
     }
     // It keeps its place: the list is in the order in which the games began.
     let there = false
@@ -1186,7 +1223,48 @@ fn State.point_at(mut s: State, p: tengen.core.Point) {
         }
         return
     }
+    if s.asked_from(p) is .None {
+        s.pointing = true
+        s.refuse(s.position().check(.Play(p)) ?? .Occupied)
+        return
+    }
     s.pointed = .Some(p)
+}
+
+/// Where a question about a point is asked.
+@derive(Copy, Eq, Show)
+pub struct AskedFrom {
+    /// After how many moves.
+    pub ply: u64
+    /// They are counted in the main line, and the board shows a branch of it.
+    pub before_branch: bool
+}
+
+/// Where a question about a point of the board is asked. A free point is a move that could be played now. A stone is the
+/// move that put it there, in the position before it. Nothing where neither is possible.
+pub fn State.asked_from(s: State, p: tengen.core.Point) -> Option<AskedFrom> {
+    if s.table == .Empty { return .None }
+    let view = s.view()
+    if s.position().at(p) is .None { return if s.position().check(.Play(p)) is .None { .Some(AskedFrom { ply: view, before_branch: false }) } else { .None } }
+    if s.research.is_empty() {
+        let .Some(ply) = put_by(s.main_turns(), view, p) else { return .None }
+        return .Some(AskedFrom { ply, before_branch: false })
+    }
+    let branch = s.research[0].branch.clone()
+    if put_by(branch.turns(), view, p) is .Some(ply) { return .Some(AskedFrom { ply, before_branch: false }) }
+    // The stone was there before the branch began.
+    let .Some(ply) = put_by(s.main_turns(), branch.fork(), p) else { return .None }
+    .Some(AskedFrom { ply, before_branch: true })
+}
+
+/// Which of the first `count` moves was the last to put a stone on a point, counted from zero.
+priv fn put_by(turns: Vec<tengen.core.Turn>, count: u64, p: tengen.core.Point) -> Option<u64> {
+    let n = std.num.min<u64>(count, turns.len())
+    while n > 0 {
+        n -= 1
+        if turns[n].play == .Play(p) { return .Some(n) }
+    }
+    .None
 }
 
 fn State.new_entry(mut s: State, topic: Topic, text: str, point: Option<tengen.core.Point>) -> u64 {
@@ -1217,27 +1295,38 @@ fn State.new_entry(mut s: State, topic: Topic, text: str, point: Option<tengen.c
 fn State.ask(mut s: State, topic: Topic, text: str) {
     if s.table == .Empty || text.len == 0 { return }
     let point = s.pointed.take()
+    let view = s.view()
+    let from = view
+    // The question is about a move before the branch on the board, so it belongs to the main line.
+    let in_main = s.research.is_empty()
     if point is .Some(p) {
-        if s.position().check(.Play(p)) is .Some(why) {
-            s.refuse(why)
+        let .Some(asked) = s.asked_from(p) else {
+            s.refuse(s.position().check(.Play(p)) ?? .Occupied)
             return
         }
+        from = asked.ply
+        in_main = in_main || asked.before_branch
     }
-    let view = s.view()
     let at_end = s.table == .Problem && s.research.is_empty() && view == s.length()
     // After the end a question without a point is about the first mistake, or about the whole solution.
     if at_end && point is .None && s.solving[0].attempt.verdict() is .Some(_) {
         s.show(match s.solving[0].attempt.mistake() { .Some(m) => m.ply, .None => 0 })
     }
+    // For a move before the branch, the main line is on the board for as long as the question is written down.
+    let branch: Vec<Research> = []
+    let here = if s.research.is_empty() || !in_main { view } else { s.main_view() }
+    if in_main { std.mem.swap(mut branch, mut s.research) }
+    if from != here { s.show(from) }
     let i = s.new_entry(topic, text, point)
-    s.show(view)
+    s.show(here)
+    if in_main { std.mem.swap(mut branch, mut s.research) }
     // KataGo is about to move: its move waits until the user goes back to the game. The question belongs to the game, so that
     // its answer stays when the branch is left.
     if s.table == .Game && s.research.is_empty() && s.playing[0].phase == .Turns && s.playing[0].me == .Some(s.playing[0].record.last().turn().other()) {
         s.branch_off(s.main_view())
     }
     if s.table == .Problem {
-        if s.research.is_empty() { s.entries[i].variations = s.reviewed(view, point, at_end) }
+        if in_main { s.entries[i].variations = s.reviewed(from, point, at_end) }
         if point is .None && s.entries[i].variations.is_empty() {
             // Nothing is decided yet, and the best move here would be the solution: which move is the question about?
             s.entries[i].answer = .NeedsPoint

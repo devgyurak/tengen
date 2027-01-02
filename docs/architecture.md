@@ -129,7 +129,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 
 `packages/store/` keeps what stays when the app is closed. `carry_out` takes the requests of `app` and returns the event, if there is one.
 
-- Games, results and settings are in one SQLite file. Each game is saved after every move, as SGF with a few columns for the list.
+- Games, results and settings are in one SQLite file. Each game is saved after every move, as SGF with a few columns for the list. The last position, for the picture in the list, is not stored: while the list is shown, `app` asks for `READ_AT_ONCE` games in each round (`ReadBoards`).
 - The schema is a list of migrations. A new version is added at the end and tested with a database of the version before. A file of a newer app is refused, not changed; the app then runs without saving and says so.
 - API keys are in the keychain of macOS only, one for each origin of a service. A key is read for a request to the LLM and never kept in the state. Reading can make the system ask the user, so which origins have a key is written in the settings, by name only (`Settings.keys`).
 - Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log. The gate solves every problem again ([problems](problems.md)), so a release cannot contain one.
@@ -149,7 +149,8 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `compose`, `flow` | Places to write, and how a text is parted into lines, with the moves in it that can be clicked |
 | `chat` | The chat beside the board: task, hints, result, count, questions with the steps of their answers, and the field for the next one |
 | `start` | The home page (the next problem and the last game as two boards, `going_on`, what is due, a bar for each level) and the introduction of the first start |
-| `pages` | Problems, new game, game records, settings |
+| `pages` | Problems, new game, and the settings in four parts (`Part`) |
+| `records` | The table of game records: what is listed and in which order (`listed`), and which columns have room (`columns_for`) |
 | `look` | Colors, fonts, buttons, marks. Each language has its own font, because one Chinese character looks different in Chinese and Japanese |
 | `text/` | The words in four languages, the glossary for the coach, and `claims_in` |
 
@@ -166,9 +167,15 @@ Like a development environment with agents: Cursor, Orca and killerwhale are the
 
 - **Panes on a dark ground.** Explorer, board and chat are areas with round corners and a gap between them, no lines. Only the finder and the names of signs lie higher and have a shadow. No gradient or texture.
 - **Warm graphite**, as in killerwhale, so that the wood belongs to the window. Light is paper white with the same warmth.
-- **Three sizes of text, told apart by weight too**: names of levels and tasks are large and strong, what one reads is bright, and only what one may skip is grey. English and Korean use the font of the system, of medium weight (`fonts`).
+- **Three sizes of text, told apart by weight too**, which the user can have larger together (`Look.scale`). A font comes from `Look.font` or `Look.mono`, and the height of what holds lines of text from `Look.grown`. Names of levels and tasks are large and strong, what one reads is bright, and only what one may skip is grey. English and Korean use the font of the system, of medium weight (`fonts`).
 - **The board is of wood, with round stones**, in both appearances and also where it is small. It is the one thing with a material, and the user wants its colour left alone.
 - **The place of everything is fixed**: the path and what every screen has at the top, explorer and moves on the left, tabs over the board, the chat on the right, the state of the agents at the bottom. A notice or an answer never moves the board.
+- **Explorer and chat can be pulled wider or narrower and folded away.** The widths are in `Settings.panes`. `share_out` keeps them within limits and leaves the board its least size, so a width that was set in a large window does no harm in a small one. What needs the chat opens it. While it is folded, its notices are in the bar above the board.
+- **A name is said once.** A page has its name on its tab, and the path is there for games and problems only.
+- **What is rarely wanted waits for the pointer or the keyboard**: the cross of a tab behind, the sign that deletes a record (`Look.quiet_sign`). Its place is kept, so nothing moves. The right button opens a menu on a tab, a record and a point of the board; everything in it can be done another way too.
+- **Only what the user has just done moves**, for 120 to 180 ms: a stone that is played or taken, a pane or a menu that is opened (`moving`). When macOS shall reduce motion, the window has none (`App.still`).
+- **A problem is shown, not named.** Its row in the explorer has a small board, because many problems have the same task. No row names a technique, which would be a hint.
+- **An empty page says what can be done next**, with a button for it.
 - **What is open has a tab and keeps its state.** `app` holds it in `State.parked`: moves, branch and conversation. KataGo works only for what is in front.
 - **The chat shows the work of the agents.** The question is on the right, each step is a line with a mark for its state, a variation is a block with its moves as they stand in code. Other questions are folded to a line.
 - **Points, move numbers and figures are in the monospaced font** (`Look.code`), words in the font of the language.

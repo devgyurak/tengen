@@ -50,5 +50,22 @@ fn settings_written(home: str) -> i64 needs { std.sys.Fs } {
     match found { .Some(s) => s.modified.ns, .None => 0 }
 }
 
+/// Whether the user has told the system to reduce motion.
+fn reduces_motion() -> bool needs { std.sys.Process } {
+    let command = std.sys.command("/usr/bin/defaults")
+    command.args = ["read", "com.apple.Accessibility", "ReduceMotionEnabled"]
+    command.timeout_ns = 3_000_000_000
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(command)
+    match ran { .Some(output) => is_on(output.stdout), .None => false }
+}
+
+fn is_on(text: str) -> bool { std.text.trim(text) == "1" }
+
+/// When that was last changed, like `settings_written`.
+fn motion_written(home: str) -> i64 needs { std.sys.Fs } {
+    let found: Option<std.sys.Stat> = try std.sys.Fs.stat("$home/Library/Preferences/com.apple.Accessibility.plist")
+    match found { .Some(s) => s.modified.ns, .None => 0 }
+}
+
 /// A number that grows by one each day where the user is.
 fn day_of(unix: i64, zone: i64) -> i64 { std.i64.div_floor(unix + zone, 86_400) }

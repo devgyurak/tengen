@@ -86,6 +86,8 @@ const ROUND_LARGE: f32 = 10.0
 struct Look {
     language: tengen.core.Language
     p: Palette
+    /// How much larger than usual the letters are.
+    scale: f32 = 1.0
     /// The control whose name is shown or about to be.
     named: ui.Id = ui.NO_KEY
     /// What of an answer the board shows while the pointer is on it.
@@ -93,7 +95,15 @@ struct Look {
     named_at: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 }
 
-fn Look.of(s: tengen.app.State) -> Look { Look { language: s.settings.language, p: if s.is_dark() { DARK } else { LIGHT } } }
+fn Look.of(s: tengen.app.State) -> Look { Look { language: s.settings.language, p: if s.is_dark() { DARK } else { LIGHT }, scale: scale_of(s.settings.text_size) } }
+
+fn scale_of(t: tengen.app.TextSize) -> f32 { match t { .Usual => 1.0, .Large => 1.12, .Largest => 1.25 } }
+
+/// What holds letters grows with them.
+fn Look.grown(l: Look, size: f32) -> f32 { (size * l.scale).round() }
+
+/// The font of points, numbers and keys.
+fn Look.mono(l: Look, size: f32) -> ui.Font { ui.Font { line_height: size * l.scale * 1.5, ..ui.Font.sized(size * l.scale, ui.FACE_MONO) } }
 
 fn Look.say(l: Look, t: Text) -> str { say(l.language, t) }
 
@@ -102,7 +112,7 @@ fn Look.font(l: Look, size: f32, strong: bool) -> ui.Font {
     let bold: u8 = if plain == 1 { 2 } else { plain + 1 }
     // With the line height of the font itself, the last line of a Japanese paragraph is cut off. Digits of one width do
     // not push what is beside them.
-    ui.Font { line_height: size * 1.5, tabular_digits: true, ..ui.Font.sized(size, if strong { bold } else { plain }) }
+    ui.Font { line_height: size * l.scale * 1.5, tabular_digits: true, ..ui.Font.sized(size * l.scale, if strong { bold } else { plain }) }
 }
 
 @derive(Copy, Eq)
@@ -135,7 +145,7 @@ fn Look.small(l: Look, mut v: ui.View<Msg>, text: str, ink: u32) { v.label_style
 
 /// A point, a number or a key.
 fn Look.code(l: Look, mut v: ui.View<Msg>, text: str, size: f32, ink: u32) {
-    v.label_styled(text, v.style(ui.Style { font: ui.Font { line_height: size * 1.5, ..ui.Font.sized(size, ui.FACE_MONO) }, color: .Some(color_of(ink)), text_trim: .Cap }))
+    v.label_styled(text, v.style(ui.Style { font: l.mono(size), color: .Some(color_of(ink)), text_trim: .Cap }))
 }
 
 @derive(Copy, Eq)
@@ -194,11 +204,16 @@ fn is_inside(named: ui.Rect, outer: ui.Rect, x: f32, y: f32) -> bool {
     named.contains(x, y) && outer.contains(named.x, named.y) && outer.contains(named.x + named.w - 0.5, named.y + named.h - 0.5) && named.w < outer.w
 }
 
-/// The name of the control that was drawn last, with its keys. It shows when the pointer rests there (`draw_tip`).
-fn Look.name_it(l: Look, mut v: ui.View<Msg>, id: ui.Id, text: str, keys: str) {
+/// The name of the control that was drawn last, with its keys. It shows when the pointer rests there (`draw_tip`). `menu`
+/// opens with the other button of the mouse.
+fn Look.name_it(l: Look, mut v: ui.View<Msg>, id: ui.Id, text: str, keys: str, menu: Option<MenuKind> = .None) {
     let (named, place) = (l.named, l.named_at)
-    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave)) { move e =>
+    v.on_input_masked(ui.InputMask.of(.Move).with(.Leave).with(.Down)) { move e =>
         match e.kind {
+            .Down { button, .. } => {
+                if button is .Right { if menu is .Some(kind) { return .Send(.OpenMenu { kind, x: e.rect.x + e.x, y: e.rect.y + e.y }) } }
+                .Pass
+            }
             .Move => {
                 let (x, y) = (e.rect.x + e.x, e.rect.y + e.y)
                 if id == named || is_inside(place, e.rect, x, y) { .Pass } else { .Send(.Over(Tip { id, at: e.rect, text: "$text", keys: "$keys", x, y })) }
@@ -209,11 +224,39 @@ fn Look.name_it(l: Look, mut v: ui.View<Msg>, id: ui.Id, text: str, keys: str) {
     }
 }
 
+/// The row that was drawn last opens a menu with the other button of the mouse.
+fn with_menu(mut v: ui.View<Msg>, kind: MenuKind) {
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e =>
+        if e.kind is .Down { button, .. } { if button is .Right { return .Send(.OpenMenu { kind, x: e.rect.x + e.x, y: e.rect.y + e.y }) } }
+        .Pass
+    }
+}
+
+/// How something moves that the user has just put there, took away or opened. Nothing else in the window moves. When the
+/// system shall reduce motion, the window is opened without any (`main.blood`).
+fn moving(s: ui.Style) -> ui.Style { ui.Style { transition: .Curve(.{ duration: 0.15, bounce: 0.0 }), ..s } }
+
 /// A button that is only a sign. Its name shows while the pointer rests on it.
 fn Look.sign_button(l: Look, mut v: ui.View<Msg>, key: str, sign: str, name: Text, move msg: Msg) {
     let keys = keys_of(msg)
     let id = v.scope_id().child(key)
     v.row(key, ui.Box { w: .Fixed(CONTROL), h: .Fixed(CONTROL), align: .Center, justify: .Center, style: v.style(l.live(false, id)) }) { mut v => l.sign(mut v, sign, 12.0, l.p.dim) }
+    v.on_click(move msg)
+    l.name_it(mut v, id, l.say(name), keys)
+    v.describe_label(l.say(name))
+}
+
+/// The cross of a tab: smaller than other signs, and seen only on the tab in front or where the pointer or the keyboard is.
+fn Look.small_cross(l: Look, mut v: ui.View<Msg>, seen: bool, move msg: Msg) { l.quiet_sign(mut v, "close", "xmark", 16.0, 8.0, .CloseTab, seen, move msg) }
+
+/// A sign inside of a row that can be clicked. Unless it is `seen` it shows while the pointer or the keyboard is there.
+fn Look.quiet_sign(l: Look, mut v: ui.View<Msg>, key: str, sign: str, side: f32, size: f32, name: Text, seen: bool, move msg: Msg) {
+    let keys = keys_of(msg)
+    let id = v.scope_id().child(key)
+    let rest = if seen { 1.0 } else { 0.0 }
+    v.row(key, ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 4.0, ..l.live(false, id) }) }) { mut v =>
+        v.row("seen", ui.Box { w: .Hug, style: v.style(ui.Style { opacity: rest, hover_opacity: .Some(1.0), pressed_opacity: .Some(1.0), inherit_hover: true, group_opacity: true }) }) { mut v => l.sign(mut v, sign, size, l.p.dim) }
+    }
     v.on_click(move msg)
     l.name_it(mut v, id, l.say(name), keys)
     v.describe_label(l.say(name))
@@ -257,7 +300,7 @@ fn Look.check(l: Look, mut v: ui.View<Msg>, key: str, label: str, on: bool, move
 
 /// One line of text. What does not fit is cut off after a word and does not push the rest away.
 fn Look.one_line(l: Look, mut v: ui.View<Msg>, key: str, text: str, tone: Tone) {
-    let size = if tone == .Title { TITLE } else { BODY }
+    let size = (if tone == .Title { TITLE } else { BODY }) * l.scale
     v.row(key, ui.Box { h: .Fixed(size * 1.6), align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v => l.write(mut v, text, tone, true) }
 }
 
@@ -289,10 +332,10 @@ fn Look.part(l: Look, mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| ->
 }
 
 /// A field for one line of text, with its frame. `hint` is in it while it is empty.
-fn Look.field(l: Look, mut v: ui.View<Msg>, place: Place, hint: str, d: Draft) {
+fn Look.field(l: Look, mut v: ui.View<Msg>, place: Place, hint: str, d: Draft, width: f32 = FIELD) {
     let frame = v.style(ui.Style { focus_for: v.scope_id().child("frame").child("text box").child("text"), bg: .Some(color_of(l.p.ground)), border: .Some(color_of(if d.active { l.p.dim } else { l.p.line })), hover_border: .Some(color_of(l.p.faint)), border_w: 1.0, radius: ROUND, clip_children: true })
-    v.col("frame", ui.Box { w: .Fixed(FIELD), style: frame, pad: ui.Insets.all(1.0) }) { mut v =>
-        draw_writing(Paper { place, hint: "$hint", width: FIELD - 2.0, ground: l.p.ground, pad: 4.0 }, d, l, "text", mut v)
+    v.col("frame", ui.Box { w: .Fixed(width), style: frame, pad: ui.Insets.all(1.0) }) { mut v =>
+        draw_writing(Paper { place, hint: "$hint", width: width - 2.0, ground: l.p.ground, pad: 4.0 }, d, l, "text", mut v)
     }
 }
 

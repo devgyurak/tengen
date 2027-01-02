@@ -5,6 +5,8 @@ namespace tengen
 struct App {
     state: tengen.app.State
     ui: tengen.gui.Ui
+    /// The system shall reduce motion, so nothing in the window moves.
+    still: bool = false
     /// What the use cases asked for while the window handled its input.
     requests: Vec<tengen.app.Request> = []
 }
@@ -30,6 +32,7 @@ fn App.round(mut a: App, mut engine: tengen.engine.Engine, mut coach: tengen.coa
     // After the answers: one that arrived while a dialog was open is not late.
     a.hear(tick(zone))
     while !a.requests.is_empty() {
+        changed = true
         for r in std.mem.take(mut a.requests) {
             for e in carry_out(r, a.state.settings.language, mut engine, mut coach) { a.hear(e.clone()) }
         }

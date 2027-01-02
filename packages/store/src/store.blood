@@ -18,6 +18,7 @@ pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.
             let .Ok(sgf) = try open_game(id) else { return .Some(.StoreFailed(.Read)) }
             .Some(.GameOpened { id, sgf })
         }
+        .ReadBoards { ids } => .Some(.BoardsRead { boards: boards_of(ids) })
         .SaveKey { origin, key } => {
             let done = try ui.desktop.CredentialHost.set(KEY_SERVICE, origin, std.bytes.of_str(key).view_of())
             .Some(if done is .Ok(_) { .KeyStored { origin: "$origin", there: true } } else { .StoreFailed(.Key) })

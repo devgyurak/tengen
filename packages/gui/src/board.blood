@@ -166,12 +166,18 @@ fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Ms
     let stone = g.cell() * 0.95
     let black = v.style(stone_style(.Black, stone, 1.0))
     let white = v.style(stone_style(.White, stone, 1.0))
+    // Only these can be gone after the next move. So a capture is seen, and another position is there at once.
+    let fading = position.board().in_atari()
     let small = g.cell() * 0.42
     v.stack("board", ui.Box.fixed(g.side, g.side).with_style(v.style(wood_style(look.p)))) { mut v =>
         draw_wood(g, mut v)
         for i in 0..tengen.core.POINTS {
             let .Some(p) = tengen.core.Point.from_index(i) else { continue }
-            if position.at(p) is .Some(color) { shape(mut v, g, "stone", p, stone, if color == .Black { black } else { white }) }
+            if position.at(p) is .Some(color) { {
+                let plain = if color == .Black { black } else { white }
+                let (enters, exits) = (peek is .None && m.latest == .Some(p), peek is .None && fading.has(p))
+                shape(mut v, g, "stone", p, stone, if enters || exits { v.style(moving(ui.Style { fade_enter: enters, fade_exit: exits, ..stone_style(color, stone, 1.0) })) } else { plain })
+            } }
         }
         for x in m.expected {
             // The surer, the larger.
@@ -217,9 +223,14 @@ fn draw_board(s: tengen.app.State, u: Ui, look: Look, g: Grid, mut v: ui.View<Ms
     let peeks = peek is .Some(_)
     v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave)) { move e =>
         match e.kind {
-            .Down { button, .. } => if button is .Left {
-                match g.point_at(e.x, e.y) { .Some(p) => .Send(.Act(.Click(p))), .None => .Pass }
-            } else { .Pass }
+            .Down { button, .. } => {
+                let .Some(p) = g.point_at(e.x, e.y) else { return .Pass }
+                match button {
+                    .Left => .Send(.Act(.Click(p)))
+                    .Right => .Send(.OpenMenu { kind: .Point(p), x: e.rect.x + e.x, y: e.rect.y + e.y })
+                    .Middle => .Pass
+                }
+            }
             .Move => {
                 let now = g.point_at(e.x, e.y)
                 if now == hover && !peeks { .Pass } else { .Send(.Hover(now)) }
@@ -416,6 +427,31 @@ fn draw_diagram(position: tengen.core.Position, moves: Vec<tengen.core.Turn>, wh
         }
     }
     v.decorative()
+}
+
+/// A whole board in the size of a picture beside a line of text: where the stones are, and no more. It is one drawing, because
+/// a page shows many of them.
+fn draw_thumbnail(position: Option<tengen.core.Position>, side: f32, look: Look, mut v: ui.View<Msg>) {
+    let cell = side / 19.6
+    let stones: Vec<(f32, f32, bool)> = []
+    if position is .Some(x) {
+        for i in 0..tengen.core.POINTS {
+            let .Some(p) = tengen.core.Point.from_index(i) else { continue }
+            if x.at(p) is .Some(c) { stones.push(((p.col().to_f32() + 0.8) * cell, (p.row().to_f32() + 0.8) * cell, c == .Black)) }
+        }
+    }
+    let wood = v.style(ui.Style { radius: 3.0, ..small_wood_style(look.p) })
+    v.stack("board", ui.Box.fixed(side, side).with_style(wood)) { mut v => v.canvas_static("in", ui.Size { w: side, h: side }) { mut c =>
+        let (from, to) = (cell * 0.8, cell * 18.8)
+        for k in 0..19 {
+            let at = (k.to_f32() + 0.8) * cell
+            let style = ui.canvas.StrokeStyle { width: 0.35, ink: color_of(WOOD_LINE) }
+            c.line(ui.canvas.Pt { x: at, y: from }, ui.canvas.Pt { x: at, y: to }, style)
+            c.line(ui.canvas.Pt { x: from, y: at }, ui.canvas.Pt { x: to, y: at }, style)
+        }
+        // An arc that is as wide as it is far from its middle is a full dot.
+        for (x, y, black) in stones { c.arc(ui.canvas.Pt { x, y }, cell * 0.25, 0.0, 6.2832, ui.canvas.StrokeStyle { width: cell * 0.5, ink: color_of(if black { BLACK_STONE } else { WHITE_STONE }) }) }
+    } }
 }
 
 priv fn draw_coordinates(mut v: ui.View<Msg>, g: Grid) {

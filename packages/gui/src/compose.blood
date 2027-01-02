@@ -29,7 +29,7 @@ priv const MOST_WRITTEN: u64 = 2000
 pub const SETTLE_MS: u64 = 60
 
 @derive(Copy, Eq)
-pub enum Place { Question, Search, Address, Model, Key }
+pub enum Place { Question, Search, Records, Address, Model, Key }
 
 /// What happened in one of them.
 pub enum Edit {
@@ -83,7 +83,7 @@ fn Draft.take(mut d: Draft, place: Place, move e: Edit) {
             if clicks < 2 {
                 d.field.select(if extend { d.field.selection.anchor } else { at.at }, at.at)
                 d.late = at.late
-            } else if clicks == 2 && place is .Question | .Search {
+            } else if clicks == 2 && place is .Question | .Search | .Records {
                 let (from, to) = word_at(d.field.value, at.at)
                 d.field.select(from, to)
             } else {
@@ -113,7 +113,7 @@ priv fn Draft.change(mut d: Draft, place: Place, move c: ui.FieldChange) {
     d.settling = c.operation is .Commit
     d.composing = ""
     let text = std.text.replace(std.text.replace(std.text.replace(c.text, "\r\n", BREAK), "\n", BREAK), "\r", BREAK)
-    if place != .Question { text = std.text.replace(text, BREAK, if place == .Search { " " } else { "" }) }
+    if place != .Question { text = std.text.replace(text, BREAK, if place is .Search | .Records { " " } else { "" }) }
     // A key has nothing but visible characters. Spaces and breaks come along when it is copied.
     if place == .Key { text = visible_ascii(text) }
     let chosen = d.field.selected()
@@ -263,6 +263,7 @@ fn draw_writing(w: Paper, d: Draft, look: Look, key: str, mut v: ui.View<Msg>) {
     let font = look.font(BODY, false)
     let place = w.place
     let lines = place == .Question
+    let line = look.grown(LINE)
     let room = w.width - 2.0 * SIDE_PAD - 2.0
     let (text, caret) = d.shown(place)
     let (rows, spots) = lay_out(text, lines, 0, room, font, mut v)
@@ -290,7 +291,7 @@ fn draw_writing(w: Paper, d: Draft, look: Look, key: str, mut v: ui.View<Msg>) {
         caret_x -= moved
     }
     let top = if lines { first } else { 0 }
-    let height = shown.to_f32() * LINE + 2.0 * w.pad
+    let height = shown.to_f32() * line + 2.0 * w.pad
     let (low, high) = (std.num.min<u64>(d.field.selection.anchor, d.field.selection.caret), std.num.max<u64>(d.field.selection.anchor, d.field.selection.caret))
     let chosen = d.active && d.composing.len == 0 && high > low
     // A field of the library shows its own text, so a key is not in it.
@@ -312,8 +313,8 @@ fn draw_writing(w: Paper, d: Draft, look: Look, key: str, mut v: ui.View<Msg>) {
                 .Composing { text, .. } => .Compose(text.clone())
                 .Focus => .Active(true)
                 .Blur => .Active(false)
-                .Down { clicks, .. } => .Press { at: in_field(letter_at(spots, top, last, e.x - SIDE_PAD, e.y - above), begins, composed, replaced), extend: e.mods.shift, clicks }
-                .Move => if held { .DragTo(in_field(letter_at(spots, top, last, e.x - SIDE_PAD, e.y - above), begins, composed, replaced)) } else { return .Pass }
+                .Down { clicks, .. } => .Press { at: in_field(letter_at(spots, line, top, last, e.x - SIDE_PAD, e.y - above), begins, composed, replaced), extend: e.mods.shift, clicks }
+                .Move => if held { .DragTo(in_field(letter_at(spots, line, top, last, e.x - SIDE_PAD, e.y - above), begins, composed, replaced)) } else { return .Pass }
                 .Up { .. } | .Cancel => .Release
                 .Key { key, .. } => if place == .Search && key is .Up | .Down | .Escape {
                     // The field would take these from the finder.
@@ -329,35 +330,35 @@ fn draw_writing(w: Paper, d: Draft, look: Look, key: str, mut v: ui.View<Msg>) {
         v.stack("lines", ui.Box { h: .Fixed(height), style: over }) { mut v =>
             for n in top..top + shown {
                 let row = rows[n]
-                let y = w.pad + (n - top).to_f32() * LINE
+                let y = w.pad + (n - top).to_f32() * line
                 let from = if lines { row.from } else { first }
                 if chosen && low < row.to && high > from {
                     let left = if low > from { place_of(spots, low).1 } else { 0.0 }
                     let right = if high < row.to || !lines { place_of(spots, high).1 } else { v.measure_text("${text[from..row.to]}", font) }
-                    v.col_at("chosen", n, ui.Box { w: .Hug, pad: ui.Insets { left: SIDE_PAD + left, top: y } }) { mut v => v.rect("in", ui.Box.fixed(std.num.max<f32>(right - left, 3.0), LINE).with_style(v.style(ui.Style { bg: .Some(color_of(p.chosen)) }))) }
+                    v.col_at("chosen", n, ui.Box { w: .Hug, pad: ui.Insets { left: SIDE_PAD + left, top: y } }) { mut v => v.rect("in", ui.Box.fixed(std.num.max<f32>(right - left, 3.0), line).with_style(v.style(ui.Style { bg: .Some(color_of(p.chosen)) }))) }
                 }
                 v.col_at("line", n, ui.Box { w: .Hug, pad: ui.Insets { left: SIDE_PAD, top: y } }) { mut v =>
-                    v.row("in", ui.Box { w: .Hug, h: .Fixed(LINE), align: .Center }) { mut v => look.line(mut v, std.text.replace("${text[from..row.to]}", BREAK, ""), .Plain) }
+                    v.row("in", ui.Box { w: .Hug, h: .Fixed(line), align: .Center }) { mut v => look.line(mut v, std.text.replace("${text[from..row.to]}", BREAK, ""), .Plain) }
                 }
             }
             if text.len == 0 {
                 v.col("hint", ui.Box { pad }) { mut v =>
-                    v.row("in", ui.Box { h: .Fixed(LINE), align: .Center }) { mut v => look.one_line(mut v, "text", w.hint, .Faint) }
+                    v.row("in", ui.Box { h: .Fixed(line), align: .Center }) { mut v => look.one_line(mut v, "text", w.hint, .Faint) }
                 }
             }
-            let y = w.pad + (caret_row - top).to_f32() * LINE
+            let y = w.pad + (caret_row - top).to_f32() * line
             if d.composing.len > 0 {
                 let (row, x) = place_of(spots, caret - (if place == .Key { letters(d.composing).len() } else { d.composing.len }))
-                if row == caret_row { bar(mut v, "composing", SIDE_PAD + x, y + LINE - 2.0, std.num.max<f32>(caret_x - x, 2.0), 1.0, p.text) }
+                if row == caret_row { bar(mut v, "composing", SIDE_PAD + x, y + line - 2.0, std.num.max<f32>(caret_x - x, 2.0), 1.0, p.text) }
             }
-            if d.active && !chosen { bar(mut v, "caret", SIDE_PAD + caret_x, y + 2.0, 1.5, LINE - 4.0, p.text) }
+            if d.active && !chosen { bar(mut v, "caret", SIDE_PAD + caret_x, y + 2.0, 1.5, line - 4.0, p.text) }
         }
         v.decorative()
     }
 }
 
-priv fn letter_at(spots: Vec<Spot>, top: u64, last: u64, x: f32, y: f32) -> Spot {
-    let row = top + std.num.max<f32>(y / LINE, 0.0).floor().to_u64()
+priv fn letter_at(spots: Vec<Spot>, line: f32, top: u64, last: u64, x: f32, y: f32) -> Spot {
+    let row = top + std.num.max<f32>(y / line, 0.0).floor().to_u64()
     nearest(spots, std.num.min<u64>(row, last), x) ?? Spot { at: 0, row: 0, x: 0.0 }
 }
 

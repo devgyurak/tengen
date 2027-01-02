@@ -38,6 +38,22 @@ priv struct ResultRow { problem: str, version: u64, level: str, day: i64, solved
 @derive(sql.Row)
 priv struct SettingRow { name: str, value: str }
 
+/// Where the board stands at the end of these games. Nothing for one that cannot be read: opening it says what is wrong.
+pub fn boards_of(ids: Vec<u64>) -> Vec<(u64, Option<tengen.core.Position>)> needs { sql.Db } {
+    let out: Vec<(u64, Option<tengen.core.Position>)> = []
+    for id in ids {
+        let last: Option<Option<tengen.core.Position>> = try board_of(id)
+        out.push((id, last ?? .None))
+    }
+    move out
+}
+
+priv fn board_of(id: u64) -> Option<tengen.core.Position> needs { sql.Db } fails { sql.Error, tengen.core.BadRecord } {
+    // By other rules the same moves can end elsewhere.
+    let .Some(rules) = rules_of(sql"SELECT rules FROM games WHERE id = $id".scalar<str>()?) else { return .None }
+    .Some(tengen.app.last_position(open_game(id)?, rules)?)
+}
+
 /// What the database knows at the start. Problems, key and language come from elsewhere.
 pub fn load() -> tengen.app.Stored needs { sql.Db } fails { sql.Error } {
     let out = tengen.app.Stored { problems: [], results: [], games: [], settings: .None, system_language: .None }
@@ -102,7 +118,9 @@ pub fn save_settings(s: tengen.app.Settings) needs { sql.Db } fails { sql.Error 
             ("services", services_text(s.services)),
             ("appearance", appearance_name(s.appearance)),
             ("level", "${s.level.name()}"),
+            ("panes", "${s.panes.explorer} ${s.panes.chat} ${if s.panes.folded { "folded" } else { "open" }}"),
             ("by_lot", if s.by_lot { "yes" } else { "no" }),
+            ("text_size", text_size_name(s.text_size)),
         ] {
             let _ = tx.exec(sql"INSERT OR REPLACE INTO settings(name, value) VALUES($name, $value)")?
         }
@@ -175,6 +193,14 @@ priv fn settings_of(rows: Vec<SettingRow>) -> Option<tengen.app.Settings> {
                 out.appearance = appearance_of(r.value)
                 continue
             }
+            "panes" => {
+                out.panes = panes_of(r.value)
+                continue
+            }
+            "text_size" => {
+                out.text_size = text_size_of(r.value)
+                continue
+            }
             "by_lot" => {
                 out.by_lot = r.value == "yes"
                 continue
@@ -208,6 +234,19 @@ priv fn services_of(text: str) -> Vec<tengen.app.Service> {
     }
     move out
 }
+
+/// The widths as they were chosen first when they cannot be read.
+priv fn panes_of(text: str) -> tengen.app.Panes {
+    let parts = std.text.split_whitespace(text)
+    if parts.len() != 3 { return tengen.app.Panes {} }
+    let explorer = std.num.parse_u64(parts[0]) catch { std.Malformed => return tengen.app.Panes {}, std.Overflow => return tengen.app.Panes {} }
+    let chat = std.num.parse_u64(parts[1]) catch { std.Malformed => return tengen.app.Panes {}, std.Overflow => return tengen.app.Panes {} }
+    tengen.app.Panes { explorer, chat, folded: parts[2] == "folded" }
+}
+
+priv fn text_size_name(t: tengen.app.TextSize) -> str { match t { .Usual => "usual", .Large => "large", .Largest => "largest" } }
+
+priv fn text_size_of(text: str) -> tengen.app.TextSize { match text { "large" => .Large, "largest" => .Largest, _ => .Usual } }
 
 priv fn appearance_name(a: tengen.app.Appearance) -> str { match a { .System => "system", .Light => "light", .Dark => "dark" } }
 

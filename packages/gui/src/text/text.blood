@@ -187,6 +187,15 @@ pub enum Text {
     OpenFile
     SaveFile
     NoRecords
+    /// In the field above the list of records.
+    SearchRecords
+    AllKinds
+    ShowAllRecords
+    MoreRecords
+    AgeName(Age)
+    ColumnName(Column)
+    /// For a screen reader: what a click on the title of a column does.
+    SortedBy { column: Column, chosen: bool, up: bool }
     Players { black: str, white: str }
     You
     Unknown
@@ -199,6 +208,12 @@ pub enum Text {
     OpenRecord
 
     // Settings
+    PartName(Part)
+    TextSizeLabel
+    TextSizeName(tengen.app.TextSize)
+    /// The keys 1 to 9.
+    ChooseTab
+    LineBreak
     LanguageLabel
     KeyTitle
     KeyNote
@@ -260,6 +275,14 @@ pub enum Text {
     NothingFound
     Sidebar
     CloseTab
+    CloseOtherTabs
+    /// In the menu of a point.
+    AskHere { at: tengen.core.Point }
+    ToMove { n: u64 }
+    OpenChat
+    /// The edge between two panes, which can be pulled.
+    ExplorerEdge
+    ChatEdge
     Board
     MovesTitle
     ChatTitle

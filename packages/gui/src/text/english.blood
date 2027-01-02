@@ -233,6 +233,18 @@ fn english(t: Text) -> str {
         // Game records
         .OpenFile => "Open an SGF file"
         .SaveFile => "Save as SGF"
+        .SearchRecords => "Search names, results, dates"
+        .AllKinds => "All"
+        .ShowAllRecords => "Show all"
+        .MoreRecords => "Show more"
+        .AgeName(x) => match x { .Today => "Today", .Yesterday => "Yesterday", .Week => "Last 7 days", .Month => "Last 30 days", .Older => "Earlier" }
+        .ColumnName(x) => match x { .Black => "Black", .White => "White", .Result => "Result", .Moves => "Moves", .Rules => "Rules", .Day => "Date" }
+        .SortedBy { column, chosen, up } => "Sort by ${english(.ColumnName(column))}${if chosen { if up { ", now ascending" } else { ", now descending" } } else { "" }}"
+        .PartName(x) => match x { .General => "General", .Engine => "KataGo", .Service => "Explanations", .Shortcuts => "Shortcuts" }
+        .TextSizeLabel => "Text size"
+        .TextSizeName(x) => match x { .Usual => "Usual", .Large => "Large", .Largest => "Very large" }
+        .ChooseTab => "Choose a tab"
+        .LineBreak => "New line in a question"
         .NoRecords => "Games are saved here after every move."
         .Players { black, white } => "Black: $black · White: $white"
         .You => "You"
@@ -340,6 +352,12 @@ fn english(t: Text) -> str {
         .SearchExample => "Search problems, games and commands"
         .NothingFound => "Nothing found"
         .Sidebar => "Sidebar"
+        .CloseOtherTabs => "Close Other Tabs"
+        .AskHere { at } => "Ask About ${at.name()}"
+        .ToMove { n } => "Go to Move ${n}"
+        .OpenChat => "Open Chat"
+        .ExplorerEdge => "Width of the sidebar"
+        .ChatEdge => "Width of the chat"
         .CloseTab => "Close tab"
         .Board => "Board"
         .MovesTitle => "Moves"

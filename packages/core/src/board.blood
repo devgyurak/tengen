@@ -59,6 +59,20 @@ pub fn Board.group(b: Board, p: Point) -> Option<Group> {
     .Some(Group { color, stones, liberties })
 }
 
+/// The stones with one liberty left.
+pub fn Board.in_atari(b: Board) -> Points {
+    let out = Points.none()
+    let seen = Points.none()
+    for i in 0..POINTS {
+        let .Some(p) = Point.from_index(i) else { continue }
+        if seen.has(p) { continue }
+        let .Some(group) = b.group(p) else { continue }
+        seen.add_all(group.stones)
+        if group.liberties.len() == 1 { out.add_all(group.stones) }
+    }
+    out
+}
+
 /// Empty points that are connected, and which colours they touch.
 @derive(Copy)
 pub struct Region {

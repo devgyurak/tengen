@@ -123,7 +123,7 @@ priv fn lines_of(atoms: Vec<Atom>, width: f32) -> Vec<Vec<Atom>> {
 /// A paragraph in which some words can be clicked. What can be clicked looks it: it is blue and has a ground of its own.
 fn draw_flow(pieces: Vec<Piece>, width: f32, look: Look, mut v: ui.View<Msg>) {
     let font = look.font(BODY, false)
-    let code = ui.Font.sized(CODE, ui.FACE_MONO)
+    let code = look.mono(CODE)
     let atoms: Vec<Atom> = []
     let before: u32 = ' '
     for n in 0..pieces.len() {
@@ -146,7 +146,7 @@ fn draw_flow(pieces: Vec<Piece>, width: f32, look: Look, mut v: ui.View<Msg>) {
     let lines = lines_of(atoms, width)
     v.col("flow", ui.Box {}) { mut v =>
         for n in 0..lines.len() {
-            v.row_ix(n, ui.Box { h: .Fixed(LINE), align: .Center }) { mut v =>
+            v.row_ix(n, ui.Box { h: .Fixed(look.grown(LINE)), align: .Center }) { mut v =>
                 // What is not clicked is drawn in one go, so that the letters keep their distances.
                 let plain = ""
                 for k in 0..lines[n].len() {
@@ -173,7 +173,7 @@ priv const LINK_PAD: f32 = 3.0
 priv fn draw_link(look: Look, mut v: ui.View<Msg>, key: u64, text: str, move msg: Msg, shows: Option<Peek>) {
     let p = look.p
     let style = v.style(ui.Style { focus_for: v.id_at("link", key), bg: .Some(color_of(p.raised)), hover_bg: .Some(color_of(p.selected)), pressed_bg: .Some(color_of(p.pressed)), radius: 4.0 })
-    v.row_at("link", key, ui.Box { w: .Hug, h: .Fixed(LINE - 2.0), align: .Center, style, pad: ui.Insets { left: LINK_PAD, right: LINK_PAD } }) { mut v => look.code(mut v, text, CODE, p.mark) }
+    v.row_at("link", key, ui.Box { w: .Hug, h: .Fixed(look.grown(LINE) - 2.0), align: .Center, style, pad: ui.Insets { left: LINK_PAD, right: LINK_PAD } }) { mut v => look.code(mut v, text, CODE, p.mark) }
     v.on_click(move msg)
     if shows is .Some(k) { look.peek_at(mut v, k) }
     v.describe_label(text)

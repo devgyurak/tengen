@@ -227,6 +227,18 @@ fn japanese(t: Text) -> str {
         // Game records
         .OpenFile => "SGF ファイルを開く"
         .SaveFile => "SGF で保存"
+        .SearchRecords => "名前・結果・日付で検索"
+        .AllKinds => "すべて"
+        .ShowAllRecords => "すべて表示"
+        .MoreRecords => "さらに表示"
+        .AgeName(x) => match x { .Today => "今日", .Yesterday => "昨日", .Week => "過去 7 日間", .Month => "過去 30 日間", .Older => "それ以前" }
+        .ColumnName(x) => match x { .Black => "黒", .White => "白", .Result => "結果", .Moves => "手数", .Rules => "ルール", .Day => "日付" }
+        .SortedBy { column, chosen, up } => "${japanese(.ColumnName(column))}で並べ替え${if chosen { if up { "、現在は昇順" } else { "、現在は降順" } } else { "" }}"
+        .PartName(x) => match x { .General => "一般", .Engine => "KataGo", .Service => "解説サービス", .Shortcuts => "ショートカット" }
+        .TextSizeLabel => "文字の大きさ"
+        .TextSizeName(x) => match x { .Usual => "標準", .Large => "大", .Largest => "特大" }
+        .ChooseTab => "タブを選ぶ"
+        .LineBreak => "質問の中で改行"
         .NoRecords => "対局は一手ごとにここに保存されます。"
         .Players { black, white } => "黒：$black · 白：$white"
         .You => "あなた"
@@ -334,6 +346,12 @@ fn japanese(t: Text) -> str {
         .SearchExample => "問題・対局・コマンドを検索"
         .NothingFound => "見つかりません"
         .Sidebar => "サイドバー"
+        .CloseOtherTabs => "ほかのタブを閉じる"
+        .AskHere { at } => "${at.name()}について質問"
+        .ToMove { n } => "この石を打った${n}手目へ"
+        .OpenChat => "チャットを開く"
+        .ExplorerEdge => "サイドバーの幅を調整"
+        .ChatEdge => "チャットの幅を調整"
         .CloseTab => "タブを閉じる"
         .Board => "碁盤"
         .MovesTitle => "手順"

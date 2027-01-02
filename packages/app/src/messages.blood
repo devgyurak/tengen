@@ -15,6 +15,8 @@ pub enum Action {
     /// Something else that is open, by its `Parked.tab`.
     Switch { tab: u64 }
     Close { tab: u64 }
+    /// Everything that is open, except this.
+    CloseOthers { tab: u64 }
     NextProblem
     TryAgain
     Hint
@@ -59,6 +61,8 @@ pub enum Action {
     /// The next click on the board says which point a question is about.
     PointAt
     ForgetPoint
+    /// The same by naming the point at once.
+    PointTo(tengen.core.Point)
     /// A question about a point that is not chosen first, as the one that KataGo recommends.
     AskAbout { at: tengen.core.Point, text: str }
     Ask { text: str }
@@ -85,6 +89,8 @@ pub enum Action {
     SetLanguage(tengen.core.Language)
     SetLevel(tengen.core.Level)
     SetAppearance(Appearance)
+    SetPanes(Panes)
+    SetTextSize(TextSize)
     /// Which service explains. An empty key leaves the one that is there. `try_it` asks the service for a word at once, to see
     /// whether it answers.
     SetService { address: str, model: str, key: str, try_it: bool }
@@ -126,6 +132,8 @@ pub enum Event {
     ExplanationFailed { id: u64, why: CoachTrouble, said: str }
 
     GameOpened { id: u64, sgf: Vec<u8> }
+    /// Nothing for a record that cannot be read.
+    BoardsRead { boards: Vec<(u64, Option<tengen.core.Position>)> }
     /// The bytes of a file that the user picked.
     FileOpened { sgf: Vec<u8> }
     FileSaved
@@ -179,6 +187,8 @@ pub enum Request {
 
     SaveGame(SavedGame)
     OpenSavedGame { id: u64 }
+    /// Where the board stands at the end of these games.
+    ReadBoards { ids: Vec<u64> }
     DeleteSavedGame { id: u64 }
     SaveResult(Tried)
     SaveSettings(Settings)
@@ -225,8 +235,10 @@ pub struct GameEntry {
     pub me: Option<tengen.core.Color>
     pub black: str
     pub white: str
-    /// Where the board stands in a game of the user that is not finished, for a picture of it.
+    /// Where the board stands at the end, for a picture of it. Most are read when the list of records is shown.
     pub last: Option<tengen.core.Position> = .None
+    /// It was read, also when nothing could be made of it.
+    pub was_read: bool = false
 }
 
 /// Where the board stands at the end of a stored record.
@@ -268,6 +280,10 @@ pub struct SavedGame {
 @derive(Copy, Eq, Show)
 pub enum Appearance { System, Light, Dark }
 
+/// How large the letters of the window are. Those on the board follow the board.
+@derive(Copy, Eq, Show)
+pub enum TextSize { Usual, Large, Largest }
+
 @derive(Eq)
 pub struct Settings {
     pub language: tengen.core.Language
@@ -288,7 +304,14 @@ pub struct Settings {
     pub level: tengen.core.Level = .Introductory
     /// The colour of the next game is drawn.
     pub by_lot: bool = false
+    pub panes: Panes = Panes {}
+    pub text_size: TextSize = .Usual
 }
+
+/// How wide the user made the explorer and the chat, in points, and whether the chat is folded away. Zero is a width that
+/// was never changed.
+@derive(Copy, Eq)
+pub struct Panes { pub explorer: u64 = 0, pub chat: u64 = 0, pub folded: bool = false }
 
 /// The model that was used at this address. Empty when there was none.
 pub fn Settings.model_at(s: Settings, address: str) -> str {

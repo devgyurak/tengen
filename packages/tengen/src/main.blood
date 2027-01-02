@@ -68,10 +68,11 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
     stored.system_language = system_language()
     let home = std.sys.Env.var("HOME") ?? ""
     let written = settings_written(home)
+    let wished = motion_written(home)
     stored.system_is_dark = system_is_dark()
 
     let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError => 0 }
-    let app = App { state: tengen.app.State.new(), ui: tengen.gui.Ui.new(zone) }
+    let app = App { state: tengen.app.State.new(), ui: tengen.gui.Ui.new(zone), still: reduces_motion() }
     let engine = tengen.engine.Engine.new("$resources/katago")
     defer engine.close()
     let coach = tengen.coach.Coach.new()
@@ -87,6 +88,11 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
     window.set_idle_wait_ms(ROUND_MS)
     let drawn_s: u64 = 0
     while window.next(mut app, shell, paint, on) {
+        // The library knows no edges that can be pulled. Its own cursor for what the pointer came to next stays.
+        let pulls = app.ui.is_at_edge()
+        window.with_window(ui.app.MAIN) { mut w =>
+            if pulls { let _ = w.set_cursor(.ResizeEW) } else if w.cursor == .ResizeEW { let _ = w.set_cursor(.Default) }
+        }
         let changed = app.round(mut engine, mut coach, zone)
         // Something can also be over because of the time alone.
         let now_s = now_ms() / 1000
@@ -97,6 +103,11 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
                 written = latest
                 app.hear(.SystemIsDark(system_is_dark()))
             }
+            let wish = motion_written(home)
+            if wish != wished {
+                wished = wish
+                app.still = reduces_motion()
+            }
             window.invalidate(ui.app.MAIN)
         }
     }
@@ -105,7 +116,7 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
 
 priv fn shell(a: App, mut sh: ui.app.Shell<ui.app.Main, tengen.gui.Msg>) {
     let kind = ui.app.WindowKind.Standard { initial_size: ui.Size { w: 1280.0, h: 820.0 }, min: .Some(ui.Size { w: 960.0, h: 640.0 }), tabbed: true }
-    sh.window_with(ui.app.MAIN, "Tengen", ui.app.WindowSpec { kind, theme: if a.state.is_dark() { .Dark } else { .Light }, capacity: 2048 })
+    sh.window_with(ui.app.MAIN, "Tengen", ui.app.WindowSpec { kind, theme: if a.state.is_dark() { .Dark } else { .Light }, motion: if a.still { .Instant } else { .Full }, capacity: 2048 })
 }
 
 priv fn paint(_: ui.app.Main, a: App, mut v: ui.View<tengen.gui.Msg>) { tengen.gui.draw(a.state, a.ui, mut v) }
@@ -114,8 +125,10 @@ priv fn on(mut a: App, move m: tengen.gui.Msg, mut c: ui.Cmds<tengen.gui.Msg>) {
     let was_finding = a.ui.is_finding()
     let waited = a.ui.next_name()
     let decided = a.ui.decided()
+    let asked = a.ui.asked_here()
     if a.ui.on(a.state, move m) is .Some(action) { a.act(action.clone()) }
     if a.ui.is_finding() && !was_finding { c.focus(tengen.gui.finder_field()) }
+    if a.ui.asked_here() != asked { c.focus(tengen.gui.question_field()) }
     if a.ui.decided() != decided { c.after(std.time.millis(tengen.gui.SETTLE_MS.to_i64()), .Settled(a.ui.decided())) }
     if a.ui.next_name() is .Some(n) { if waited != .Some(n) { c.after(std.time.millis(tengen.gui.TIP_DELAY_MS.to_i64()), .Name(n)) } }
 }

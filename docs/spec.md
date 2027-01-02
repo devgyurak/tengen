@@ -1,6 +1,6 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.9 · 2027-01-02 · draft
+Product spec v0.10 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
@@ -12,6 +12,7 @@ The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what t
 - v0.7: after a failure the solution stays hidden until the user asks to see it, also in the answer to "Why was that wrong?". Added for the next steps of the window: [graph, recommended moves](#estimates-on-the-screen), [home and first start](#home-and-first-start).
 - v0.8: in a problem KataGo answers only in the area that the problem is about. Before, it could play elsewhere, and did so as soon as it took the stones for safe.
 - v0.9: game records are sorted by how the game ended and can be replayed from any move. KataGo can play on from there. The colour of the user can be drawn by lot.
+- v0.10: records are listed with their last position and can be searched and sorted. Explorer and chat have a width of the user's choice, the letters three sizes, and the connection to the LLM service can be tested.
 
 Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
@@ -73,7 +74,7 @@ The user confirms colour (or has it drawn by lot), rules and komi and plays Kata
 - Play it out: the user continues freely, in the research branch only. Returning to the main line restores the turn and the record.
 - KataGo plays on: from any position of a game KataGo plays both colours, in a research branch, until both pass, the same position comes back, or the user stops it.
 - End of the game: by resignation or two passes in a row. After passes the players confirm the dead stones, and the game is counted by its rules; if they disagree, play resumes. The final result and an estimate by the engine are kept apart.
-- Review: records are sorted into games in progress, won, lost, drawn or without result, and opened files. The moves can be replayed from any point. The user bookmarks positions and exports the game as SGF. The same position can be opened again in the next session.
+- Review: records are sorted into games in progress, won, lost, drawn or without result, and opened files. The list shows the last position of each game and can be searched, narrowed to one of these kinds, and sorted. The moves can be replayed from any point. The user bookmarks positions and exports the game as SGF. The same position can be opened again in the next session.
 
 ### Estimates on the screen
 
@@ -120,7 +121,7 @@ The app supports English, Chinese, Korean and Japanese.
 | Navigation on the left | Continue, problems by level, 19×19 game, game records, settings |
 | Board in the centre | Preview of the move, last move, target stones, numbers and marks of variations |
 | Below the board | Previous and next move, back to the fork, back to the main line, try again |
-| Study panel on the right | Goal and level of the problem, hints by step, conversation, evidence from the analysis |
+| Study panel on the right, which can be folded away | Goal and level of the problem, hints by step, conversation, evidence from the analysis |
 
 When space gets tight, the navigation collapses first. During research the top shows where the user is, such as "Research · branched from move 47 of the game". Selecting a coordinate in the chat moves to that position and highlights the point. Colour of stones or heat map is never the only sign of a state.
 
