@@ -36,6 +36,8 @@ pub enum BadSgf {
 
 priv const MOST_NODES: u64 = 100_000
 priv const MOST_BYTES: u64 = 16_000_000
+/// More problems than these in one file are left out.
+pub const MOST_TREES: u64 = 500
 
 pub fn Sgf.new() -> Sgf { Sgf { nodes: [SgfNode {}] } }
 
@@ -100,6 +102,35 @@ pub fn Sgf.add(mut s: Sgf, parent: u64) -> u64 {
     at
 }
 
+/// A tree of its own: the nodes of `path`, which begins at the root, and below the last of them these children with all that
+/// follows. Nodes above another come before it.
+fn Sgf.part(s: Sgf, path: Vec<u64>, children: Vec<u64>) -> Sgf {
+    let out = Sgf { nodes: [] }
+    let last: Option<u64> = .None
+    for n in path { last = .Some(out.append(s, n, last)) }
+    // Where a node goes, and the node. The next one is at the end.
+    let todo: Vec<(Option<u64>, u64)> = []
+    let first = children.clone()
+    first.reverse()
+    for c in first { todo.push((last, c)) }
+    while !todo.is_empty() {
+        let (below, node) = todo.pop() catch { NotFound => break }
+        let at = out.append(s, node, below)
+        let next = s.nodes[node].children.clone()
+        next.reverse()
+        for c in next { todo.push((.Some(at), c)) }
+    }
+    move out
+}
+
+/// Adds a copy of a node of another tree after the others below `parent`.
+priv fn Sgf.append(mut s: Sgf, from: Sgf, node: u64, parent: Option<u64>) -> u64 {
+    let at = s.nodes.len()
+    s.nodes.push(SgfNode { properties: from.nodes[node].properties.clone(), parent })
+    if parent is .Some(p) { s.nodes[p].children.push(at) }
+    at
+}
+
 /// Takes everything below a node out of the tree.
 pub fn Sgf.cut_below(mut s: Sgf, node: u64) { s.nodes[node].children = [] }
 
@@ -134,6 +165,32 @@ priv fn Reader.skip_blank(mut r: Reader) {
 pub fn Sgf.read(bytes: Vec<u8>) -> Sgf fails { BadSgf } {
     if bytes.len() > MOST_BYTES { fail BadSgf.TooLarge }
     let r = Reader { bytes: bytes.clone(), pairs: pairs_of(bytes) }
+    r.next_tree()?
+}
+
+/// The game trees of a file, and whether there is more in it than these.
+pub struct Collection { pub trees: Vec<Sgf>, pub is_cut: bool }
+
+/// Reads the game trees of a collection, up to the first one that is broken: where the next one begins is not certain then.
+pub fn Sgf.read_all(bytes: Vec<u8>) -> Collection fails { BadSgf } {
+    if bytes.len() > MOST_BYTES { fail BadSgf.TooLarge }
+    let r = Reader { bytes: bytes.clone(), pairs: pairs_of(bytes) }
+    let out: Vec<Sgf> = [r.next_tree()?]
+    while true {
+        match try r.next_tree() {
+            .Ok(s) => {
+                if out.len() == MOST_TREES { return Collection { trees: move out, is_cut: true } }
+                out.push(s.clone())
+            }
+            // Nothing that looks like a tree is left.
+            .Err(.NotSgf) => break
+            .Err(_) => return Collection { trees: move out, is_cut: true }
+        }
+    }
+    Collection { trees: move out, is_cut: false }
+}
+
+priv fn Reader.next_tree(mut r: Reader) -> Sgf fails { BadSgf } {
     let found = false
     while r.at < r.bytes.len() {
         if r.bytes[r.at] == '(' {

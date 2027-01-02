@@ -25,14 +25,16 @@ fn draw_explorer(s: tengen.app.State, u: Ui, look: Look, on_board: bool, height:
         draw_side(u, look, .Problems, .Problems, mut v)
         draw_side(u, look, .Games, .Games, mut v)
         v.spacer("gap", .Fill, .Fixed(1.0))
-        if u.side == .Games {
-            look.sign_button(mut v, "open", "folder", .OpenFile, .Act(.Import))
-        }
+        if u.side == .Games { look.sign_button(mut v, "open", "folder", .OpenFile, .Act(.Import)) }
+        if u.side == .Problems { look.sign_button(mut v, "import", "folder", .ImportProblems, .Act(.ImportProblems)) }
     }
     v.scroll("tree", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { gap: 1.0, pad: ui.Insets { left: 6.0, right: 6.0, bottom: 10.0 } }) { mut v =>
         match u.side {
             .Lessons => for i in 0..tengen.core.LEVELS.len() { draw_lessons_of(s, u, tengen.core.LEVELS[i], i, look, mut v) }
-            .Problems => for i in 0..tengen.core.LEVELS.len() { draw_level(s, u, tengen.core.LEVELS[i], i, look, on_board, mut v) }
+            .Problems => {
+                for i in 0..tengen.core.LEVELS.len() { draw_level(s, u, tengen.core.LEVELS[i], i, look, on_board, mut v) }
+                draw_own(s, u, look, on_board, mut v)
+            }
             .Games => draw_games(s, u, look, on_board, mut v)
         }
     } }
@@ -67,8 +69,8 @@ priv fn draw_side(u: Ui, look: Look, side: Side, name: Text, mut v: ui.View<Msg>
 priv fn draw_level(s: tengen.app.State, u: Ui, level: tengen.core.Level, i: u64, look: Look, on_board: bool, mut v: ui.View<Msg>) {
     let p = tengen.app.progress(s.problems, s.results, level, s.day)
     let name = look.say(.LevelName(level))
-    let chosen = u.level == level
-    let open = chosen && !u.folded
+    let chosen = u.level == level && !shows_own(s, u) && !asks_now(s, u)
+    let open = u.level == level && !u.folded
     if i > 0 { v.spacer("over $i", .Fixed(1.0), .Fixed(8.0)) }
     tree_row(look, mut v, "level", i, 4.0, chosen && !on_board && s.screen is .Problems | .Board, false, "$name, ${look.say(.Solved { solved: p.solved, all: p.all })}", .TurnLevel(level), .None) { mut v =>
         look.sign(mut v, if open { "chevron.down" } else { "chevron.right" }, 8.0, look.p.faint)
@@ -76,15 +78,39 @@ priv fn draw_level(s: tengen.app.State, u: Ui, level: tengen.core.Level, i: u64,
         if p.due > 0 { look.small(mut v, look.say(.DueCount { n: p.due }), look.p.text) }
         look.code(mut v, if p.solved > 0 { "${p.solved}/${p.all}" } else { "${p.all}" }, SMALL, look.p.faint)
     }
-    if !open { return }
+    if open { draw_problem_rows(s, s.problems.filter({ x => x.level == level }), "problem $i", look, on_board, mut v) }
+}
+
+/// The problems of the user, below those of the app. Without any there is no such group.
+priv fn draw_own(s: tengen.app.State, u: Ui, look: Look, on_board: bool, mut v: ui.View<Msg>) {
+    if s.drafting is .Some(d) {
+        let name = look.say(.ImportProblems)
+        v.spacer("over draft", .Fixed(1.0), .Fixed(8.0))
+        tree_row(look, mut v, "draft", 0, 4.0, asks_now(s, u) && s.screen == .Problems, false, "$name, ${d.at + 1} / ${d.all.len()}", .ShowDraft, .None) { mut v =>
+            look.sign(mut v, "folder", 10.0, look.p.faint)
+            look.one_line(mut v, "name", name, .Title)
+            look.code(mut v, "${d.at + 1} / ${d.all.len()}", SMALL, look.p.faint)
+        }
+    }
+    if s.own.is_empty() { return }
+    let name = look.say(.OwnProblems)
+    v.spacer("over own", .Fixed(1.0), .Fixed(8.0))
+    tree_row(look, mut v, "own", 0, 4.0, shows_own(s, u) && !asks_now(s, u) && !on_board && s.screen is .Problems | .Board, false, "$name, ${s.own.len()}", .TurnOwn, .None) { mut v =>
+        look.sign(mut v, if u.own_folded { "chevron.right" } else { "chevron.down" }, 8.0, look.p.faint)
+        look.one_line(mut v, "name", name, .Title)
+        look.code(mut v, "${s.own.len()}", SMALL, look.p.faint)
+    }
+    if !u.own_folded { draw_problem_rows(s, s.own, "mine", look, on_board, mut v) }
+}
+
+priv fn draw_problem_rows(s: tengen.app.State, all: Vec<tengen.core.Problem>, key: str, look: Look, on_board: bool, mut v: ui.View<Msg>) {
     let n: u64 = 0
-    for x in s.problems {
-        if x.level != level { continue }
+    for x in all {
         n += 1
         let here = on_board && s.table == .Problem && s.solving[0].attempt.problem().id == x.id
         let task = look.say(.TaskShort { turn: x.start().turn(), goal: x.goal })
-        let style = v.style(look.live(here, v.id_at("problem $i", n)))
-        v.row_at("problem $i", n, ui.Box { h: .Fixed(PROBLEM_ROW), gap: 8.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style }) { mut v =>
+        let style = v.style(look.live(here, v.id_at(key, n)))
+        v.row_at(key, n, ui.Box { h: .Fixed(PROBLEM_ROW), gap: 8.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style }) { mut v =>
             look.code(mut v, if n < 10 { "0$n" } else { "$n" }, SMALL, look.p.faint)
             draw_diagram(x.start(), [], true, 56.0, 38.0, look, mut v)
             let standing = tengen.app.standing(s.results, x, s.day)
@@ -144,11 +170,11 @@ priv fn draw_game_row(s: tengen.app.State, u: Ui, g: tengen.app.GameEntry, look:
 /// More games of a kind than these are on their own page.
 priv const LISTED: u64 = 20
 
-/// Which problem of its level it is.
+/// Which problem of its level it is, or which of those of the user.
 fn number_of(s: tengen.app.State, problem: tengen.core.Problem) -> u64 {
     let n: u64 = 0
-    for p in s.problems {
-        if p.level == problem.level { n += 1 }
+    for p in if problem.review == .Own { s.own.clone() } else { s.problems.clone() } {
+        if p.review == .Own || p.level == problem.level { n += 1 }
         if p.id == problem.id { return n }
     }
     n

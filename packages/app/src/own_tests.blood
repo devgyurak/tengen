@@ -1,0 +1,236 @@
+namespace tengen.app
+
+priv const CORNER: str = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+
+priv fn offered(files: str) -> State fails { tengen.core.BadProblem } {
+    let s = State.new()
+    let _ = s.hear(.Tick { at_ms: 1000, unix: 1_800_000_000, day: 100 })
+    let _ = s.hear(.Started(Stored { problems: [corner()?], results: [], games: [], settings: .None, system_language: .None }))
+    let _ = s.hear(.ProblemsOpened { name: "mine.sgf", sgf: std.bytes.of_str(files) })
+    s
+}
+
+priv fn one() -> str { "(;$CORNER(;B[ba]C[RIGHT])(;B[aa];W[ba]))" }
+
+/// The problem of `one` taken in, with everything that the user has to say.
+priv fn taken_in() -> State fails { tengen.core.BadProblem, std.NotFound } {
+    let s = offered(one())?
+    let _ = s.act(.MarkStake(tengen.core.Point.at(0, 1).get()?))
+    let _ = s.act(.RateDraft(.Advanced))
+    let _ = s.act(.KeepDraft)
+    s
+}
+
+test "given a file with a problem, when it was picked, then the app asks and has taken nothing" {
+    // Given
+    let file = one()
+
+    // When
+    let s = offered(file)?
+
+    // Then
+    assert s.screen == .Problems && s.own.is_empty()
+    let d = s.drafting.clone().get()?
+    assert d.level is .None && d.target.is_empty() && d.name == "mine.sgf"
+}
+
+test "given a problem without a level, when the user wants to keep it, then it waits for the level" {
+    // Given
+    let s = offered(one())?
+    let _ = s.act(.MarkStake(tengen.core.Point.at(0, 1).get()?))
+
+    // When
+    let requests = s.act(.KeepDraft)
+
+    // Then
+    assert requests.is_empty() && s.own.is_empty() && s.drafting is .Some(_)
+}
+
+test "given stones and a level, when the problem is kept, then it is stored beside those of the app" {
+    // Given
+    let s = offered(one())?
+    let _ = s.act(.MarkStake(tengen.core.Point.at(0, 1).get()?))
+    let _ = s.act(.RateDraft(.Advanced))
+
+    // When
+    let requests = s.act(.KeepDraft)
+
+    // Then
+    assert requests.any({ r => r is .SaveProblem { .. } }) && s.drafting is .None
+    assert s.own.len() == 1 && s.problems.len() == 1 && s.course(.Advanced).problems == 0
+}
+
+test "given the same problem twice, when it is kept again, then there is one of it" {
+    // Given
+    let s = taken_in()?
+    let _ = s.hear(.ProblemsOpened { name: "again.sgf", sgf: std.bytes.of_str(one()) })
+    let _ = s.act(.MarkStake(tengen.core.Point.at(0, 1).get()?))
+    let _ = s.act(.RateDraft(.Elementary))
+
+    // When
+    let _ = s.act(.KeepDraft)
+
+    // Then
+    assert s.own.len() == 1 && s.own[0].level == .Elementary
+}
+
+test "given stones that the solution captures, when the problem is kept as one to live, then it is refused and waits" {
+    // Given
+    let s = offered("(;AB[aa]AW[ab];B[ss];W[ba])")?
+    let _ = s.act(.MarkStake(tengen.core.Point.at(0, 0).get()?))
+    let _ = s.act(.RateDraft(.Elementary))
+
+    // When
+    let _ = s.act(.KeepDraft)
+
+    // Then
+    assert s.notice == .Some(.NoDraft(.WrongStones)) && s.own.is_empty() && s.drafting is .Some(_)
+}
+
+test "given a collection, when its first problem is skipped, then the second is asked about with the level of before" {
+    // Given
+    let s = offered("${one()}(;$CORNER)(;$CORNER;B[ba])")?
+    let _ = s.act(.RateDraft(.Intermediate))
+
+    // When
+    let _ = s.act(.SkipDraft)
+
+    // Then
+    let d = s.drafting.clone().get()?
+    assert d.at == 1 && d.all.len() == 2 && d.left_out == 1 && d.level == .Some(.Intermediate) && d.target.is_empty()
+}
+
+test "given a file that is no SGF, when it was picked, then the user hears why and nothing is asked" {
+    // Given
+    let file = "hello"
+
+    // When
+    let s = offered(file)?
+
+    // Then
+    assert s.drafting is .None && s.notice == .Some(.NoDraft(.Record(.Sgf(.NotSgf))))
+}
+
+test "given positions without moves, when they were picked, then no solution is invented" {
+    // Given
+    let file = "(;$CORNER)"
+
+    // When
+    let s = offered(file)?
+
+    // Then
+    assert s.drafting is .None && s.notice == .Some(.NoDraft(.NoSolution))
+}
+
+test "given a problem of the user, when it is solved, then the result counts in no statistics" {
+    // Given
+    let s = taken_in()?
+    let _ = s.act(.OpenProblem { id: s.own[0].id.clone() })
+
+    // When
+    let _ = s.act(.Click(tengen.core.Point.at(1, 0).get()?))
+
+    // Then
+    assert s.results.len() == 1 && s.results[0].solved && !s.results[0].reviewed
+}
+
+test "given a problem of the user, when a hint is wanted, then it is the first move" {
+    // Given
+    let s = taken_in()?
+    let _ = s.act(.OpenProblem { id: s.own[0].id.clone() })
+
+    // When
+    let _ = s.act(.Hint)
+
+    // Then
+    assert s.solving[0].hints == 3 && s.solving[0].helped
+}
+
+test "given a problem of the user on the board, when it is deleted, then it is closed and forgotten" {
+    // Given
+    let s = taken_in()?
+    let id = s.own[0].id.clone()
+    let _ = s.act(.OpenProblem { id: id.clone() })
+
+    // When
+    let requests = s.act(.ForgetProblem { id })
+
+    // Then
+    assert s.own.is_empty() && s.table == .Empty && s.screen == .Problems && requests.any({ r => r is .DeleteSavedProblem { .. } })
+}
+
+test "given a problem of the app, when something wants to delete it, then it stays" {
+    // Given
+    let s = taken_in()?
+
+    // When
+    let requests = s.act(.ForgetProblem { id: "t1" })
+
+    // Then
+    assert requests.is_empty() && s.problems.len() == 1
+}
+
+test "given a file that is broken after its first problem, when it was picked, then the app knows that there was more" {
+    // Given
+    let file = "${one()}(;AB[aa];B[zzz"
+
+    // When
+    let s = offered(file)?
+
+    // Then
+    let d = s.drafting.clone().get()?
+    assert d.all.len() == 1 && d.is_cut
+}
+
+test "given a file with more problems than are read at once, when it was picked, then the app knows that there are more" {
+    // Given
+    let file = std.text.repeat(one(), 501)
+
+    // When
+    let s = offered(file)?
+
+    // Then
+    let d = s.drafting.clone().get()?
+    assert d.all.len() == 500 && d.is_cut
+}
+
+test "given stones that were refused, when the problem is skipped, then the message goes with it" {
+    // Given
+    let s = offered("(;AB[aa]AW[ab];B[ss];W[ba])${one()}")?
+    let _ = s.act(.MarkStake(tengen.core.Point.at(0, 0).get()?))
+    let _ = s.act(.RateDraft(.Elementary))
+    let _ = s.act(.KeepDraft)
+
+    // When
+    let _ = s.act(.SkipDraft)
+
+    // Then
+    assert s.notice is .None
+}
+
+test "given two problems of the user with different levels, when the next one is wanted, then the other one opens" {
+    // Given
+    let s = taken_in()?
+    let _ = s.hear(.ProblemsOpened { name: "more.sgf", sgf: std.bytes.of_str("(;$CORNER(;B[ba]C[RIGHT])(;B[ca];W[ba]))") })
+    let _ = s.act(.MarkStake(tengen.core.Point.at(0, 1).get()?))
+    let _ = s.act(.RateDraft(.Elementary))
+    let _ = s.act(.KeepDraft)
+    let _ = s.act(.OpenProblem { id: s.own[0].id.clone() })
+
+    // When
+    let _ = s.act(.NextProblem)
+
+    // Then
+    assert s.own.len() == 2 && s.solving[0].attempt.problem().id == s.own[1].id
+}
+
+test "given a collection on small boards, when it was picked, then the user hears about the size" {
+    // Given
+    let file = "(;SZ[9]AB[aa];B[bb])(;SZ[9]AB[aa];B[cc])"
+
+    // When
+    let s = offered(file)?
+
+    // Then
+    assert s.notice == .Some(.NoDraft(.Record(.OtherSize)))
+}

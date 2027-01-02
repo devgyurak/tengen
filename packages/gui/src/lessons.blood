@@ -1,9 +1,9 @@
 /// A lesson on the page: a part of a board on the left, the words on the right, and below them where to go on.
 namespace tengen.gui
 
-priv const WORDS: f32 = 340.0
+const WORDS: f32 = 340.0
 /// So many lines are shown at least, so that the stones of all pages have about one size.
-priv const LINES: f32 = 11.0
+const LINES: f32 = 11.0
 
 /// What has to be seen of the board: the stones, all moves that are shown, and the letters.
 priv fn points_shown(page: tengen.core.LessonPage) -> Vec<tengen.core.Point> {

@@ -313,18 +313,22 @@ priv fn draw_choices(s: tengen.app.State, u: Ui, look: Look, mut v: ui.View<Msg>
         look.words(mut v, look.say(.StartLevel), .Label)
         for i in 0..tengen.core.LEVELS.len() {
             let l = tengen.core.LEVELS[i]
-            let chosen = u.level == l
-            let style = v.style(look.live(chosen, v.id_at("level", i)))
-            v.row_at("level", i, ui.Box { gap: 8.0, style, pad: ui.Insets { left: 10.0, right: 10.0, top: 8.0, bottom: 8.0 } }) { mut v =>
-                v.col("text", ui.Box { gap: 2.0 }) { mut v =>
-                    look.words(mut v, look.say(.LevelName(l)), if chosen { .Strong } else { .Plain })
-                    look.words(mut v, look.say(.LevelGuide(l)), .Faint)
-                }
-                v.row("sign", ui.Box { w: .Fixed(18.0), pad: ui.Insets { top: 3.0 } }) { mut v => if chosen { look.sign(mut v, "checkmark", 11.0, look.p.text) } }
-            }
-            v.on_click(.PickStart(l))
-            v.describe_label("${look.say(.LevelName(l))}. ${look.say(.LevelGuide(l))}")
-            v.describe_radio(chosen)
+            look.level_row(mut v, i, l, u.level == l, .PickStart(l))
         }
     }
+}
+
+/// A level with what it asks for, as one of several to choose from.
+fn Look.level_row(look: Look, mut v: ui.View<Msg>, i: u64, l: tengen.core.Level, chosen: bool, move msg: Msg) {
+    let style = v.style(look.live(chosen, v.id_at("level", i)))
+    v.row_at("level", i, ui.Box { gap: 8.0, style, pad: ui.Insets { left: 10.0, right: 10.0, top: 8.0, bottom: 8.0 } }) { mut v =>
+        v.col("text", ui.Box { gap: 2.0 }) { mut v =>
+            look.words(mut v, look.say(.LevelName(l)), if chosen { .Strong } else { .Plain })
+            look.words(mut v, look.say(.LevelGuide(l)), .Faint)
+        }
+        v.row("sign", ui.Box { w: .Fixed(18.0), pad: ui.Insets { top: 3.0 } }) { mut v => if chosen { look.sign(mut v, "checkmark", 11.0, look.p.text) } }
+    }
+    v.on_click(move msg)
+    v.describe_label("${look.say(.LevelName(l))}. ${look.say(.LevelGuide(l))}")
+    v.describe_radio(chosen)
 }

@@ -1,6 +1,6 @@
 # Tengen — a desktop agent for learning Go
 
-Product spec v0.12 · 2027-01-02 · draft
+Product spec v0.13 · 2027-01-02 · draft
 
 The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what the user added on 2027-01-02:
 
@@ -15,6 +15,7 @@ The user wrote v0.1 in Korean on 2026-12-31; this is its translation with what t
 - v0.10: records are listed with their last position and can be searched and sorted. Explorer and chat have a width of the user's choice, the letters three sizes, and the connection to the LLM service can be tested.
 - v0.11: short [lessons](#lessons) explain the ideas of the game, and the app [recommends where to begin](#where-to-begin).
 - v0.12: KataGo is [measured and can be replaced](#which-katago-and-how-fast) by one that is on the computer already.
+- v0.13: users can [import problems](#problems-of-the-user) of their own.
 
 Details marked "proposal" were taken for the user and can still change; see [decisions](decisions.md#taken-for-the-user).
 
@@ -68,6 +69,15 @@ Every problem has one level. The user can pick any level at any time; none is lo
 - Every level has problems to live and problems to kill.
 - The list shows per level what is solved, what is due for review and what is left. The next problem comes from the same level; the app only suggests moving to another.
 - If the success rate in the private test contradicts the order of the levels, the level of that problem is reviewed again.
+
+### Problems of the user
+
+Users can import problems as SGF, also a file with many of them. They are for this user only.
+
+- The app grades them by the variations of the file and by nothing else. It reads the marks that are usual for this (`RIGHT` in comments, words such as "correct" or "wrong" in the four languages, `BM`), and without any the main line is the solution. A move that the file does not have is not graded.
+- A position without a clear solution is left out. The app does not invent one.
+- The user says which stones a problem is about and how hard it is. The goal follows from the stones.
+- They stand in a group of their own, can be deleted, and do not count in the numbers for [learning](#7-checking-that-users-learn), because nobody has reviewed them.
 
 ### Lessons
 

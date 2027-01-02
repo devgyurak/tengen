@@ -87,6 +87,10 @@ The user asked on 2027-01-02 to have the app built to the end and to hear about 
 | The step that is recommended has the strongest button of the home page; "Solve" and "New game" are ordinary ones | There is one such button for each screen |
 | Lessons are not in the statistics | They explain. The number that shows learning is about problems solved on a later day |
 | KataGo stays in the app, also now that it is measured at the first start | The user spoke of a download before the measuring on 2027-01-02. With KataGo inside there is nothing to wait for, and rule 1 wants a game without a network. A small app that downloads 98 MB would be possible later |
+| An imported problem is graded by its file, and the app gets no solver | The spec allows only reviewed variations to grade; for an own problem the user's file takes that place. The solver knows closed areas only and would refuse most files. The app would need a new dependency for it |
+| Files without moves are refused | KataGo's opinion is no verdict (spec, section 4), so there would be nothing to grade with |
+| `RIGHT` in comments, words in four languages and `BM` mark lines; else only the main line solves | goproblems.com and most collections use the first, books turned into SGF the last. Side lines without a mark are left out, because they can be either. A word counts only at the start of a comment: "the correct move is B19" stands in lines that fail |
+| Own problems are in the database and apart from those of the app | They need no folder that the user could break, and no count of a level changes. The user gives the level because nothing else may |
 | The benchmark runs with 100 visits on 3 positions and for searches of one second | That is how the app searches. The answer came after 10 seconds, and after 24 with the usual numbers of KataGo |
 | KataGo is measured beside the one that plays, which then starts anew with the result | The user can play at once. Starting first and measuring before the first game would keep them waiting |
 | Program and network are chosen apart | Most people have one program and several networks. Either can be combined with the one in the app |

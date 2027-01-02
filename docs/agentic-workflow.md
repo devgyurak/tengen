@@ -15,6 +15,8 @@ Claude Code, Codex and opencode follow the same instructions, the same hook prog
 
 `gen_agents.py` writes the generated files and the gate compares them.
 
+The skills `feature`, `blood`, `doc-sync`, `adversarial-review` and `blood-upgrade` are about the code. `problems` is about the content: it leads from research to a solved file, and stops where a person has to review it.
+
 ## First use
 
 1. `scripts/setup_blood.sh`. Needs Python 3.11 or later, git 2.38 or later, curl, clang, and Node for the tests of the opencode plugin.

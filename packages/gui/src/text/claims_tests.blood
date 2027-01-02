@@ -1,0 +1,47 @@
+/// The words with which files of other languages call a line right or wrong, with the core that looks for them.
+namespace tengen.gui
+
+priv fn draft_with(comments: str) -> tengen.core.Draft fails { tengen.core.BadSgf, tengen.core.BadProblem } {
+    let corner = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+    tengen.core.Draft.read(tengen.core.Sgf.read(std.bytes.of_str("(;$corner$comments)"))?, result_words())?
+}
+
+/// The first move of the solution.
+priv fn solved_by(d: tengen.core.Draft) -> str fails { tengen.core.BadProblem, std.NotFound } {
+    let target = d.touch(tengen.core.Points.none(), tengen.core.Point.at(0, 1).get()?)
+    let p = tengen.core.Problem.read(d.finish("a", .Elementary, target)?)?
+    if p.solution()[0].play is .Play(at) { at.name() } else { "" }
+}
+
+test "given a file with Chinese marks whose main line fails, when it is read, then the other line is the solution" {
+    // Given
+    let comments = "(;B[aa];W[ba]C[失败。])(;B[ba]C[【正解】])"
+
+    // When
+    let d = draft_with(comments)?
+
+    // Then
+    assert solved_by(d)? == "B19" && d.has_mistakes()
+}
+
+test "given a Korean sentence with the sound of a mark in it, when the file is read, then its line is not the solution" {
+    // Given
+    let comments = "(;B[aa];W[ba]C[흑은 정해진 대로 죽습니다])(;B[ba]C[정답입니다.])"
+
+    // When
+    let d = draft_with(comments)?
+
+    // Then
+    assert solved_by(d)? == "B19" && !d.has_mistakes()
+}
+
+test "given a file with Japanese marks, when one says that it is not right, then that line fails" {
+    // Given
+    let comments = "(;B[aa];W[ba]C[不正解です。])(;B[ba]C[「正解」])"
+
+    // When
+    let d = draft_with(comments)?
+
+    // Then
+    assert solved_by(d)? == "B19" && d.has_mistakes()
+}

@@ -95,6 +95,23 @@ fn english(t: Text) -> str {
         .Unreviewed => "Not reviewed"
         .UnreviewedNote => "Only a program has checked this problem. No person has reviewed it or its level yet, so its results count in no statistics."
         .NoProblems => "There are no problems at this level yet."
+        .OwnProblems => "My problems"
+        .OwnNote => "Graded by the variations of your file. They count in no statistics."
+        .ImportProblems => "Import problems"
+        .DraftBoard => "The problem"
+        .DraftStake => "What is it about"
+        .DraftTouch => "Click the stones that are to live or to be killed."
+        .DraftLevel => "How hard is it"
+        .DraftGrading { mistakes } => if mistakes { "Other moves that the file calls wrong fail. A move that is not in the file is not graded." } else { "The file has only the solution. Another move is not graded." }
+        .DraftsLeftOut { n } => if n == 1 { "1 position without a clear solution is left out." } else { "$n positions without a clear solution are left out." }
+        .DraftsCut { n } => if n == 1 { "Only the first position could be read. The file has more." } else { "Only the first $n positions were read. The file has more." }
+        .KeepDraft => "Add"
+        .SkipDraft => "Skip"
+        .StopImport => "Stop here"
+        .ForgetSure => "Delete this problem?"
+        .NoSolutionInFile => "This file has no problem with a clear solution. The app does not guess one: the file needs the moves that solve it."
+        .EncodingUnknown => "The comments of this file are in an encoding that the app cannot read, and they may say what is right. Save it as UTF-8 and try again."
+        .WrongStakes => "The solution of the file captures these stones, although they are to live. Choose others."
         .ShowHint { step } => if step <= 1 { "Show the idea" } else if step == 2 { "Show the stones that matter" } else { "Show the first move" }
         .HintStones => "The stones that matter have a triangle."
         .HintMove { at } => "The first move is ${at.name()}. It has a ring."

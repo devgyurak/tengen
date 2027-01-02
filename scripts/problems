@@ -2,7 +2,8 @@
 # The solver for life-and-death problems and for lessons (packages/solver/):
 #   scripts/problems check content/problems/*.sgf      solves each problem completely and compares it with its file
 #   scripts/problems lessons content/lessons/*.sgf     checks what the pages of each lesson claim, and their exercises
-#   scripts/problems trees content/lessons/*.sgf       writes the trees of the exercises into the files
+#   scripts/problems trees FILE...                     writes the trees of exercises, or of a problem without moves, into the files
+#   scripts/problems show content/problems/*.sgf       draws the start of each problem as text
 #   scripts/problems reviewed content/*/*.sgf          names those that no person has reviewed
 #   scripts/problems find SEED TRIES LENGTH            prints new candidates, one in a line
 set -euo pipefail

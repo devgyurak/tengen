@@ -1,0 +1,364 @@
+namespace tengen.core
+
+/// Black to play. B19 lives with A19 and C19 as eyes.
+priv const CORNER: str = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+
+priv fn draft_of(root: str, lines: str) -> Draft fails { BadSgf, BadProblem } { Draft.read(Sgf.read(std.bytes.of_str("(;$root$CORNER$lines)"))?, ResultWords {})? }
+
+/// The first moves with their results further down: + solved, - failed.
+priv fn first_moves(d: Draft) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in d.tree[0].children {
+        let sign = if first_solved(d.tree, c) is .Some(_) { "+" } else { "-" }
+        if d.tree[c].turn is .Some(t) { if t.play is .Play(p) { out.push("${p.name()}$sign") } }
+    }
+    move out
+}
+
+test "given a file of goproblems.com, when it is read, then every line without RIGHT is wrong" {
+    // Given
+    let lines = "(;B[ba]C[RIGHT])(;B[aa];W[ba])(;B[ca];W[ba]C[dead])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+", "A19-", "C19-"]
+}
+
+test "given a file that says correct of one line and wrong of another, when it is read, then a third line is left out" {
+    // Given
+    let lines = "(;B[ba]C[Correct!])(;B[aa]C[Incorrect.];W[ba])(;B[ca];W[ba])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+", "A19-"]
+}
+
+test "given a file that says nothing about its lines, when it is read, then only the main line solves it" {
+    // Given
+    let lines = "(;B[ba];W[ja])(;B[ca];W[ba])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+"] && !d.has_mistakes()
+}
+
+test "given a move with two answers, when only the second leads to the solution, then that one is the answer" {
+    // Given
+    let lines = "(;B[ba](;W[ja];B[ca]C[Wrong.])(;W[ka];B[aa]C[Correct.]))(;B[ca];W[ba]C[Wrong.])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+", "C19-"] && d.tree[d.tree[0].children[0]].children.len() == 1
+}
+
+test "given a file that names the wrong side to move, when it is read, then the first move decides" {
+    // Given
+    let lines = ";B[ba]"
+
+    // When
+    let d = draft_of("PL[W]", lines)?
+
+    // Then
+    assert d.start().turn() == .Black
+}
+
+test "given a position without moves, when it is read, then there is nothing to grade by" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;$CORNER)"))?
+
+    // When
+    let read = try Draft.read(sgf, ResultWords {})
+
+    // Then
+    assert read is .Err(.NoSolution)
+}
+
+test "given a whole game, when it is read, then it is no problem" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;SZ[19]${long_line()})"))?
+
+    // When
+    let read = try Draft.read(sgf, ResultWords {})
+
+    // Then
+    assert read is .Err(.NoSolution)
+}
+
+/// Seventy moves, each on a point of its own.
+priv fn long_line() -> str {
+    let out = ""
+    for i in 0..70u64 { if Point.at(i % 19, 5 + 2 * (i / 19)) is .Some(p) { out.push(if i % 2 == 0 { ";B[${p.sgf()}]" } else { ";W[${p.sgf()}]" }) } }
+    out
+}
+
+test "given a solution that takes stones, when it is read, then those stones are the guess" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;AB[ab]AW[aa];B[ba])"))?
+
+    // When
+    let d = Draft.read(sgf, ResultWords {})?
+
+    // Then
+    assert d.guess == Points.of([pt(0, 0)]) && d.goal(d.guess) == .Some(.Kill)
+}
+
+test "given stones of one side as the target, when a stone of the other side is touched, then only its chain is the target" {
+    // Given
+    let d = draft_of("", ";B[ba]")?
+    let black = d.touch(Points.none(), pt(0, 1))
+
+    // When
+    let white = d.touch(black, pt(0, 2))
+
+    // Then
+    assert black.len() == 5 && white.len() == 7 && d.goal(white) == .Some(.Kill)
+}
+
+test "given a draft, when it is finished, then the app reads it as a problem of the user" {
+    // Given
+    let d = draft_of("", "(;B[ba]C[RIGHT])(;B[aa];W[ba])")?
+
+    // When
+    let p = Problem.read(d.finish("a ] file", .Advanced, d.touch(Points.none(), pt(0, 1)))?)?
+
+    // Then
+    assert p.review == .Own && p.level == .Advanced && p.goal == .Live && p.source == "a ] file" && p.tree().len() == 4
+}
+
+test "given the same problem twice, when it is finished with another level, then it keeps its name" {
+    // Given
+    let d = draft_of("", ";B[ba]")?
+    let target = d.touch(Points.none(), pt(0, 1))
+
+    // When
+    let first = Problem.read(d.finish("a", .Advanced, target)?)?
+    let second = Problem.read(d.finish("b", .Elementary, target)?)?
+
+    // Then
+    assert first.id == second.id
+}
+
+test "given a solution that loses the stones that shall live, when it is finished, then it is refused" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;AB[aa]AW[ab];B[ss];W[ba])"))?
+    let d = Draft.read(sgf, ResultWords {})?
+
+    // When
+    let read = try d.finish("a", .Elementary, Points.of([pt(0, 0)]))
+
+    // Then
+    assert read is .Err(.TargetLost { .. })
+}
+
+test "given a collection, when all its trees are read, then text between them does no harm" {
+    // Given
+    let bytes = std.bytes.of_str("(;B[aa])\n some text\n(;W[bb](;B[cc])(;B[dd]))")
+
+    // When
+    let all = Sgf.read_all(bytes)?.trees
+
+    // Then
+    assert all.len() == 2 && all[1].len() == 3
+}
+
+test "given a collection whose second tree is cut off, when it is read, then the first one is there" {
+    // Given
+    let bytes = std.bytes.of_str("(;B[aa])(;W[bb]")
+
+    // When
+    let all = Sgf.read_all(bytes)?.trees
+
+    // Then
+    assert all.len() == 1
+}
+
+test "given a word about results in the middle of a comment, when the file is read, then that line gets no grade" {
+    // Given
+    let denied = "(;B[ba]C[Correct])(;B[aa];W[ba]C[This is not correct.])"
+    let other = "(;B[ba]C[Correct])(;B[aa];W[ba]C[Black dies. The correct move is B19.])"
+    let named = "(;B[ba]C[Correct])(;B[aa];W[ba]C[Correct: B19])"
+
+    // When / Then
+    assert first_moves(draft_of("", denied)?) == ["B19+"]
+    assert first_moves(draft_of("", other)?) == ["B19+"]
+    assert first_moves(draft_of("", named)?) == ["B19+"]
+}
+
+test "given a main line whose comment may call it wrong, when the file is read, then it is not taken for the solution" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;$CORNER(;B[aa]C[I think this is wrong];W[ba])(;B[ba]))"))?
+
+    // When
+    let read = try Draft.read(sgf, ResultWords {})
+
+    // Then
+    assert read is .Err(.NoSolution)
+}
+
+test "given a comment that begins with the result, when it goes on about other moves, then the first word counts" {
+    // Given
+    let lines = "(;B[ba]C[Correct. All other moves are wrong.])(;B[aa];W[ba]C[(Wrong!) Dead.])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+", "A19-"]
+}
+
+test "given RIGHT somewhere in a file, when other words are in it too, then only RIGHT counts" {
+    // Given
+    let lines = "(;B[ba]C[Not wrong to start here];W[ja];B[aa]C[RIGHT])(;B[ca];W[ba]C[B19 was the correct move])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+", "C19-"]
+}
+
+test "given comments in an encoding that is not read, when nothing else says who wins, then the file is refused" {
+    // Given
+    let bytes: Vec<u8> = []
+    bytes.append_copy(std.bytes.of_str("(;CA[GB2312]$CORNER(;B[aa];W[ba]C["))
+    bytes.append_copy([0xca, 0xa7, 0xb0, 0xdc])
+    bytes.append_copy(std.bytes.of_str("])(;B[ba]))"))
+    let sgf = Sgf.read(bytes)?
+
+    // When
+    let read = try Draft.read(sgf, ResultWords {})
+
+    // Then
+    assert read is .Err(.Encoding)
+}
+
+test "given a move that stands twice among its siblings, when only the second leads to RIGHT, then the move solves it" {
+    // Given
+    let lines = "(;B[ba];W[ka])(;B[ba];W[ka];B[aa]C[RIGHT])(;B[ca];W[ba];B[ma]C[RIGHT])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+", "C19+"]
+}
+
+test "given a bad move of the opponent, when the file is read, then the player is not blamed for it" {
+    // Given
+    let lines = "(;B[ba]C[Correct])(;B[ca];W[ja]BM[1];B[ba]C[Correct])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+", "C19+"]
+}
+
+test "given two moves that solve it, when the problem is finished, then the first of the file is the solution" {
+    // Given
+    let d = draft_of("", "(;B[ba]C[RIGHT])(;B[ca]C[RIGHT])")?
+
+    // When
+    let p = Problem.read(d.finish("a", .Elementary, d.touch(Points.none(), pt(0, 1)))?)?
+
+    // Then
+    assert p.solution()[0].play == .Play(pt(1, 0))
+}
+
+test "given one tree with two positions as variations, when it is taken apart, then each is read by its own marks" {
+    // Given
+    let sgf = Sgf.read(std.bytes.of_str("(;SZ[19]C[Two problems](;$CORNER;B[ba])(;AB[ab]AW[aa];B[ba]C[RIGHT]))"))?
+
+    // When
+    let parts = Draft.positions(sgf)
+
+    // Then
+    assert parts.len() == 2
+    assert first_moves(Draft.read(parts[0], ResultWords {})?) == ["B19+"] && Draft.read(parts[1], ResultWords {})?.guess.len() == 1
+}
+
+test "given a mistake only below an answer that is not used, when the file is read, then it promises no mistakes" {
+    // Given
+    let lines = "(;B[ba](;W[ja];B[aa]C[Correct.])(;W[ka];B[ca]C[Wrong.]))"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert !d.has_mistakes()
+}
+
+test "given the same file with another target, when it is finished, then it is another problem" {
+    // Given
+    let d = draft_of("", ";B[ba]")?
+
+    // When
+    let live = Problem.read(d.finish("a", .Advanced, d.touch(Points.none(), pt(0, 1)))?)?
+    let kill = Problem.read(d.finish("a", .Advanced, d.touch(Points.none(), pt(0, 2)))?)?
+
+    // Then
+    assert live.id != kill.id
+}
+
+test "given a move with a weak answer and a refutation, when the file is read, then the move gets no grade" {
+    // Given
+    let lines = "(;B[ba]C[RIGHT])(;B[aa](;W[ca];B[ba]C[RIGHT])(;W[ba]))"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+"]
+}
+
+test "given an answer without a word about its end, when another one leads to the solution, then the move gets no grade" {
+    // Given
+    let lines = "(;B[ba]C[Correct.])(;B[aa](;W[ca];B[ba]C[Correct.])(;W[ba]))"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+"]
+}
+
+test "given Right in small letters, when it begins a comment, then that line is the solution and not the main line" {
+    // Given
+    let lines = "(;B[aa];W[ba])(;B[ba]C[Right])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+"]
+}
+
+test "given a comment about the right side, when the file says nothing about results, then the main line still counts" {
+    // Given
+    let lines = "(;B[ba]C[The stone on the right is safe])(;B[aa];W[ba])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+"]
+}
+
+test "given a main line that the rules do not allow, when another line is RIGHT, then the problem is read" {
+    // Given
+    let lines = "(;B[ab])(;B[ba]C[RIGHT])"
+
+    // When
+    let d = draft_of("", lines)?
+
+    // Then
+    assert first_moves(d) == ["B19+"]
+}

@@ -18,6 +18,7 @@ scripts/setup_blood.sh                       # install the pinned compiler (once
 scripts/blood check | lint | test            # always this wrapper, never a `blood` from PATH
 scripts/blood test -k "<part of a name>"     # only these tests while fixing
 scripts/blood guide <topic>                  # language and library reference
+scripts/problems                             # solve, draw and check problems and lessons (skill `problems`)
 python3 scripts/agentic/checks.py            # the whole gate; or some of: static architecture docs blood selftest
 python3 scripts/agentic/architecture.py      # only the architecture guard
 python3 scripts/agentic/doc_sync.py check    # only doc sync; `related <file>` names the documents of a file
@@ -63,6 +64,7 @@ Read the rule before you edit. In all three tools the edit hook also puts it int
 | `blood` | Any doubt about Blood syntax, types or its packages |
 | `doc-sync` | The gate reports a document, or a package is added |
 | `adversarial-review` | Before finishing a change to code, hooks or checks |
+| `problems` | Researching, designing and checking life-and-death problems and lessons |
 | `blood-upgrade` | Moving to another compiler version |
 
 **Work in the main session.** It has the context, so it explores, looks up Blood, implements, writes tests and updates docs itself, also when a task has several parts. The only subagent is `adversarial-reviewer`, because it needs a fresh context that does not know the author's conclusions. The guard hook stops or questions any other.

@@ -295,3 +295,60 @@ test "given a KataGo that the user chose and its threads, when the app starts ag
         assert found.engine == files && found.threads == 12
     }
 }
+
+priv fn name_of_file(e: tengen.app.Event) -> str { if e is .ProblemsOpened { name, .. } { name.clone() } else { "" } }
+
+priv fn own_problem() -> Vec<u8> {
+    std.bytes.of_str("(;SZ[19]PL[B]AB[ab]AW[aa]TGID[own-1]TGVE[1]TGSO[a.sgf]TGPE[own use]TGLV[elementary]TGGO[kill]TGAC[file]TGRV[own]TGTA[aa];B[ba]TGRE[solved])")
+}
+
+test "given a problem of the user, when the app starts again, then it is there until it is deleted" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        prepare()?
+        save_problem("own-1", own_problem())?
+        save_problem("own-1", own_problem())?
+
+        // When
+        let before = load()?
+        delete_problem("own-1")?
+        let after = load()?
+
+        // Then
+        assert before.own.len() == 1 && before.own[0].id == "own-1" && after.own.is_empty()
+    }
+}
+
+test "given a database from before problems could be brought along, when it is prepared, then its games stay" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
+        // Given
+        let first = migrations()
+        first.truncate(1)
+        let _ = sql.migrate(first)?
+        save_game(a_game(7))?
+
+        // When
+        prepare()?
+        let now = load()?
+
+        // Then
+        assert now.games.len() == 1 && now.own.is_empty()
+    }
+}
+
+test "given a file with problems that the user picks, when it is opened, then its name comes with it" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory, std.sys.SystemFs, std.sys.SystemEnv, ui.desktop.Host.Memory, ui.desktop.CredentialHost.Memory } {
+        // Given
+        let folder = std.test.TempDir.new()?
+        defer folder.close_quiet()
+        let path = folder.join("corner.sgf")?
+        std.sys.Fs.write(path, std.bytes.of_str("(;B[aa])"))?
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some([path]))
+
+        // When
+        let event = carry_out(.PickProblems).get()?
+
+        // Then
+        assert name_of_file(event) == "corner.sgf"
+    }
+}

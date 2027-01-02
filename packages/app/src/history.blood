@@ -99,14 +99,14 @@ pub fn retention(results: Vec<Tried>, level: tengen.core.Level) -> Retention {
 }
 
 /// The problem to solve after this one: of the same level, first what is due, then what was never solved. Nothing when the
-/// level has no other.
+/// level has no other. The problems of the user stand in one group, whatever their levels are.
 pub fn next_problem(problems: Vec<tengen.core.Problem>, results: Vec<Tried>, now: tengen.core.Problem, today: i64) -> Option<u64> {
     let from: u64 = 0
     for i in 0..problems.len() { if problems[i].id == now.id { from = i } }
     for wanted in [Standing.Due, Standing.New, Standing.Later, Standing.Solved] {
         for step in 1..problems.len() {
             let i = (from + step) % problems.len()
-            if problems[i].level == now.level && standing(results, problems[i], today) == wanted { return .Some(i) }
+            if (problems[i].level == now.level || now.review == .Own) && standing(results, problems[i], today) == wanted { return .Some(i) }
         }
     }
     .None

@@ -7,7 +7,7 @@
 ///   `ko:...`, `ja:...`, TGRV who reviewed it.
 /// In the first node of a page, beside the stones, the player in turn and letters on points (LB):
 ///   TGTX the words, TGAF the words once the exercise is solved, TGNO points where the player in turn may not play after the
-///   moves that are shown, TGCL what is claimed about the stones in TGTA (alive, dead or seki), TGAI what the exercise asks
+///   moves that are shown, TGCL what is claimed about the stones in TGTA (alive, dead, seki or joined), TGAI what the exercise asks
 ///   for, and TGMV within how many moves of both sides. In a node where an exercise ends: TGRE solved or failed.
 namespace tengen.core
 

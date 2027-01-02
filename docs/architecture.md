@@ -62,6 +62,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `line` | `MainLine` and `Branch` are two types, so code for explanations cannot change a game. `PositionId` names a position in a request and its answer |
 | `record` | A game: an SGF with rules, komi, moves, result and bookmarks. Rules that it does not name are for the user to choose |
 | `problem` | A problem, its reviewed tree, and attempts at it. A move outside the tree gets no verdict |
+| `draft` | A problem in a file of the user: which lines its marks call right or wrong, its target and goal, and the file that the app keeps |
 | `lesson` | A lesson and its pages: words, a board, moves to look at, or an exercise (`Drill`) |
 
 ## The use cases
@@ -77,6 +78,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `study` | A question with its evidence, and the check of an explanation |
 | `history` | Results of problems: what is due again, which problem comes next, and the number that shows learning |
 | `katago` | Which KataGo runs, what happens when it does not, and when it is measured |
+| `own` | Problems that the user brings along: asking about them one by one, keeping and deleting them |
 | `lessons` | A lesson that is open, and the recommended way through a level (`course`) |
 | `view` | What KataGo can show about a game without being asked: recommended moves, areas and the lead after each move. Nothing of it is there in a problem |
 
@@ -139,6 +141,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 - The schema is a list of migrations. A new version is added at the end and tested with a database of the version before. A file of a newer app is refused, not changed; the app then runs without saving and says so.
 - API keys are in the keychain of macOS only, one for each origin of a service. A key is read for a request to the LLM and never kept in the state. Reading can make the system ask the user, so which origins have a key is written in the settings, by name only (`Settings.keys`).
 - Problems are files `content/problems/*.sgf`. One that `core` refuses is skipped and named in the log. The gate solves every problem again ([problems](problems.md)), so a release cannot contain one. Lessons are `content/lessons/*.sgf` and are treated alike.
+- Problems that the user imported are in the table `problems`, as the file that `core` wrote for them. They are never sent anywhere or put into a release.
 - Files of the user are read up to 2 MB, and only when the user picks them in the dialog of the system.
 
 ## The window
@@ -154,6 +157,7 @@ The guard sees structure, not meaning. Whether a use case keeps the promises bel
 | `board` | The board: points to places and back (`Grid`), everything marked on it (`marks`), and the small boards of problems and variations (`draw_diagram`) |
 | `compose`, `flow` | Places to write, and how a text is parted into lines, with the moves in it that can be clicked |
 | `chat` | The chat beside the board: task, hints, result, count, questions with the steps of their answers, and the field for the next one |
+| `own` | The page that asks about an imported problem |
 | `lessons` | The page of a lesson, the lessons in the explorer, and the three recommended steps on the home page |
 | `start` | The home page (the next problem and the last game as two boards, `going_on`, what is due, a bar for each level) and the introduction of the first start |
 | `pages` | Problems, new game, and the settings in four parts (`Part`) |

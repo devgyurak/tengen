@@ -124,7 +124,7 @@ fn tree_within(page: tengen.core.LessonPage, most: u64) -> Vec<Step> fails { Uns
 
 priv fn is_solved(x: Step) -> bool { x.verdict == .Some(.Solved) || x.next.any({ y => is_solved(y) }) }
 
-priv fn steps_of(v: Solved, nodes: Vec<Node>) -> Vec<Step> {
+fn steps_of(v: Solved, nodes: Vec<Node>) -> Vec<Step> {
     let out: Vec<Step> = []
     for n in nodes { out.push(Step { point: v.area.points[n.point], verdict: n.verdict, next: steps_of(v, n.next) }) }
     move out

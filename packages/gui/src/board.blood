@@ -381,6 +381,8 @@ struct Signs {
     latest: Option<tengen.core.Point> = .None
     /// The stone that a click would put there.
     preview: Option<(tengen.core.Point, tengen.core.Color)> = .None
+    /// The stones that a problem is about, with the same square as on the large board.
+    target: tengen.core.Points = tengen.core.Points.none()
 }
 
 /// The part of the board that a diagram of this size shows, when it has to show these points.
@@ -452,6 +454,7 @@ fn draw_diagram(position: tengen.core.Position, moves: Vec<tengen.core.Turn>, wh
             v.col_at("stone", i, ui.Box { w: .Hug, pad: ui.Insets { left: middle.x - size / 2.0, top: middle.y - size / 2.0 } }) { mut v =>
                 v.row("in", ui.Box.fixed(size, size).with_align(.Center).with_justify(.Center).with_style(if shown == .Black { styles.0 } else { styles.1 })) { mut v =>
                     if number > 0 && cell >= READABLE { v.label_styled("$number", v.style(ui.Style { font: ui.Font.sized(cell * 0.56, 2), color: .Some(color_of(on_stone(shown))) })) }
+                    if signs.target.has(p) { v.rect("target", ui.Box.fixed(cell * target_size(false), cell * target_size(false)).with_style(v.style(ui.Style { border: .Some(color_of(on_stone(shown))), border_w: 2.0 }))) }
                     if signs.latest == .Some(p) { v.rect("latest", ui.Box.fixed(cell * 0.44, cell * 0.44).with_style(v.style(ui.Style { border: .Some(color_of(on_stone(shown))), border_w: 2.0, corners: .Circle }))) }
                 }
             }

@@ -54,14 +54,15 @@ fn commands(s: tengen.app.State, u: Ui, query: str) -> Vec<Command> {
     for l in tengen.core.LEVELS { all.push(Command { sign: "square.grid.3x3", name: look.say(.LevelName(l)), detail: look.say(.Problems), msg: .PickLevel(l) }) }
     all.push(Command { sign: "clock", name: look.say(.Records), detail: "$go", msg: .Act(.Go(.Records)) })
     all.push(Command { sign: "folder", name: look.say(.OpenFile), detail: "$go", msg: .Act(.Import) })
+    all.push(Command { sign: "folder", name: look.say(.ImportProblems), detail: "$go", msg: .Act(.ImportProblems) })
     all.push(Command { sign: "gearshape", name: look.say(.Settings), detail: "$go", msg: .Act(.Go(.Settings)) })
     for p in PARTS { all.push(Command { sign: "gearshape", name: look.say(.PartName(p)), detail: look.say(.Settings), msg: .OpenPart(p) }) }
     all.push(Command { sign: "sidebar.left", name: look.say(.Sidebar), detail: "$go", msg: .Explorer })
     if s.screen == .Board && s.table != .Empty { all.push(Command { sign: "sidebar.right", name: look.say(.ChatTitle), detail: look.say(.Board), msg: .Chat }) }
     for l in s.lessons { all.push(Command { sign: "book", name: l.name.show_in(look.language), detail: "${look.say(.Lessons)} ${look.say(.LevelName(l.level))}", msg: .Act(.OpenLesson { id: l.id.clone() }) }) }
-    for p in s.problems {
+    for list in [s.problems.clone(), s.own.clone()] { for p in list {
         all.push(Command { sign: "scope", name: "${problem_name(look, s, p)}  ${look.say(.TaskShort { turn: p.start().turn(), goal: p.goal })}", detail: look.say(.Problems), msg: .Act(.OpenProblem { id: p.id.clone() }) })
-    }
+    } }
     for i in 0..s.games.len() {
         let g = s.games[s.games.len() - 1 - i].clone()
         let players = look.say(.Players { black: player_name(look, g.me, .Black, g.black), white: player_name(look, g.me, .White, g.white) })

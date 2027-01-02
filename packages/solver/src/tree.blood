@@ -108,3 +108,14 @@ fn Solved.refutation(v: Solved, side: Side, s: u64) -> Option<Way> {
     }
     move best
 }
+
+/// What the solver finds out about a position that somebody drew.
+pub struct Drawn { pub steps: Vec<Step>, pub length: u64, pub right: u64 }
+
+/// The tree of a problem whose file has only the position, the target and the goal. None when it is no problem: the side that
+/// moves first does not win, or wins also without moving, or everything hangs on a ko or a seki.
+pub fn tree_of_problem(p: tengen.core.Problem) -> Option<Drawn> fails { NoArea, TooLarge } {
+    let v = solution(p)?
+    let .Some(found) = v.problem(if p.goal == .Kill { .Attacker } else { .Defender }) else { return .None }
+    .Some(Drawn { steps: steps_of(v, found.tree), length: found.length, right: found.right })
+}

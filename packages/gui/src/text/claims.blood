@@ -183,3 +183,11 @@ priv fn is_one_of(code: u32, signs: str) -> bool {
     }
     false
 }
+
+/// How comments in SGF files of these languages call a line right or wrong.
+pub fn result_words() -> tengen.core.ResultWords {
+    let out = tengen.core.ResultWords {}
+    for w in ["正解", "正解图", "正解圖", "正解図", "正解です", "正確", "正确", "成功", "정답", "정답입니다", "정답도", "정해", "정해도"] { out.right.push("$w") }
+    for w in ["失敗", "失敗圖", "失敗図", "失敗です", "失败", "失败图", "错误", "錯誤", "不正解", "不正解です", "不正確", "不正确", "실패", "실패입니다", "실패도", "오답", "오답입니다"] { out.wrong.push("$w") }
+    move out
+}

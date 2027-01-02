@@ -1,0 +1,137 @@
+/// Problems that the user brings along. The file says who wins, the user says which stones it is about and how hard it is,
+/// and the app adds nothing. They stand in a group of their own and count in no numbers of a level.
+namespace tengen.app
+
+/// Problems of a file that wait for the user.
+pub struct Drafting {
+    pub all: Vec<tengen.core.Draft>
+    /// The one that is asked about now.
+    pub at: u64 = 0
+    pub target: tengen.core.Points
+    /// Nothing until the user has chosen one. It stays for the next problem of the same file.
+    pub level: Option<tengen.core.Level> = .None
+    /// The name of the file, as the source.
+    pub name: str
+    /// How many parts of the file are no problem that can be graded.
+    pub left_out: u64
+    /// The file has more than what was read: it is broken from there on, or has very many.
+    pub is_cut: bool = false
+    /// How many were taken.
+    pub taken: u64 = 0
+}
+
+/// Why no problem could be read from a file.
+@derive(Copy, Eq, Show)
+pub enum NoDraft {
+    /// Not even the record can be read.
+    Record(tengen.core.BadRecord)
+    /// The file has positions, but none with a move that certainly solves it.
+    NoSolution
+    /// Its comments cannot be read, and they may say who wins.
+    Encoding
+    /// With these stones the solution of the file makes no sense: they are captured although they are to live.
+    WrongStones
+}
+
+pub fn Drafting.now(d: Drafting) -> tengen.core.Draft { d.all[d.at].clone() }
+
+fn State.take_problems(mut s: State, name: str, bytes: Vec<u8>) {
+    let file = tengen.core.Sgf.read_all(bytes) catch { e => {
+        s.notice = .Some(.NoDraft(.Record(.Sgf(e))))
+        return
+    } }
+    let is_cut = file.is_cut
+    let all: Vec<tengen.core.Sgf> = []
+    for tree in file.trees {
+        for part in tengen.core.Draft.positions(tree) { if all.len() < tengen.core.MOST_TREES { all.push(part.clone()) } else { is_cut = true } }
+    }
+    let found: Vec<tengen.core.Draft> = []
+    let why: NoDraft = .NoSolution
+    for sgf in all {
+        match try tengen.core.Draft.read(sgf, s.result_words) {
+            .Ok(d) => found.push(d.clone())
+            .Err(e) => {
+                if e is .Encoding { why = .Encoding }
+                // That all of it is on a smaller board is worth knowing. What else is wrong with one of many is not.
+                if e is .Record(r) { if all.len() == 1 || r == .OtherSize && why != .Encoding { why = .Record(r) } }
+            }
+        }
+    }
+    if found.is_empty() {
+        s.notice = .Some(.NoDraft(why))
+        return
+    }
+    let target = found[0].guess
+    s.drafting = .Some(Drafting { left_out: all.len() - found.len(), is_cut, all: move found, target, name: name.clone() })
+    s.screen = .Problems
+}
+
+fn State.mark_stake(mut s: State, at: tengen.core.Point) {
+    let .Some(d) = s.drafting.clone() else { return }
+    d.target = d.now().touch(d.target, at)
+    s.drafting = .Some(d)
+}
+
+fn State.rate_draft(mut s: State, l: tengen.core.Level) {
+    let .Some(d) = s.drafting.clone() else { return }
+    d.level = .Some(l)
+    s.drafting = .Some(d)
+}
+
+/// Keeps the problem that is asked about and goes on with the next one.
+fn State.keep_draft(mut s: State) {
+    let .Some(d) = s.drafting.clone() else { return }
+    let .Some(level) = d.level else { return }
+    let bytes = d.now().finish(d.name, level, d.target) catch { e => {
+        s.notice = .Some(.NoDraft(if e is .TargetLost { .. } | .WrongTarget { .WrongStones } else { .NoSolution }))
+        return
+    } }
+    // `finish` has read it once, so this does not fail.
+    let .Ok(problem) = try tengen.core.Problem.read(bytes) else {
+        s.notice = .Some(.NoDraft(.WrongStones))
+        return
+    }
+    let id = problem.id.clone()
+    // The same problem once more takes the place of the first one.
+    let there = false
+    for i in 0..s.own.len() {
+        if s.own[i].id == id {
+            s.own[i] = problem.clone()
+            there = true
+        }
+    }
+    if !there { s.own.push(problem.clone()) }
+    s.out.push(.SaveProblem { id, sgf: move bytes })
+    d.taken += 1
+    s.drafting = .Some(d)
+    s.next_draft()
+}
+
+fn State.next_draft(mut s: State) {
+    let .Some(d) = s.drafting.clone() else { return }
+    // What was wrong with the one before says nothing about the next.
+    if s.notice is .Some(.NoDraft(_)) { s.notice = .None }
+    if d.at + 1 < d.all.len() {
+        d.at += 1
+        d.target = d.now().guess
+        s.drafting = .Some(d)
+        return
+    }
+    s.drafting = .None
+}
+
+/// Takes a problem of the user away. What they did with it stays written down, and comes back with it.
+fn State.forget_problem(mut s: State, id: str) {
+    if !s.own.any({ p => p.id == id }) { return }
+    s.own.retain { p => p.id != id }
+    s.out.push(.DeleteSavedProblem { id: id.clone() })
+    let tabs: Vec<u64> = []
+    for x in s.parked { if x.table == .Problem && x.solving[0].attempt.problem().id == id { tabs.push(x.tab) } }
+    if s.table == .Problem && s.solving[0].attempt.problem().id == id { tabs.push(s.tab) }
+    let screen = s.screen
+    for t in tabs { s.close(t) }
+    s.screen = if s.table == .Empty && screen == .Board { .Problems } else { screen }
+}
+
+/// The problems among which the next one is looked for: those of the user, or those of the app.
+fn State.shelf_of(s: State, p: tengen.core.Problem) -> Vec<tengen.core.Problem> { if p.review == .Own { s.own.clone() } else { s.problems.clone() } }

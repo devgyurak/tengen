@@ -4,7 +4,8 @@
 /// What SGF has no property for is in properties that start with TG, in the root:
 ///   TGID identifier, TGVE version, TGSO source, TGPE grounds for use, TGLV level, TGGO live or kill, TGAC accepted result,
 ///   TGTA target stones, TGKE stones and points that matter for the second hint, TGHE the idea as `en:...`, `zh:...`,
-///   `ko:...`, `ja:...`, TGRV who reviewed it: `machine` or `human:<name>:<day>`.
+///   `ko:...`, `ja:...`, TGRV who reviewed it: `machine` or `human:<name>:<day>`. A problem that the
+///   user brought along has `own` there and `file` in TGAC; it has no TGKE and no TGHE (`draft.blood`).
 /// and in a node where the result is certain: TGRE solved or failed.
 namespace tengen.core
 
@@ -47,6 +48,8 @@ pub enum Review {
     /// Calculated to the end by a program. Nobody has looked at it, so it is not for a release.
     Machine
     Human { by: str, day: str }
+    /// A problem that the user brought along. It is graded by the variations of its file and never leaves this computer.
+    Own
 }
 
 /// A certain result of a problem.
@@ -98,17 +101,34 @@ pub enum BadProblem {
     /// There is no way to solve it, or no reviewed mistake.
     NoSolution
     NoRefutation
+    /// A file of the user has comments in an encoding that is not read, and they may say who wins.
+    Encoding
 }
 
 pub fn Problem.read(bytes: Vec<u8>) -> Problem fails { BadProblem } {
+    let out = read_problem(bytes)?
+    out.check()?
+    move out
+}
+
+/// Reads a file that may have no moves yet, for the program that writes them. The position and the target have to be right.
+pub fn Problem.draft(bytes: Vec<u8>) -> Problem fails { BadProblem } {
+    let out = read_problem(bytes)?
+    out.check_target()?
+    move out
+}
+
+priv fn read_problem(bytes: Vec<u8>) -> Problem fails { BadProblem } {
     let sgf = Sgf.read(bytes) catch { e => fail BadProblem.Record(.Sgf(e)) }
     // Research in a problem is always by Chinese rules: a move inside one's own territory then costs nothing.
     let rules = Rules.Chinese
     let record = Record.open(sgf.clone(), rules, rules.usual_komi()) catch { e => fail BadProblem.Record(e) }
     let start = record.at(0)
     let .Some(version) = number(required(sgf, "TGVE")?) else { fail BadProblem.Unreadable { name: "TGVE" } }
-    if required(sgf, "TGAC")? != "unconditional" { fail BadProblem.Unreadable { name: "TGAC" } }
-    let out = Problem {
+    let review = review_of(required(sgf, "TGRV")?)?
+    let own = review == .Own
+    if required(sgf, "TGAC")? != (if own { "file" } else { "unconditional" }) { fail BadProblem.Unreadable { name: "TGAC" } }
+    Problem {
         id: required(sgf, "TGID")?
         version
         source: required(sgf, "TGSO")?
@@ -120,14 +140,12 @@ pub fn Problem.read(bytes: Vec<u8>) -> Problem fails { BadProblem } {
             _ => fail BadProblem.Unreadable { name: "TGGO" }
         }
         target: points_of(sgf, "TGTA")?
-        key: points_of(sgf, "TGKE")?
-        idea: words_of(sgf, 0, "TGHE")?
-        review: review_of(required(sgf, "TGRV")?)?
+        key: if own { Points.none() } else { points_of(sgf, "TGKE")? }
+        idea: if own { Words { english: "", chinese: "", korean: "", japanese: "" } } else { words_of(sgf, 0, "TGHE")? }
+        review
         start
         tree: tree_of(sgf)?
     }
-    out.check()?
-    move out
 }
 
 priv fn required(s: Sgf, name: str) -> str fails { BadProblem } {
@@ -207,6 +225,7 @@ priv fn words_in(s: Sgf, node: u64, name: str, prefix: str) -> str fails { BadPr
 
 priv fn review_of(text: str) -> Review fails { BadProblem } {
     if text == "machine" { return .Machine }
+    if text == "own" { return .Own }
     let parts = text.split(":")
     if parts.len() != 3 || parts[0] != "human" || parts[1].len == 0 || parts[2].len != 10 {
         fail BadProblem.Unreadable { name: "TGRV" }
@@ -237,14 +256,19 @@ priv fn tree_of(s: Sgf) -> Vec<Branching> fails { BadProblem } {
     move out
 }
 
-priv fn Problem.check(p: Problem) fails { BadProblem } {
+/// The stones to save are those of the player, the stones to kill those of the opponent. Returns whose they are.
+priv fn Problem.check_target(p: Problem) -> Color fails { BadProblem } {
     let mine = p.start.turn()
-    // The stones to save are those of the player, the stones to kill those of the opponent.
     let owner = match p.goal { .Live => mine, .Kill => mine.other() }
     if p.target.is_empty() { fail BadProblem.WrongTarget }
     for at in p.target.list() {
         if p.start.at(at) != .Some(owner) { fail BadProblem.WrongTarget }
     }
+    owner
+}
+
+priv fn Problem.check(p: Problem) fails { BadProblem } {
+    let owner = p.check_target()?
     let solved = false
     let failed = false
     for (node, position) in ends_of(p.start, p.tree)? {
@@ -259,7 +283,8 @@ priv fn Problem.check(p: Problem) fails { BadProblem } {
         }
     }
     if !solved { fail BadProblem.NoSolution }
-    if !failed { fail BadProblem.NoRefutation }
+    // A file of the user can have the solution only. Another move is then not graded.
+    if !failed && p.review != .Own { fail BadProblem.NoRefutation }
 }
 
 /// Plays through a whole tree and returns its last nodes, each with its position. Every move has to be legal, every end to
@@ -309,13 +334,15 @@ priv fn Problem.solution_from(p: Problem, node: u64) -> Vec<Turn> {
     out
 }
 
+priv fn Problem.solved_below(p: Problem, node: u64) -> Option<u64> { first_solved(p.tree, node) }
+
 /// The first node with the result solved at or below this one.
-priv fn Problem.solved_below(p: Problem, node: u64) -> Option<u64> {
+fn first_solved(tree: Vec<Branching>, node: u64) -> Option<u64> {
     let todo: Vec<u64> = [node]
     while !todo.is_empty() {
         let at = todo.pop() catch { NotFound => break }
-        if p.tree[at].verdict == .Some(.Solved) { return .Some(at) }
-        let children = p.tree[at].children.clone()
+        if tree[at].verdict == .Some(.Solved) { return .Some(at) }
+        let children = tree[at].children.clone()
         children.reverse()
         todo.append_copy(children)
     }

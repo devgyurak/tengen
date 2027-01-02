@@ -55,9 +55,7 @@ fn State.perform(mut s: State, move a: Action) {
                     return
                 }
             }
-            for i in 0..s.problems.len() {
-                if s.problems[i].id == id { s.open_problem(i); break }
-            }
+            for list in [s.problems.clone(), s.own.clone()] { for p in list { if p.id == id { s.open_problem(p); return } } }
         }
         .Switch { tab } => {
             if s.table != .Empty && s.tab == tab { s.screen = .Board }
@@ -73,8 +71,10 @@ fn State.perform(mut s: State, move a: Action) {
             for x in all { s.close(x) }
         }
         .NextProblem => if s.table == .Problem {
-            match next_problem(s.problems, s.results, s.solving[0].attempt.problem(), s.day) {
-                .Some(i) => s.go_to_problem(i)
+            let now = s.solving[0].attempt.problem()
+            let shelf = s.shelf_of(now)
+            match next_problem(shelf, s.results, now, s.day) {
+                .Some(i) => s.go_to_problem(shelf[i])
                 .None => s.notice = .Some(.NoOtherProblem)
             }
         }
@@ -85,7 +85,8 @@ fn State.perform(mut s: State, move a: Action) {
         }
         .Hint => if s.table == .Problem && s.solving[0].hints < 3 {
             s.open_chat()
-            s.solving[0].hints += 1
+            // A file of the user has no idea and no important stones, so the first hint is the first move.
+            if s.solving[0].attempt.problem().review == .Own { s.solving[0].hints = 3 } else { s.solving[0].hints += 1 }
             s.help()
         }
         .ShowSolution => if s.table == .Problem && s.solving[0].attempt.verdict() == .Some(.Failed) {
@@ -223,6 +224,13 @@ fn State.perform(mut s: State, move a: Action) {
         }
         .ChooseConditions { rules, komi } => if s.importing.take() is .Some(i) { s.open_record(i.sgf.clone(), rules, komi) }
         .CancelImport => s.importing = .None
+        .ImportProblems => s.out.push(.PickProblems)
+        .MarkStake(at) => s.mark_stake(at)
+        .RateDraft(l) => s.rate_draft(l)
+        .KeepDraft => s.keep_draft()
+        .SkipDraft => s.next_draft()
+        .CancelDrafts => s.drafting = .None
+        .ForgetProblem { id } => s.forget_problem(id)
         .SetLanguage(l) => {
             s.settings.language = l
             s.save_settings()
@@ -339,6 +347,7 @@ fn State.take_in(mut s: State, move e: Event) {
             s.open_saved(id, sgf)
         }
         .FileOpened { sgf } => s.import(sgf)
+        .ProblemsOpened { name, sgf } => s.take_problems(name, sgf)
         .FileSaved => s.notice = .Some(.FileSaved)
         .FileCancelled => {}
         .KeyStored { origin, there } => {
@@ -359,6 +368,7 @@ fn State.take_in(mut s: State, move e: Event) {
 
 fn State.start_with(mut s: State, move stored: Stored) {
     s.problems = stored.problems.clone()
+    s.own = stored.own.clone()
     s.lessons = stored.lessons.clone()
     s.learned = stored.learned.clone()
     s.results = stored.results.clone()
@@ -777,7 +787,7 @@ priv fn State.switch_to(mut s: State, i: u64) {
 }
 
 /// Closes something that is open. When it is on the board, the one before it takes its place, or the one after it.
-priv fn State.close(mut s: State, tab: u64) {
+fn State.close(mut s: State, tab: u64) {
     s.parked.retain { x => x.tab != tab }
     if s.table == .Empty || s.tab != tab { return }
     s.new_session(.Empty)
@@ -820,8 +830,7 @@ fn State.help(mut s: State) {
 }
 
 /// A problem takes the place of the one on the board. One that is open and not finished comes back as it was left.
-priv fn State.go_to_problem(mut s: State, index: u64) {
-    let problem = s.problems[index].clone()
+priv fn State.go_to_problem(mut s: State, problem: tengen.core.Problem) {
     for i in 0..s.parked.len() {
         if s.parked[i].table != .Problem || s.parked[i].solving[0].attempt.problem().id != problem.id { continue }
         if s.parked[i].solving[0].attempt.verdict() is .None {
@@ -838,8 +847,7 @@ priv fn State.go_to_problem(mut s: State, index: u64) {
     s.screen = .Board
 }
 
-fn State.open_problem(mut s: State, index: u64) {
-    let problem = s.problems[index].clone()
+fn State.open_problem(mut s: State, problem: tengen.core.Problem) {
     s.make_room(.Problem)
     s.solving = [s.first_try(problem)]
     s.screen = .Board

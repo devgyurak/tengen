@@ -141,3 +141,42 @@ priv fn some_moves(seed: u64, wish: Wish) -> Vec<str> {
     for _ in 0..60u64 { for c in chance.candidates(wish) { out.push(c.moves()) } }
     move out
 }
+
+/// The problem of these tests as somebody draws it: a position without moves.
+priv fn drawn(goal: str, target: str) -> tengen.core.Problem fails { tengen.core.BadProblem } {
+    let about = "TGID[x]TGVE[1]TGSO[x]TGPE[x]TGLV[introductory]TGAC[unconditional]TGKE[da]TGHE[en:x][zh:x][ko:x][ja:x]TGRV[machine]TGGO[$goal]"
+    tengen.core.Problem.draft(std.bytes.of_str("(;PL[B]${about}AW[da][ab][bb][cb][db]AB[ea][eb][ac][bc][cc][dc][ec]TGTA$target)"))?
+}
+
+test "given a position that somebody drew, when its tree is asked for, then it has the solution and both mistakes" {
+    // Given
+    let p = drawn("kill", "[da][ab][bb][cb][db]")?
+
+    // When
+    let found = tree_of_problem(p)?.get()?
+
+    // Then
+    assert found.length == 1 && found.right == 1 && found.steps.len() == 3
+}
+
+test "given a drawn position whose target belongs to the other side, when it is read, then it is refused" {
+    // Given
+    let target = "[ea]"
+
+    // When
+    let read = try drawn("kill", target)
+
+    // Then
+    assert read is .Err(.WrongTarget)
+}
+
+test "given a problem, when it is drawn as text, then its target can be told from the other stones" {
+    // Given
+    let p = drawn("kill", "[da][ab][bb][cb][db]")?
+
+    // When
+    let text = drawing(p)
+
+    // Then
+    assert text.starts_with(". . . o X . . . . . . . . . . . . . .\no o o o X .")
+}

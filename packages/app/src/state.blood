@@ -113,6 +113,7 @@ pub enum Notice {
     /// Its answer was no legal move.
     EngineConfused
     BadRecord(tengen.core.BadRecord)
+    NoDraft(NoDraft)
     /// What was entered is no address that a key may be sent to.
     BadAddress
     Store(StoreTrouble)
@@ -170,6 +171,11 @@ pub struct State {
     pub first_start: bool = false
     pub settings: Settings
     pub problems: Vec<tengen.core.Problem> = []
+    /// Those that the user brought along.
+    pub own: Vec<tengen.core.Problem> = []
+    pub drafting: Option<Drafting> = .None
+    /// How comments in files call a line right or wrong.
+    pub result_words: tengen.core.ResultWords = tengen.core.ResultWords {}
     pub lessons: Vec<tengen.core.Lesson> = []
     /// The lessons that the user has gone through.
     pub learned: Vec<str> = []

@@ -1,0 +1,362 @@
+/// A problem from a file of the user, before they have said what it is about.
+///
+/// Who wins is taken from the file and never guessed. Files say it in different ways:
+/// - `RIGHT` in a comment, as on goproblems.com: a line with it solves the problem, and by the rule of that site every other
+///   line of the file is wrong. No other word counts then.
+/// - A comment that begins with a word such as "Correct." or "Wrong!", or the property BM for a bad move of the player: only
+///   the lines marked so count.
+/// - Nothing: the main line solves it.
+/// A line about which the file says nothing is left out, and a move of it is played without a grade. So is a line whose
+/// comment has such a word somewhere else, as in "The correct move is B19": what it says of this line is not certain. And so is
+/// a move after which one answer of the opponent leads to a solution and another one does not.
+namespace tengen.core
+
+pub struct Draft {
+    priv start: Position
+    priv tree: Vec<Branching>
+    /// Stones that are taken in the solution, or none.
+    pub guess: Points
+}
+
+/// A longer line is no problem but a game.
+priv const LONGEST: u64 = 60
+
+/// The words with which comments call a line right or wrong, in small letters. Those of other languages come from whoever
+/// has the texts.
+pub struct ResultWords {
+    pub right: Vec<str> = ["correct", "correct answer", "correct move", "correct solution"]
+    pub wrong: Vec<str> = ["incorrect", "wrong", "wrong answer", "wrong move", "failure"]
+    /// Words that say it only at the beginning. Elsewhere they mean other things, as in "the stone on the right".
+    pub right_first: Vec<str> = ["right"]
+}
+
+@derive(Copy, Eq)
+priv enum Said {
+    Nothing
+    Right
+    Wrong
+    /// A word about results is there, and it is not certain that it is about this line.
+    Unclear
+}
+
+/// What the file says about its lines.
+@derive(Copy)
+priv struct Manner {
+    /// Somewhere stands `RIGHT`, so every line without it is wrong.
+    strict: bool = false
+    /// Nothing is said that could be about the main line, so it is the solution.
+    silent: bool = true
+}
+
+/// What the comment of one node says. `solver` is the side whose bad moves BM can mark.
+priv fn said_at(s: Sgf, node: u64, words: ResultWords, strict: bool, solver: Color) -> Said {
+    let comment = s.text(node, "C") ?? ""
+    if strict { return if has_word(comment, "RIGHT") { .Right } else { .Nothing } }
+    if s.has(node, "BM") && s.has(node, solver.sgf()) { return .Wrong }
+    let small = std.text.lower(comment)
+    let (right, wrong) = (words.right.any({ w => begins_with(small, w) }) || words.right_first.any({ w => begins_with(small, w) }), words.wrong.any({ w => begins_with(small, w) }))
+    if right != wrong { return if right { .Right } else { .Wrong } }
+    if right || words.right.any({ w => small.contains(w) }) || words.wrong.any({ w => small.contains(w) }) { return .Unclear }
+    .Nothing
+}
+
+/// Whether capital letters stand in a text as a word of their own.
+priv fn has_word(text: str, word: str) -> bool {
+    let part = ""
+    for c in text.chars() {
+        if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' { part.push_char(c) } else {
+            if part == word { return true }
+            part = ""
+        }
+    }
+    part == word
+}
+
+/// Signs that may stand before the word.
+priv const OPENING: str = " \t\r\n*([{<\"'"
+/// Signs after which the word has said it all. After a colon, a question mark or another word it may be about another move.
+priv const CLOSING: str = ".!,;)]}>*\"'\r\n"
+/// The same signs as they are written in Chinese and Japanese: spaces, quotes and brackets, stops and commas.
+priv const WIDE_OPENING: [u32; 10] = [0x3000, 0x3008, 0x300a, 0x300c, 0x300e, 0x3010, 0xff08, 0xff3b, 0x201c, 0x2018]
+priv const WIDE_CLOSING: [u32; 15] = [0x3001, 0x3002, 0x3009, 0x300b, 0x300d, 0x300f, 0x3011, 0xff01, 0xff0c, 0xff0e, 0xff1b, 0xff09, 0xff3d, 0x201d, 0x2019]
+
+priv fn begins_with(text: str, word: str) -> bool {
+    let rest = ""
+    for c in text.chars() { if rest.len > 0 || !is_one_of(c, OPENING, WIDE_OPENING.to_vec()) { rest.push_char(c) } }
+    if !rest.starts_with(word) { return false }
+    for c in rest[word.len..].chars() { return is_one_of(c, CLOSING, WIDE_CLOSING.to_vec()) }
+    true
+}
+
+priv fn is_one_of(c: std.text.Char, signs: str, wide: Vec<u32>) -> bool {
+    let code: u32 = c
+    if wide.contains(code) { return true }
+    for x in signs.chars() { if x == c { return true } }
+    false
+}
+
+/// Whether a comment has signs in an encoding that the app does not read. Words in it would be overlooked.
+priv fn is_unreadable(s: Sgf, node: u64) -> bool {
+    let .Some(values) = s.raw(node, "C") else { return false }
+    let name = std.text.lower(s.text(0, "CA") ?? "")
+    for v in values {
+        if !v.any({ b => b >= 128 }) { continue }
+        if name.contains("8859") || name.contains("latin") || name.contains("125") { continue }
+        if name.len > 0 && !name.contains("utf") { return true }
+        if (try std.text.from_utf8_slice(v.view_of())) is .Err(_) { return true }
+    }
+    false
+}
+
+/// The problems in one game tree. Some files have each position as a variation of one tree.
+pub fn Draft.positions(s: Sgf) -> Vec<Sgf> {
+    let out: Vec<Sgf> = []
+    let todo: Vec<Vec<u64>> = [[0]]
+    while !todo.is_empty() {
+        let path = todo.pop() catch { NotFound => break }
+        let node = path[path.len() - 1]
+        let moves: Vec<u64> = []
+        let others: Vec<u64> = []
+        for c in s.children(node) { if moved(s, c) is .Some(_) { moves.push(c) } else { others.push(c) } }
+        if !moves.is_empty() || others.is_empty() { out.push(s.part(path, moves)) }
+        others.reverse()
+        for c in others {
+            let next = path.clone()
+            next.push(c)
+            todo.push(next)
+        }
+    }
+    move out
+}
+
+/// Reads one game tree as a problem. It fails when the file has no line that certainly solves it.
+pub fn Draft.read(s: Sgf, words: ResultWords) -> Draft fails { BadProblem } {
+    let rules = Rules.Chinese
+    // Stones can be put down in several nodes. The problem begins at the last one before a move.
+    let root: u64 = 0
+    let above: Vec<u64> = [0]
+    while !s.children(root).is_empty() {
+        let first = s.children(root)[0]
+        if moved(s, first) is .Some(_) { break }
+        root = first
+        above.push(root)
+    }
+    // Without the moves: one that is not allowed spoils its own line and no other.
+    let record = Record.open(s.part(above, []), rules, rules.usual_komi()) catch { e => fail BadProblem.Record(e) }
+    if moved(s, root) is .Some(_) || s.children(root).is_empty() { fail BadProblem.NoSolution }
+    let .Some(opening) = moved(s, s.children(root)[0]) else { fail BadProblem.NoSolution }
+    let begin = record.at(0).as_start()
+    begin.turn = opening.color
+    let start = Position.open(begin) catch { NoLiberty { .. } => fail BadProblem.NoSolution }
+    let manner = Manner {}
+    for node in root + 1..s.len() { if has_word(s.text(node, "C") ?? "", "RIGHT") { manner.strict = true } }
+    if !manner.strict {
+        for node in root + 1..s.len() {
+            if is_unreadable(s, node) { fail BadProblem.Encoding }
+            if said_at(s, node, words, false, opening.color) is .Right | .Unclear { manner.silent = false }
+        }
+    }
+    let out = Draft { start: start.clone(), tree: [Branching { turn: .None, parent: .None, children: [], verdict: .None }], guess: Points.none() }
+    let _ = out.grow(s, words, manner, [root], 0, start, Way { main: true }, 0)
+    let .Some(end) = first_solved(out.tree, 0) else { fail BadProblem.NoSolution }
+    out.guess = out.taken_before(end)
+    move out
+}
+
+/// The move in a node. One that cannot be read is no move, so its line ends before it.
+priv fn moved(s: Sgf, node: u64) -> Option<Turn> {
+    match try move_of(s, node) {
+        .Ok(turn) => turn
+        .Err(_) => .None
+    }
+}
+
+/// What is known of the line down to a node.
+@derive(Copy)
+priv struct Way { main: bool, said: Said = .Nothing }
+
+/// A mark further down says more about a line than one above it. A line that is called both is not certain.
+priv fn Said.then(above: Said, here: Said) -> Said {
+    if here == .Nothing || here == above { return above }
+    if above is .Nothing | .Unclear { return here }
+    .Unclear
+}
+
+/// The same move in several variations of the file is one move of the problem: these are their nodes.
+priv struct Together { turn: Turn, nodes: Vec<u64>, main: bool }
+
+priv fn together(s: Sgf, from: Vec<u64>, turn: Color) -> Vec<Together> {
+    let out: Vec<Together> = []
+    for f in 0..from.len() {
+        let children = s.children(from[f])
+        for i in 0..children.len() {
+            let .Some(t) = moved(s, children[i]) else { continue }
+            // Both sides move in turn in a problem. What the file does else says nothing about it.
+            if t.color != turn || t.play == .Pass || has_setup(s, children[i]) { continue }
+            let known = false
+            for k in 0..out.len() {
+                if out[k].turn.play == t.play {
+                    out[k].nodes.push(children[i])
+                    known = true
+                }
+            }
+            if !known { out.push(Together { turn: t, nodes: [children[i]], main: f == 0 && i == 0 }) }
+        }
+    }
+    move out
+}
+
+/// Adds the lines below nodes of the file below a node of the tree, and returns whether any was added.
+priv fn Draft.grow(mut d: Draft, s: Sgf, words: ResultWords, manner: Manner, from: Vec<u64>, to: u64, position: Position, way: Way, depth: u64) -> bool {
+    if depth >= LONGEST { return false }
+    let added: Vec<u64> = []
+    let answers = position.turn() != d.start.turn()
+    // An answer that is the last word of the file and of which it does not say how it ends.
+    let open_answer = false
+    for x in together(s, from, position.turn()) {
+        let next = position.clone()
+        let done = try next.play(x.turn.play)
+        if done is .Err(_) { continue }
+        let said = Said.Nothing
+        for n in x.nodes { said = said.then(said_at(s, n, words, manner.strict, d.start.turn())) }
+        let here = Way { main: way.main && x.main, said: way.said.then(said) }
+        let at = d.tree.len()
+        d.tree.push(Branching { turn: .Some(x.turn), parent: .Some(to), children: [], verdict: .None })
+        // Nothing has to be read after the move that is said to solve it.
+        let ends = said == .Right || !x.nodes.any({ n => !s.children(n).is_empty() })
+        let kept = if ends { false } else { d.grow(s, words, manner, x.nodes, at, next, here, depth + 1) }
+        if !kept {
+            d.tree[at].verdict = if ends { manner.verdict(here) } else { .None }
+            if d.tree[at].verdict is .None {
+                if ends && answers && !manner.silent { open_answer = true }
+                d.tree.truncate(at)
+                continue
+            }
+        }
+        added.push(at)
+    }
+    if added.is_empty() { return false }
+    if answers {
+        // The problem answers with one move: with the one that leads to a solution, where the others only show more mistakes.
+        let solving: Option<u64> = .None
+        let refuted = open_answer
+        for a in added {
+            if first_solved(d.tree, a) is .Some(_) { if solving is .None { solving = .Some(a) } } else if manner.strict || d.tree[a].children.is_empty() { refuted = true }
+        }
+        // To answer with the weaker move would call a mistake a solution.
+        if solving is .Some(_) && refuted { return false }
+        added = [solving ?? added[0]]
+    }
+    d.tree[to].children = move added
+    true
+}
+
+priv fn Manner.verdict(m: Manner, w: Way) -> Option<Verdict> {
+    match w.said {
+        .Right => .Some(.Solved)
+        .Wrong => .Some(.Failed)
+        .Unclear => .None
+        .Nothing => if m.strict { .Some(.Failed) } else if w.main && m.silent { .Some(.Solved) } else { .None }
+    }
+}
+
+/// The stones of the other side that are on the board at the start and not at the end of a line.
+priv fn Draft.taken_before(d: Draft, end: u64) -> Points {
+    let turns: Vec<Turn> = []
+    let at: Option<u64> = .Some(end)
+    while at is .Some(now) {
+        if d.tree[now].turn is .Some(t) { turns.push(t) }
+        at = d.tree[now].parent
+    }
+    turns.reverse()
+    let theirs = d.start.turn().other()
+    let p = d.start.clone()
+    let out = Points.none()
+    for t in turns {
+        let _ = try p.play(t.play)
+        for x in d.start.board().stones(theirs).list() { if p.at(x) != .Some(theirs) { out.add(x) } }
+    }
+    out
+}
+
+pub fn Draft.start(d: Draft) -> Position { d.start.clone() }
+
+/// Whether the file says of any move that it is wrong.
+pub fn Draft.has_mistakes(d: Draft) -> bool { d.fails_below(0) }
+
+priv fn Draft.fails_below(d: Draft, node: u64) -> bool {
+    if d.tree[node].verdict == .Some(.Failed) { return true }
+    for c in d.tree[node].children { if d.fails_below(c) { return true } }
+    false
+}
+
+/// The target with the chain at a point taken in, or out of it. Stones of the other colour begin a new one, because a
+/// problem is about the life of one side.
+pub fn Draft.touch(d: Draft, target: Points, at: Point) -> Points {
+    let .Some(g) = d.start.board().group(at) else { return target }
+    let out = target
+    if target.has(at) { out.remove_all(g.stones) } else {
+        if target.list().any({ x => d.start.at(x) != d.start.at(at) }) { out = Points.none() }
+        out.add_all(g.stones)
+    }
+    out
+}
+
+/// What is asked, when these stones are at stake.
+pub fn Draft.goal(d: Draft, target: Points) -> Option<Goal> {
+    let all = target.list()
+    if all.is_empty() { return .None }
+    .Some(if d.start.at(all[0]) == .Some(d.start.turn()) { .Live } else { .Kill })
+}
+
+/// The problem as a file of the app. Its name comes from the position, the lines and the target, so that the same problem is
+/// there only once however often it is brought along, and results never count for another task.
+pub fn Draft.finish(d: Draft, source: str, level: Level, target: Points) -> Vec<u8> fails { BadProblem } {
+    let .Some(goal) = d.goal(target) else { fail BadProblem.WrongTarget }
+    let out = Sgf.new()
+    out.put(0, "GM", ["1"])
+    out.put(0, "FF", ["4"])
+    out.put(0, "CA", ["UTF-8"])
+    out.put(0, "SZ", ["${SIZE}"])
+    out.put(0, "PL", [d.start.turn().sgf()])
+    for (name, color) in [("AB", Color.Black), ("AW", Color.White)] {
+        let stones = names_of(d.start.board().stones(color))
+        if !stones.is_empty() { out.put(0, name, stones) }
+    }
+    d.put_below(mut out, 0, 0)
+    out.put(0, "TGTA", names_of(target))
+    let id = "own-${hash_of(out.write())}"
+    let from = std.text.trim(source)
+    for (name, text) in [
+        ("TGID", id), ("TGVE", "1"), ("TGSO", if from.len == 0 { "?" } else { from }), ("TGPE", "own use"), ("TGLV", level.name()),
+        ("TGGO", if goal == .Live { "live" } else { "kill" }), ("TGAC", "file"), ("TGRV", "own"),
+    ] { out.put(0, name, [text.clone()]) }
+    let bytes = out.write()
+    // What the app would refuse later is refused now.
+    let _ = Problem.read(bytes)?
+    move bytes
+}
+
+priv fn names_of(points: Points) -> Vec<str> { points.list().map({ p => p.sgf() }) }
+
+priv fn Draft.put_below(d: Draft, mut out: Sgf, from: u64, to: u64) {
+    // `add` puts a node before its siblings.
+    let children = d.tree[from].children.clone()
+    children.reverse()
+    for c in children {
+        let .Some(t) = d.tree[c].turn else { continue }
+        let .Play(p) = t.play else { continue }
+        let n = out.add(to)
+        out.put(n, t.color.sgf(), [p.sgf()])
+        if d.tree[c].verdict is .Some(v) { out.put(n, "TGRE", [if v == .Solved { "solved" } else { "failed" }]) }
+        d.put_below(mut out, c, n)
+    }
+}
+
+/// FNV-1a. It tells files apart and protects nothing.
+@overflow(wrap)
+priv fn hash_of(bytes: Vec<u8>) -> u64 {
+    let out: u64 = 0xcbf2_9ce4_8422_2325
+    for b in bytes { out = (out ^ b.to_u64()) * 0x100_0000_01b3 }
+    out
+}

@@ -1,0 +1,86 @@
+/// The page that asks about problems of the user, and their group.
+namespace tengen.gui
+
+priv fn with_draft() -> Both fails { tengen.core.BadProblem } {
+    let s = with_problem()?
+    let corner = "AB[ab][bb][cb][db][da]AW[ac][bc][cc][dc][ec][eb][ea]"
+    let _ = s.hear(.ProblemsOpened { name: "mine.sgf", sgf: std.bytes.of_str("(;$corner(;B[ba]C[RIGHT])(;B[aa];W[ba]))") })
+    Both { app: move s, window: Ui.new(0) }
+}
+
+priv fn in_draft() -> ui.Id { in_body("area").child("page").child("draft").child("place").index(0) }
+
+test "given a problem that is asked about, when a stone on its board is clicked, then its chain is the target" {
+    // Given
+    let b = with_draft()?
+    let scene = shown(b, 1280.0, 820.0)
+    let board = scene.rect_of(in_draft().child("diagram")).get()?
+    let crop = crop_of([spot("A19")?, spot("E17")?], board.w, board.h, 11.0).get()?
+    let to = crop.at(0, 1)
+
+    // When
+    scene.input_with(mut b, .Down { x: board.x + to.x, y: board.y + to.y }, paint_both, on_both)
+
+    // Then
+    assert b.app.drafting.clone().get()?.target.len() == 5
+}
+
+test "given a problem that is asked about on a small window, when it is drawn, then board and words fit beside each other" {
+    // Given
+    let b = with_draft()?
+
+    // When
+    let scene = shown(b, 960.0, 640.0)
+
+    // Then
+    let page = scene.rect_of(in_body("area").child("page")).get()?
+    let board = scene.rect_of(in_draft().child("diagram")).get()?
+    let words = scene.rect_of(in_draft().child("words")).get()?
+    assert board.x >= page.x && board.x + board.w < words.x && words.x + words.w <= page.x + page.w
+}
+
+test "given stones without a level, when the page is drawn, then there is nothing yet to add the problem with" {
+    // Given
+    let b = with_draft()?
+    let _ = b.app.act(.MarkStake(spot("A18")?))
+    let keep = in_draft().child("words").child("do").child("keep")
+
+    // When
+    let before = shown(b, 1280.0, 820.0).rect_of(keep)
+    let _ = b.app.act(.RateDraft(.Advanced))
+    let after = shown(b, 1280.0, 820.0).rect_of(keep)
+
+    // Then
+    assert before is .None && after is .Some(_)
+}
+
+test "given a problem that is kept, when the page is drawn, then it shows those of the user until a level is picked" {
+    // Given
+    let b = with_draft()?
+    let _ = b.app.act(.MarkStake(spot("A18")?))
+    let _ = b.app.act(.RateDraft(.Advanced))
+    let a = b.window.on(b.app, .Act(.KeepDraft)).get()?
+    let _ = b.app.act(move a)
+
+    // When
+    let own = shows_own(b.app, b.window)
+    let _ = b.window.on(b.app, .PickLevel(.Elementary))
+
+    // Then
+    assert own && !shows_own(b.app, b.window)
+}
+
+test "given problems that wait to be taken in, when a level is picked elsewhere, then it opens and they still wait" {
+    // Given
+    let b = with_draft()?
+    let _ = b.app.act(.Go(.Home))
+
+    // When
+    let a = b.window.on(b.app, .PickLevel(.Advanced)).get()?
+    let _ = b.app.act(move a)
+    let level = asks_now(b.app, b.window)
+    let _ = b.window.on(b.app, .ShowDraft)
+
+    // Then
+    assert b.app.screen == .Problems && !level && asks_now(b.app, b.window)
+}

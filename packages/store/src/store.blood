@@ -30,7 +30,10 @@ pub fn carry_out(r: tengen.app.Request) -> Option<tengen.app.Event> needs { sql.
             } }
             .Some(.KeyStored { origin: "$origin", there: false })
         }
-        .PickFile => .Some(pick())
+        .PickFile => .Some(pick(false))
+        .PickProblems => .Some(pick(true))
+        .SaveProblem { id, sgf } => written(try save_problem(id, sgf))
+        .DeleteSavedProblem { id } => written(try delete_problem(id))
         .PickEngineFile { network } => pick_engine_file(network)
         .ExportFile { name, sgf } => .Some(export(name, sgf))
         _ => .None
@@ -56,13 +59,16 @@ pub fn has_key(origin: str) -> Option<bool> needs { ui.desktop.CredentialHost } 
     }
 }
 
-priv fn pick() -> tengen.app.Event needs { std.sys.Fs, ui.desktop.Host } {
+/// Lets the user pick a record, or a file with problems.
+priv fn pick(problems: bool) -> tengen.app.Event needs { std.sys.Fs, ui.desktop.Host } {
     let options = ui.desktop.OpenFileOptions { allowed_extensions: ["sgf"] }
     let .Ok(picked) = try ui.desktop.open_files(options) else { return .StoreFailed(.Read) }
     let .Some(paths) = picked else { return .FileCancelled }
     if paths.is_empty() { return .FileCancelled }
     let bytes = std.sys.Fs.read_regular_bounded(paths[0], LARGEST_FILE) catch { std.sys.IoError => return .StoreFailed(.Read) }
-    .FileOpened { sgf: bytes.into_vec() }
+    if !problems { return .FileOpened { sgf: bytes.into_vec() } }
+    let parts = paths[0].split("/")
+    .ProblemsOpened { name: parts[parts.len() - 1].clone(), sgf: bytes.into_vec() }
 }
 
 /// A dialog that is closed changes nothing.

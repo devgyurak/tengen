@@ -19,22 +19,33 @@ fn columns(count: u64, room: f32, height: f32) -> u64 {
     most
 }
 
-/// The problems of a level, like a page of a problem book.
+/// Whether the page asks about a problem that the user brings along.
+fn asks_now(s: tengen.app.State, u: Ui) -> bool { s.drafting is .Some(_) && !u.draft_aside }
+
+/// Whether the page shows the problems of the user and not those of a level.
+fn shows_own(s: tengen.app.State, u: Ui) -> bool { u.own && !s.own.is_empty() }
+
+/// The problems of a level, or those of the user, like a page of a problem book.
 fn draw_problems(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32, mut v: ui.View<Msg>) {
-    let found: Vec<tengen.core.Problem> = []
-    for p in s.problems { if p.level == u.level { found.push(p.clone()) } }
+    if !u.draft_aside && s.drafting is .Some(d) {
+        draw_draft(d, s, look, width, height + BAR, mut v)
+        return
+    }
+    let own = shows_own(s, u)
+    let found: Vec<tengen.core.Problem> = if own { s.own.clone() } else { s.problems.filter({ p => p.level == u.level }) }
     let p = tengen.app.progress(s.problems, s.results, u.level, s.day)
     look.bar(mut v, "above") { mut v =>
         // The name of the level is on the tab, and not once more here.
-        look.one_line(mut v, "guide", look.say(.LevelGuide(u.level)), .Soft)
+        look.one_line(mut v, "guide", if own { look.say(.OwnNote) } else { look.say(.LevelGuide(u.level)) }, .Soft)
         v.describe_heading()
-        if p.due > 0 {
+        if p.due > 0 && !own {
             look.small(mut v, look.say(.DueCount { n: p.due }), look.p.text)
             v.spacer("space", .Fixed(8.0), .Fixed(1.0))
         }
         // Only reviewed problems count as solved, so without one there is nothing to count.
-        if found.any({ x => !(x.review is .Machine) }) { look.small(mut v, look.say(.Solved { solved: p.solved, all: p.all }), look.p.faint) }
+        if !own && found.any({ x => x.review is .Human { .. } }) { look.small(mut v, look.say(.Solved { solved: p.solved, all: p.all }), look.p.faint) }
         v.spacer("end", .Fixed(6.0), .Fixed(1.0))
+        look.button(mut v, "import", .ImportProblems, .Quiet, .Act(.ImportProblems))
     }
     draw_notice(s, look, mut v)
     if found.is_empty() {
@@ -48,10 +59,13 @@ fn draw_problems(s: tengen.app.State, u: Ui, look: Look, width: f32, height: f32
     v.scroll("sheet", ui.Box { h: .Fill }) { mut v => v.col("rows", ui.Box { gap: 14.0, pad: ui.Insets { left: EDGE, right: EDGE, top: 12.0, bottom: 20.0 } }) { mut v =>
         for row in 0..(found.len() + in_a_row - 1) / in_a_row {
             v.row_ix(row, ui.Box { gap: BETWEEN }) { mut v =>
-                for i in row * in_a_row..std.num.min<u64>((row + 1) * in_a_row, found.len()) { draw_problem(s, found[i], i, side, mixed, look, mut v) }
+                for i in row * in_a_row..std.num.min<u64>((row + 1) * in_a_row, found.len()) {
+                    if own && u.doubt == .Some(.Forget { at: i }) { draw_forget(found[i], side, look, mut v) } else { draw_problem(s, found[i], i, side, mixed, look, mut v) }
+                }
             }
         }
         if found.any({ x => x.review is .Machine }) { look.words(mut v, look.say(.UnreviewedListNote), .Faint) }
+        if own { return }
         let r = tengen.app.retention(s.results, u.level)
         if r.tried_again + r.never_again > 0 { look.words(mut v, look.say(.Retention { again: r.tried_again, solved: r.solved_later, never: r.never_again }), .Faint) }
     } }
@@ -66,6 +80,7 @@ priv fn draw_problem(s: tengen.app.State, p: tengen.core.Problem, i: u64, side: 
         v.row("name", ui.Box { h: .Fixed(26.0), gap: 7.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
             look.code(mut v, if i < 9 { "0${i + 1}" } else { "${i + 1}" }, CODE, look.p.faint)
             look.one_line(mut v, "task", look.say(.TaskShort { turn: p.start().turn(), goal: p.goal }), .Soft)
+            if p.review == .Own { look.small(mut v, look.say(.LevelName(p.level)), look.p.faint) }
             if mixed && p.review is .Machine { look.small(mut v, look.say(.Unreviewed), look.p.faint) }
             match standing {
                 .New => {}
@@ -73,10 +88,22 @@ priv fn draw_problem(s: tengen.app.State, p: tengen.core.Problem, i: u64, side: 
                 .Due => look.small(mut v, look.say(.StandingOf(.Due)), look.p.text)
                 .Later => look.small(mut v, look.say(.StandingOf(.Later)), look.p.faint)
             }
+            if p.review == .Own { look.quiet_sign(mut v, "delete", "trash", 22.0, 11.0, .Delete, false, .Consider(.Forget { at: i })) }
         }
     }
     v.on_click(.Act(.OpenProblem { id: p.id.clone() }))
     v.describe_label("${look.say(.ProblemNumber { n: i + 1 })}: ${look.say(.Task { turn: p.start().turn(), goal: p.goal })}, ${look.say(.StandingOf(standing))}")
+}
+
+/// In the place of a problem, until the user is sure.
+priv fn draw_forget(p: tengen.core.Problem, side: f32, look: Look, mut v: ui.View<Msg>) {
+    v.col("sure", ui.Box { w: .Fixed(side), h: .Fixed((side * 0.7).floor() + 26.0), gap: 10.0, align: .Center, justify: .Center }) { mut v =>
+        v.col("text", ui.Box { w: .Hug }) { mut v => look.words(mut v, look.say(.ForgetSure), .Strong) }
+        v.row("do", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+            look.button(mut v, "yes", .Delete, .Danger, .Act(.ForgetProblem { id: p.id.clone() }))
+            look.button(mut v, "no", .Cancel, .Normal, .Act(.CloseNotice))
+        }
+    }
 }
 
 // ---------------------------------------------------------------- a new game

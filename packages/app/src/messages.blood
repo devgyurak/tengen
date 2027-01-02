@@ -94,6 +94,17 @@ pub enum Action {
     ChooseConditions { rules: tengen.core.Rules, komi: tengen.core.Komi }
     CancelImport
 
+    /// Reads problems from a file of the user.
+    ImportProblems
+    /// The chain at this point is what the problem is about, or no more.
+    MarkStake(tengen.core.Point)
+    RateDraft(tengen.core.Level)
+    KeepDraft
+    SkipDraft
+    CancelDrafts
+    /// Takes away a problem that the user brought along.
+    ForgetProblem { id: str }
+
     /// The end of the introduction, or the choice to skip it.
     Begin { level: tengen.core.Level }
     SetLanguage(tengen.core.Language)
@@ -160,6 +171,8 @@ pub enum Event {
     BoardsRead { boards: Vec<(u64, Option<tengen.core.Position>)> }
     /// The bytes of a file that the user picked.
     FileOpened { sgf: Vec<u8> }
+    /// The same for a file with problems.
+    ProblemsOpened { name: str, sgf: Vec<u8> }
     FileSaved
     /// The user closed the dialog.
     FileCancelled
@@ -231,6 +244,9 @@ pub enum Request {
     RemoveKey { origin: str }
 
     PickFile
+    PickProblems
+    SaveProblem { id: str, sgf: Vec<u8> }
+    DeleteSavedProblem { id: str }
     ExportFile { name: str, sgf: Vec<u8> }
 }
 
@@ -245,6 +261,8 @@ pub struct Stored {
     pub problems: Vec<tengen.core.Problem>
     /// Files that are no valid problem. They are not shown to the user, but to whoever looks at the log.
     pub broken_problems: u64 = 0
+    /// The problems that the user brought along.
+    pub own: Vec<tengen.core.Problem> = []
     pub lessons: Vec<tengen.core.Lesson> = []
     /// The lessons that the user has gone through, by their identifiers.
     pub learned: Vec<str> = []

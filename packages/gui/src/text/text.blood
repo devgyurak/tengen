@@ -66,6 +66,28 @@ pub enum Text {
     Unreviewed
     UnreviewedNote
     NoProblems
+    /// The problems that the user brought along.
+    OwnProblems
+    /// How they are graded, and that they count in no numbers.
+    OwnNote
+    ImportProblems
+    DraftBoard
+    /// The title above what is asked about the stones, and what to do while none is chosen.
+    DraftStake
+    DraftTouch
+    DraftLevel
+    DraftGrading { mistakes: bool }
+    /// Positions of the file without a solution.
+    DraftsLeftOut { n: u64 }
+    /// Only so many positions were read, and the file has more.
+    DraftsCut { n: u64 }
+    KeepDraft
+    SkipDraft
+    StopImport
+    ForgetSure
+    NoSolutionInFile
+    EncodingUnknown
+    WrongStakes
     ShowHint { step: u64 }
     HintStones
     HintMove { at: tengen.core.Point }

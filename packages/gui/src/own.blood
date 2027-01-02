@@ -1,0 +1,59 @@
+/// Bringing in problems: one after the other is shown, and the user says which stones it is about and how hard it is.
+namespace tengen.gui
+
+priv fn stones_on(p: tengen.core.Position) -> Vec<tengen.core.Point> {
+    let out = p.board().stones(.Black)
+    out.add_all(p.board().stones(.White))
+    out.list()
+}
+
+fn draw_draft(d: tengen.app.Drafting, s: tengen.app.State, look: Look, width: f32, height: f32, mut v: ui.View<Msg>) {
+    draw_notice(s, look, mut v)
+    let now = d.now()
+    let side = std.num.clamp<f32>(std.num.min<f32>(width - 2.0 * EDGE - HOME_GAP - WORDS, height - 48.0), 290.0, 620.0).floor()
+    let at = now.start()
+    v.scroll("draft", ui.Box { h: .Fill }) { mut v => v.col("place", ui.Box { align: .Center, pad: ui.Insets { top: 24.0, bottom: 24.0 } }) { mut v => v.row_ix(d.at, ui.Box { w: .Fixed(side + HOME_GAP + WORDS), gap: HOME_GAP }) { mut v =>
+        let part = stones_on(at)
+        draw_diagram(at, [], true, side, side, look, mut v, part, LINES, Signs { target: d.target })
+        if crop_of(part, side, side, LINES) is .Some(crop) {
+            v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
+                .Down { button: .Left, .. } => if crop.point_at(e.x, e.y) is .Some(p) { .Send(.Act(.MarkStake(p))) } else { .Pass }
+                _ => .Pass
+            } }
+        }
+        v.describe_image(look.say(.DraftBoard))
+        v.col("words", ui.Box { w: .Fixed(WORDS), gap: 18.0 }) { mut v =>
+            v.col("about", ui.Box { gap: 4.0 }) { mut v =>
+                v.row("title", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                    look.one_line(mut v, "name", look.say(.ImportProblems), .Title)
+                    v.describe_heading()
+                    if d.all.len() > 1 { look.code(mut v, "${d.at + 1} / ${d.all.len()}", SMALL, look.p.faint) }
+                }
+                look.one_line(mut v, "file", d.name, .Faint)
+                if d.is_cut { look.words(mut v, look.say(.DraftsCut { n: d.all.len() + d.left_out }), .Strong) }
+                if d.left_out > 0 { look.words(mut v, look.say(.DraftsLeftOut { n: d.left_out }), .Faint) }
+            }
+            v.col("stake", ui.Box { gap: 6.0 }) { mut v =>
+                look.words(mut v, look.say(.DraftStake), .Label)
+                match now.goal(d.target) {
+                    .Some(goal) => look.words(mut v, look.say(.Task { turn: at.turn(), goal }), .Strong)
+                    .None => look.words(mut v, look.say(.DraftTouch), .Plain)
+                }
+                v.describe_live_polite()
+            }
+            v.col("level", ui.Box { gap: 6.0 }) { mut v =>
+                look.words(mut v, look.say(.DraftLevel), .Label)
+                for i in 0..tengen.core.LEVELS.len() {
+                    let l = tengen.core.LEVELS[i]
+                    look.level_row(mut v, i, l, d.level == .Some(l), .Act(.RateDraft(l)))
+                }
+            }
+            look.words(mut v, look.say(.DraftGrading { mistakes: now.has_mistakes() }), .Faint)
+            v.row("do", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                if d.level is .Some(_) && !d.target.is_empty() { look.button(mut v, "keep", .KeepDraft, .Main, .Act(.KeepDraft)) }
+                if d.at + 1 < d.all.len() { look.button(mut v, "skip", .SkipDraft, .Normal, .Act(.SkipDraft)) }
+                look.button(mut v, "stop", if d.taken > 0 { .StopImport } else { .Cancel }, .Quiet, .Act(.CancelDrafts))
+            }
+        }
+    } } }
+}

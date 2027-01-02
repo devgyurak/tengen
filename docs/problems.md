@@ -16,6 +16,12 @@ One problem is one SGF in `content/problems/`. Any Go editor opens it. Propertie
 
 Nothing is copied from books, sites or other apps.
 
+`scripts/problems trees FILE` writes the tree of a position that somebody drew: a file with everything but the moves. It leaves a problem with moves alone. `show` draws files as text. The skill `problems` describes the whole way from an idea to a file.
+
+## Problems of the user
+
+The app imports SGF files of the user (`packages/core/src/draft.blood`) and keeps them in its database, never in `content/`. Such a problem has `TGRV[own]` and `TGAC[file]`: its verdicts come from the file, not from the solver, and it has no idea for a hint. It needs no mistake, because many files have the solution only. Which marks count is at the top of `draft.blood`: a comment has to begin with the word, and a line that is not certain gets no grade. A file whose comments are in another encoding than UTF-8 is refused unless it uses `RIGHT`. `TGID` is calculated from position, moves and target, so importing a file twice gives one problem.
+
 ## Lessons
 
 One lesson is one SGF in `content/lessons/`. The root holds its name, level and review. Each page is a branch of the root with a position and its words. The properties are listed at the top of `packages/core/src/lesson.blood`.
@@ -35,7 +41,7 @@ One lesson is one SGF in `content/lessons/`. The root holds its name, level and 
 | --- | --- |
 | `area` | The area, and captures in it. It does not use the rules in `core`, so that the two check each other |
 | `solved` | Every state that play can reach, and who wins it. A side wins only if it also wins when the other one may take back each ko at once. What nobody wins is ko or seki |
-| `tree` | The tree of a problem from its solution |
+| `tree` | The tree of a problem from its solution, also of one that somebody drew |
 | `check` | Compares a file with the solution: each verdict, missing moves, weak answers, the length of the main line and the level |
 | `find` | Positions by chance |
 | `reading` | Forced captures and connections on the open board |

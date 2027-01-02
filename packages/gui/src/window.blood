@@ -49,6 +49,10 @@ pub enum Msg {
     TurnLevel(tengen.core.Level)
     /// The same for the lessons of a level. The page stays.
     TurnLessons(tengen.core.Level)
+    /// The same for the problems that the user brought along.
+    TurnOwn
+    /// Back to the problems that wait to be taken in.
+    ShowDraft
     /// Folds a kind of games in the explorer, or opens it again.
     TurnKind(tengen.app.GameKind)
     /// Nothing when the colour is to be drawn.
@@ -138,7 +142,12 @@ pub struct Tip {
 pub const TIP_DELAY_MS: u64 = 400
 
 @derive(Copy, Eq)
-pub enum Doubt { Resign, Delete { id: u64 } }
+pub enum Doubt {
+    Resign
+    Delete { id: u64 }
+    /// A problem of the user, by its place among them.
+    Forget { at: u64 }
+}
 
 /// What is chosen for the next game or for a record without conditions.
 @derive(Copy)
@@ -166,6 +175,11 @@ pub struct Ui {
     /// The lessons of this level are open in the explorer. The page of problems keeps its own level.
     course: tengen.core.Level = .Introductory
     course_folded: bool = false
+    /// The page shows the problems of the user in place of a level.
+    own: bool = false
+    own_folded: bool = true
+    /// Something else is shown while problems wait to be taken in.
+    draft_aside: bool = false
     /// The kinds of games that are folded away there.
     folded_games: Vec<tengen.app.GameKind> = []
     /// Nothing until the user changes something; then the settings no longer fill it in.
@@ -304,18 +318,30 @@ priv fn Ui.change_to(mut u: Ui, s: tengen.app.State, address: str) -> Option<ten
     .Some(.SetService { address: "$address", model: s.settings.model_at(address), key: "", try_it: false })
 }
 
+/// The explorer and the page show the group to which a problem belongs.
+priv fn Ui.show_shelf(mut u: Ui, p: tengen.core.Problem) {
+    u.side = .Problems
+    u.own = p.review == .Own
+    if u.own { u.own_folded = false } else {
+        u.level = p.level
+        u.folded = false
+    }
+}
+
 /// The explorer shows the list in which the thing that is opened stands.
 priv fn Ui.follow(mut u: Ui, s: tengen.app.State, a: tengen.app.Action) {
     match a {
-        .OpenProblem { id } => for p in s.problems {
-            if p.id == id {
-                u.side = .Problems
-                u.level = p.level
-                u.folded = false
-            }
-        }
+        .OpenProblem { id } => for list in [s.problems.clone(), s.own.clone()] { for p in list { if p.id == id { u.show_shelf(p) } } }
         .OpenGame { .. } | .Go(.NewGame) | .Go(.Records) => u.side = .Games
         .Go(.Problems) => u.side = .Problems
+        .ImportProblems => {
+            u.side = .Problems
+            u.draft_aside = false
+        }
+        .KeepDraft => {
+            u.own = true
+            u.own_folded = false
+        }
         .OpenLesson { id } => for l in s.lessons {
             if l.id == id {
                 u.side = .Lessons
@@ -327,8 +353,7 @@ priv fn Ui.follow(mut u: Ui, s: tengen.app.State, a: tengen.app.Action) {
             if x.tab != tab { continue }
             u.side = if x.table == .Game { .Games } else { .Problems }
             if x.table == .Problem {
-                u.level = x.solving[0].attempt.problem().level
-                u.folded = false
+                u.show_shelf(x.solving[0].attempt.problem())
             }
         }
         _ => {}
@@ -489,6 +514,8 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
         }
         .PickLevel(l) => {
             u.level = l
+            u.own = false
+            u.draft_aside = true
             u.folded = false
             if s.screen != .Problems { return .Some(.Go(.Problems)) }
         }
@@ -505,8 +532,19 @@ pub fn Ui.on(mut u: Ui, s: tengen.app.State, move m: Msg) -> Option<tengen.app.A
             return .Some(.Begin { level: u.level })
         }
         .TurnLevel(l) => {
-            if u.level != l || u.folded { return u.on(s, .PickLevel(l)) }
+            if u.level != l || u.folded || shows_own(s, u) { return u.on(s, .PickLevel(l)) }
             u.folded = true
+        }
+        .ShowDraft => {
+            u.side = .Problems
+            u.draft_aside = false
+            if s.screen != .Problems { return .Some(.Go(.Problems)) }
+        }
+        .TurnOwn => {
+            u.own_folded = shows_own(s, u) && !u.own_folded
+            u.own = true
+            u.draft_aside = true
+            if s.screen != .Problems { return .Some(.Go(.Problems)) }
         }
         .TurnLessons(l) => {
             u.course_folded = u.course == l && !u.course_folded
@@ -819,7 +857,7 @@ priv fn draw_title(s: tengen.app.State, look: Look, on_board: bool, mut v: ui.Vi
     if on_board && s.table == .Problem {
         let p = s.solving[0].attempt.problem()
         path.push(look.say(.Problems))
-        path.push(look.say(.LevelName(p.level)))
+        path.push(look.say(if p.review == .Own { .OwnProblems } else { .LevelName(p.level) }))
         part = look.say(.ProblemNumber { n: number_of(s, p) })
     }
     if on_board && s.table == .Game {
@@ -906,7 +944,7 @@ priv fn draw_tabs(s: tengen.app.State, u: Ui, look: Look, on_board: bool, width:
             .Settings => ("gearshape", look.say(.Settings))
             .Home | .Welcome => ("house", look.say(.Home))
             .Lesson => ("book", if s.studying.is_empty() { look.say(.Lessons) } else { s.studying[0].lesson.name.show_in(look.language) })
-            .Problems | .Board => ("square.grid.3x3", look.say(.LevelName(u.level)))
+            .Problems | .Board => ("square.grid.3x3", look.say(if asks_now(s, u) { .ImportProblems } else if shows_own(s, u) { .OwnProblems } else { .LevelName(u.level) }))
         }
         tab(look, mut v, if on_board { each } else { front }, 0, 1, !on_board, name, name, .None, .Act(.Go(if page is .Board | .Welcome { .Home } else { page }))) { mut v => look.sign(mut v, sign, 11.0, look.p.dim) }
         for i in 0..all.len() {
@@ -929,7 +967,7 @@ priv fn draw_tab(s: tengen.app.State, look: Look, w: f32, id: u64, n: u64, front
         let verdict = solving[0].attempt.verdict()
         // The number comes first, because the end is cut off when there is little room.
         let number = number_of(s, p)
-        tab(look, mut v, w, id, n, front, look.say(.LevelName(p.level)), problem_name(look, s, p), move close, .Act(.Switch { tab: id })) { mut v =>
+        tab(look, mut v, w, id, n, front, look.say(if p.review == .Own { .OwnProblems } else { .LevelName(p.level) }), problem_name(look, s, p), move close, .Act(.Switch { tab: id })) { mut v =>
             match verdict {
                 .Some(.Solved) => look.sign(mut v, "checkmark", 10.0, look.p.good)
                 .Some(.Failed) => look.sign(mut v, "xmark", 10.0, look.p.danger)
@@ -966,7 +1004,7 @@ priv fn tab(look: Look, mut v: ui.View<Msg>, w: f32, id: u64, n: u64, front: boo
     v.describe_label(label)
 }
 
-fn problem_name(look: Look, s: tengen.app.State, p: tengen.core.Problem) -> str { "${look.say(.LevelName(p.level))} ${number_of(s, p)}" }
+fn problem_name(look: Look, s: tengen.app.State, p: tengen.core.Problem) -> str { "${look.say(if p.review == .Own { .OwnProblems } else { .LevelName(p.level) })} ${number_of(s, p)}" }
 
 // ---------------------------------------------------------------- around the board
 
@@ -978,7 +1016,10 @@ fn notice_text(n: tengen.app.Notice) -> Text {
         .OwnEngineFailed => .OwnEngineFailed
         .EngineSlow => .EngineSlow
         .EngineConfused => .EngineConfused
-        .BadRecord(why) => .RecordRefused(why)
+        .BadRecord(why) | .NoDraft(.Record(why)) => .RecordRefused(why)
+        .NoDraft(.NoSolution) => .NoSolutionInFile
+        .NoDraft(.Encoding) => .EncodingUnknown
+        .NoDraft(.WrongStones) => .WrongStakes
         .BadAddress => .BadAddress
         .Store(why) => .StoreFailed(why)
         .FileSaved => .FileSaved

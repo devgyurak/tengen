@@ -84,6 +84,7 @@ priv fn run(move stored: tengen.app.Stored, trouble: Option<tengen.app.Event>) -
     defer coach.close()
     app.hear(tick(zone))
     app.hear(.Started(move stored))
+    app.state.result_words = tengen.gui.result_words()
     app.ui = tengen.gui.Ui.new(zone, app.state.settings.level)
     if trouble is .Some(event) { app.hear(event.clone()) }
 

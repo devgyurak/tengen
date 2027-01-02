@@ -36,10 +36,10 @@ priv fn draw_task(s: tengen.app.State, look: Look, width: f32, mut v: ui.View<Ms
             }
             look.words(mut v, look.say(.TargetMark), .Faint)
         }
-        if solving.hints >= 1 { draw_hint(look, mut v, 1, p.idea.show_in(look.language)) }
-        if solving.hints >= 2 && solving.attempt.verdict() is .None { draw_hint(look, mut v, 2, look.say(.HintStones)) }
+        if solving.hints >= 1 && p.review != .Own { draw_hint(look, mut v, 1, p.idea.show_in(look.language)) }
+        if solving.hints >= 2 && p.review != .Own && solving.attempt.verdict() is .None { draw_hint(look, mut v, 2, look.say(.HintStones)) }
         if solving.hints >= 3 { if marks(s).ring is .Some(at) { draw_hint(look, mut v, 3, look.say(.HintMove { at })) } }
-        if solving.hints < 3 && solving.attempt.verdict() is .None { look.button(mut v, "hint", .ShowHint { step: solving.hints + 1 }, .Normal, .Act(.Hint)) }
+        if solving.hints < 3 && solving.attempt.verdict() is .None { look.button(mut v, "hint", .ShowHint { step: if p.review == .Own { 3 } else { solving.hints + 1 } }, .Normal, .Act(.Hint)) }
     }
     if solving.attempt.verdict() is .Some(verdict) { draw_result(s, verdict, look, width - 2.0 * SIDE, mut v) }
 }
@@ -74,6 +74,7 @@ priv fn draw_result(s: tengen.app.State, verdict: tengen.core.Verdict, look: Loo
         }
         if mistake is .Some(m) { draw_both(solving, m, look, width, mut v) }
         if solving.attempt.problem().review is .Machine { look.words(mut v, look.say(.UnreviewedNote), .Faint) }
+        if solving.attempt.problem().review == .Own { look.words(mut v, look.say(.OwnNote), .Faint) }
     }
 }
 

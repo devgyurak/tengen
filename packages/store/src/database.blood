@@ -11,6 +11,11 @@ pub fn migrations() -> Vec<sql.Migration> {
                 CREATE TABLE results(id INTEGER PRIMARY KEY, problem TEXT NOT NULL, version INTEGER NOT NULL, level TEXT NOT NULL, day INTEGER NOT NULL, solved INTEGER NOT NULL, helped INTEGER NOT NULL, reviewed INTEGER NOT NULL);
                 CREATE TABLE settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);"
         },
+        sql.Migration {
+            version: 2
+            name: "problems of the user"
+            up: "CREATE TABLE problems(id TEXT PRIMARY KEY, sgf BLOB NOT NULL);"
+        },
     ]
 }
 
@@ -31,6 +36,9 @@ priv struct GameRow { id: u64, unix: i64, rules: str, moves: u64, outcome: Optio
 
 @derive(sql.Row)
 priv struct SgfRow { id: u64, sgf: Vec<u8> }
+
+@derive(sql.Row)
+priv struct OwnRow { id: str, sgf: Vec<u8> }
 
 @derive(sql.Row)
 priv struct ResultRow { problem: str, version: u64, level: str, day: i64, solved: bool, helped: bool, reviewed: bool }
@@ -82,6 +90,13 @@ pub fn load() -> tengen.app.Stored needs { sql.Db } fails { sql.Error } {
         let .Some(level) = tengen.core.Level.from_name(r.level) else { continue }
         out.results.push(tengen.app.Tried { problem: r.problem.clone(), version: r.version, level, day: r.day, solved: r.solved, helped: r.helped, reviewed: r.reviewed })
     }
+    for r in sql"SELECT id, sgf FROM problems ORDER BY rowid".query_as<OwnRow>()? {
+        // One that an older app wrote in a way that is no longer read stays in the database and is left out.
+        match try tengen.core.Problem.read(r.sgf) {
+            .Ok(p) => if p.review == .Own { out.own.push(p.clone()) }
+            .Err(_) => {}
+        }
+    }
     let rows = sql"SELECT name, value FROM settings".query_as<SettingRow>()?
     for r in rows {
         if r.name == HELP { out.help = help_of(r.value) }
@@ -103,6 +118,13 @@ pub fn open_game(id: u64) -> Vec<u8> needs { sql.Db } fails { sql.Error } {
 }
 
 pub fn delete_game(id: u64) needs { sql.Db } fails { sql.Error } { let _ = sql"DELETE FROM games WHERE id = $id".exec()? }
+
+/// The same problem again takes the place of the first one and keeps its place in the list.
+pub fn save_problem(id: str, sgf: Vec<u8>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO problems(id, sgf) VALUES($id, $sgf) ON CONFLICT(id) DO UPDATE SET sgf = excluded.sgf".exec()?
+}
+
+pub fn delete_problem(id: str) needs { sql.Db } fails { sql.Error } { let _ = sql"DELETE FROM problems WHERE id = $id".exec()? }
 
 pub fn save_result(r: tengen.app.Tried) needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT INTO results(problem, version, level, day, solved, helped, reviewed) VALUES(${r.problem}, ${r.version}, ${r.level.name()}, ${r.day}, ${r.solved}, ${r.helped}, ${r.reviewed})".exec()?
